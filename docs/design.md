@@ -24,8 +24,9 @@ Out of scope, for good or for now:
   (see `todo.md`).
 - **Metrics, health endpoints, ping loops.**
 
-Relational databases are in leyyo/sql-mono, wide-column and key-value stores (Cassandra,
-DynamoDB, Bigtable, ...) in leyyo/document-mono.
+Relational databases are in leyyo/sql-mono, wide-column stores (Cassandra, Bigtable, HBase,
+Azure Table Storage) in leyyo/widecolumn-mono, document stores (DynamoDB, ...) in
+leyyo/document-mono.
 
 ## 2. Not providers
 
