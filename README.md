@@ -1,0 +1,57 @@
+<!-- prettier-ignore-start -->
+<!-- banner:start -->
+```text
+                    ░██
+                    ░██
+ ░███████  ░███████ ░██░██    ░██░█████████████ ░████████  ░██████  ░██░████
+░██    ░██░██    ░██░██░██    ░██░██   ░██   ░██░██    ░██      ░██ ░███
+░██       ░██    ░██░██░██    ░██░██   ░██   ░██░██    ░██ ░███████ ░██
+░██    ░██░██    ░██░██░██   ░███░██   ░██   ░██░██    ░██░██   ░██ ░██
+ ░███████  ░███████ ░██ ░█████░██░██   ░██   ░██░██    ░██ ░█████░██░██
+
+░█████████████  ░███████ ░████████  ░███████
+░██   ░██   ░██░██    ░██░██    ░██░██    ░██
+░██   ░██   ░██░██    ░██░██    ░██░██    ░██
+░██   ░██   ░██░██    ░██░██    ░██░██    ░██
+░██   ░██   ░██ ░███████ ░██    ░██ ░███████
+```
+<!-- banner:end -->
+<!-- prettier-ignore-end -->
+
+🟩 leyyo
+🟩 monorepo
+
+🟦 typescript
+
+🟥 x-monorepo
+
+# @leyyo/columnar-mono
+
+Columnar (analytical) databases of the Leyyo platform for Node.js: the columnar base and its
+drivers. A connection is named, set up the same way for every database, opens at bootstrap and
+closes at shutdown, and is injected into services. It runs statements with `execute` and loads
+rows in bulk with `insert`; everything else goes through the library's own client (`native`).
+Errors of every library come out as the same error classes. All workspaces share one version.
+
+| Workspace  | Folder                  | Package                      | What it is                                                            |
+| ---------- | ----------------------- | ---------------------------- | --------------------------------------------------------------------- |
+| base       | `workspaces/base`       | `@leyyo/columnar`            | the columnar base and the shared driver tests                         |
+| duckdb     | `workspaces/duckdb`     | `@leyyo/columnar-duckdb`     | the DuckDB driver, in process, on @duckdb/node-api                    |
+| clickhouse | `workspaces/clickhouse` | `@leyyo/columnar-clickhouse` | the ClickHouse driver, on @clickhouse/client                          |
+| bigquery   | `workspaces/bigquery`   | `@leyyo/columnar-bigquery`   | the BigQuery driver, on @google-cloud/bigquery                        |
+| snowflake  | `workspaces/snowflake`  | `@leyyo/columnar-snowflake`  | the Snowflake driver, on snowflake-sdk                                |
+| redshift   | `workspaces/redshift`   | `@leyyo/columnar-redshift`   | the Redshift driver: pg (through @leyyo/sql-postgres) or the Data API |
+
+The drivers planned are in `workspaces.md`, the design in `docs/design.md`.
+
+## Commands
+
+| Command                    | What it does                                                           |
+| -------------------------- | ---------------------------------------------------------------------- |
+| `npm run check`            | typecheck, lint, format check, knip and the tests                      |
+| `npm run build`            | builds every workspace into its `dist/`                                |
+| `npm test`                 | runs the tests; a server's suite runs only when its URL is set         |
+| `npm run test:dist`        | runs the tests against the built `dist/` output                        |
+| `npm run fix`              | formats and fixes lint problems                                        |
+| `leyyo commit "<message>"` | commits everything, raising the version of every workspace when needed |
+| `leyyo publish`            | pushes, tests, builds and publishes every workspace the registry lacks |

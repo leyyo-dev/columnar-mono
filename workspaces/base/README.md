@@ -1,0 +1,74 @@
+<!-- prettier-ignore-start -->
+<!-- banner:start -->
+```text
+                    ░██
+                    ░██
+ ░███████  ░███████ ░██░██    ░██░█████████████ ░████████  ░██████  ░██░████
+░██    ░██░██    ░██░██░██    ░██░██   ░██   ░██░██    ░██      ░██ ░███
+░██       ░██    ░██░██░██    ░██░██   ░██   ░██░██    ░██ ░███████ ░██
+░██    ░██░██    ░██░██░██   ░███░██   ░██   ░██░██    ░██░██   ░██ ░██
+ ░███████  ░███████ ░██ ░█████░██░██   ░██   ░██░██    ░██ ░█████░██░██
+```
+<!-- banner:end -->
+<!-- prettier-ignore-end -->
+
+🟩 leyyo
+🟩 columnar
+🟩 database
+🟩 analytics
+
+🟦 typescript
+
+🟥 x-be-component
+🟥 x-mr-child
+
+# @leyyo/columnar
+
+The columnar base of the Leyyo platform for Node.js. A driver (`@leyyo/columnar-duckdb`,
+`@leyyo/columnar-clickhouse`, ...) creates a named connection; this package gives every
+connection the same setup, the same `execute` and `insert` and the same errors, and puts them
+into the lifecycle and DI.
+
+```ts
+import { Injectable } from '@leyyo/core';
+import { InjectColumnar, type ColumnarDatabase } from '@leyyo/columnar';
+import { ClickhouseDatabase } from '@leyyo/columnar-clickhouse';
+
+ClickhouseDatabase.create('events')
+  .columnar({ queryTimeoutMs: 30_000 }) // the same for every driver; optional
+  .clickhouse({ url, username, password }) // the driver's own options; required
+  .attach(); // opens at bootstrap, closes at shutdown
+
+@Injectable()
+class EventService {
+  @InjectColumnar('events') accessor db!: ColumnarDatabase;
+  @InjectColumnar(ClickhouseDatabase, 'events') accessor ch!: ClickhouseDatabase; // typed `native`
+
+  async daily(day: string): Promise<unknown[]> {
+    const { rows } = await this.db.execute(
+      'SELECT kind, count() AS total FROM events WHERE day = {day:Date} GROUP BY kind',
+      { day },
+    );
+    return rows;
+  }
+
+  async record(events: { day: string; kind: string }[]): Promise<void> {
+    await this.db.insert('events', events);
+  }
+}
+```
+
+| Member                                                | What it does                                                      |
+| ----------------------------------------------------- | ----------------------------------------------------------------- |
+| `execute(sql, params?)`                               | one statement, parameters as the database writes them; `{ rows }` |
+| `insert(table, rows)`                                 | loads rows, keyed by column name, through the bulk path           |
+| `native`                                              | the library's client, for everything else                         |
+| `mapError(e, op?)`                                    | turns an error of `native` into the classes below                 |
+| `columnars.get(name?)`, `columnars.get(Class, name?)` | the connection of a name, typed by its class                      |
+
+`execute` gives `affected` only where the database tells it. Errors:
+`ColumnarUnavailableError` and `ColumnarAuthenticationError` (503), `ColumnarQuotaError` (429),
+`ColumnarQueryError` and `ColumnarDatabaseError` for anything else. The original error is the
+cause.
+
+`@leyyo/columnar/testing` has `columnarSuite`, the tests every driver passes.

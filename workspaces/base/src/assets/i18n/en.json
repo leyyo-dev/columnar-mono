@@ -1,0 +1,9 @@
+{
+  "leyyo.columnar.error": {
+    "ColumnarUnavailableError": "Columnar database {{database}} is unavailable ({{op}})",
+    "ColumnarAuthenticationError": "Columnar database {{database}} refused the credentials ({{op}})",
+    "ColumnarQuotaError": "Columnar database {{database}} refused the statement: a limit was reached ({{op}})",
+    "ColumnarQueryError": "Columnar database {{database}} could not run the statement ({{op}})",
+    "ColumnarDatabaseError": "Columnar database {{database}} failed ({{op}})"
+  }
+}

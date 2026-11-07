@@ -1,0 +1,252 @@
+# leyyo/columnar-mono design
+
+Status: agreed, 2026-11-07; phases 1 (base, DuckDB, ClickHouse) and 2 (BigQuery, Snowflake,
+Redshift) written the same day. No open
+questions; the decisions are in section 11.
+
+## 1. Goal and scope
+
+Named connections to columnar (analytical) databases, set up the same way for every database and
+handed to the application through DI. It is the analytical sibling of leyyo/sql-mono and follows
+its shape; it is a thin layer, not a data access library:
+
+- one setup chain per database, with the same Leyyo options for all of them,
+- named connections, opened at bootstrap and closed at shutdown,
+- one `execute` for statements, one `insert` for bulk loads, the driver's own client (`native`)
+  for everything else,
+- one set of error classes, mapped from every driver's errors.
+
+Out of scope, for good or for now:
+
+- **Environment variables.** The application reads its config and passes the values; no package
+  reads `process.env`.
+- **Query builders, ORMs, migrations.**
+- **Streams, async jobs as objects, result pages, cost reports.** The application uses `native`
+  (see `todo.md`).
+- **Metrics, health endpoints, ping loops.**
+
+Relational databases are in leyyo/sql-mono, wide-column and key-value stores (Cassandra,
+DynamoDB, Bigtable, ...) in leyyo/document-mono.
+
+## 2. Not providers
+
+Databases are not providers (`prv.6.1`): there may be several of a kind and each owns
+connections. columnar-mono has the shape of sql-mono:
+
+| sql-mono      | columnar-mono      | Role                                                        |
+| ------------- | ------------------ | ----------------------------------------------------------- |
+| `SqlDatabase` | `ColumnarDatabase` | abstract base of a connection; drivers extend it            |
+| `SqlSetup`    | `ColumnarSetup`    | the setup chain, ending with `.attach()`                    |
+| `sqls`        | `columnars`        | the pool of attached connections, by name (`prv.6.4`)       |
+| `SqlHost`     | `ColumnarHost`     | joins the lifecycle: opens at bootstrap, closes at shutdown |
+| `@InjectSql`  | `@InjectColumnar`  | lazy accessor over the pool                                 |
+
+Why not on top of `@leyyo/sql`: a columnar database has no constraints, deadlocks or raised
+errors, often no affected-row count, but quotas, slot limits and bulk inserts. Its error classes
+and its methods differ, so it gets a base of its own (decided 2026-11-07).
+
+## 3. Packages
+
+| Folder                  | Package                      | Library                                                               | Runs                    |
+| ----------------------- | ---------------------------- | --------------------------------------------------------------------- | ----------------------- |
+| `workspaces/base`       | `@leyyo/columnar`            | none                                                                  |                         |
+| `workspaces/duckdb`     | `@leyyo/columnar-duckdb`     | `@duckdb/node-api`                                                    | in process, file/memory |
+| `workspaces/clickhouse` | `@leyyo/columnar-clickhouse` | `@clickhouse/client`                                                  | server, HTTP            |
+| `workspaces/bigquery`   | `@leyyo/columnar-bigquery`   | `@google-cloud/bigquery`                                              | cloud, jobs             |
+| `workspaces/snowflake`  | `@leyyo/columnar-snowflake`  | `snowflake-sdk`                                                       | cloud                   |
+| `workspaces/redshift`   | `@leyyo/columnar-redshift`   | `pg` (from `@leyyo/sql-postgres`) and `@aws-sdk/client-redshift-data` | cluster or Data API     |
+| `workspaces/databricks` | `@leyyo/columnar-databricks` | `@databricks/sql`                                                     | cloud, SQL warehouse    |
+| `workspaces/druid`      | `@leyyo/columnar-druid`      | none: Druid's SQL API over HTTP                                       | server, HTTP            |
+| `workspaces/pinot`      | `@leyyo/columnar-pinot`      | none: Pinot broker's SQL API over HTTP                                | server, HTTP            |
+
+- All `x-be-component`, `x-mr-child`. No `columnar-types` and no `columnar-contracts`: nothing
+  is shared with front ends.
+- `@leyyo/core` and `@leyyo/columnar` are peer dependencies of every driver.
+- A driver is the only package that installs its library, and re-exports it (`prv.3.2`).
+- `@leyyo/columnar` never imports a driver or a library.
+- Inside the repository packages resolve to their source through the `@leyyo/columnar-mono`
+  condition, in builds to `dist/`.
+
+## 4. Setup
+
+```ts
+const events = ClickhouseDatabase.create('events')
+  .columnar({ queryTimeoutMs: 30_000 })
+  .clickhouse({ url, username, password, database: 'events' })
+  .attach();
+
+const dwh = BigqueryDatabase.create('dwh').bigquery({ projectId, location: 'EU' }).attach();
+
+const local = DuckdbDatabase.create('scratch').duckdb({ file: ':memory:' }).attach();
+
+const rs = RedshiftDatabase.create('rs').redshift({ host, database, user, password }).attach();
+const rsData = RedshiftDatabase.create('rs-data')
+  .dataApi({ workgroupName, database, region })
+  .attach();
+```
+
+- `create(name?)`: kebab-case, unique among all columnar connections of the process; `default`
+  without a name, a second one without a name is a `DeveloperError`.
+- The driver method (`.clickhouse(...)`, `.bigquery(...)`, ...) takes where the database is and
+  how to log in. Unlike sql-mono there is no common server shape: a URL, a project, an account and
+  a warehouse have nothing in common. One of the driver's methods is required.
+- `.columnar(options)` is optional and holds what every driver understands (section 5).
+- Redshift has two modes, each its own method: `.redshift(...)` over the PostgreSQL protocol,
+  `.dataApi(...)` over the Redshift Data API. Exactly one of them.
+- `.attach()`: checks the options, creates the connection, adds it to the pool and returns it.
+  Nothing connects before `ColumnarHost` opens it at bootstrap. The rules of the provider chain
+  apply where they fit (`prv.7`), as in sql-mono.
+
+## 5. Common options
+
+```ts
+interface ColumnarOptions {
+  queryTimeoutMs?: number; // per statement, the driver's way: DuckDB interrupts, ClickHouse sets request_timeout and max_execution_time
+}
+```
+
+Where the driver method sets the same thing, `.columnar(...)` wins and the driver warns at
+startup. BigQuery passes it as `jobTimeoutMs`, Snowflake as `STATEMENT_TIMEOUT_IN_SECONDS` of
+every statement, Redshift as pg's `statement_timeout` or by cancelling a Data API statement.
+Query labels (BigQuery labels, Snowflake query tags, ClickHouse `log_comment`) are in `todo.md`.
+
+## 6. DI and the pool
+
+```ts
+columnars.get(); // `default`; DeveloperError when missing
+columnars.get('events');
+columnars.get(ClickhouseDatabase, 'events'); // typed `native`
+columnars.find('events');
+columnars.list();
+
+@Injectable()
+class ReportService {
+  @InjectColumnar('events') accessor events!: ColumnarDatabase;
+  @InjectColumnar(BigqueryDatabase, 'dwh') accessor dwh!: BigqueryDatabase;
+}
+```
+
+- `ColumnarHost` is `@Injectable` and joins the application when `@leyyo/columnar` is imported:
+  it opens every connection at bootstrap (one that fails stops the start) and closes them at
+  shutdown.
+- When the application has imported `@leyyo/app-infra`, every connection gets a non-critical
+  health check, `columnar-<name>`, which runs `ping()` (`SELECT 1`). On BigQuery that is a query
+  job per check.
+
+## 7. The connection
+
+```ts
+abstract class ColumnarDatabase<N = unknown> {
+  readonly name: string;
+  readonly tech: string; // 'clickhouse', 'duckdb', ...
+  readonly native: N; // DuckDBConnection, ClickHouseClient, ...
+  readonly hasParams: boolean; // false where the database takes no parameters (Pinot)
+  execute<R = Record<string, unknown>>(
+    sql: string,
+    params?: ColumnarParams,
+  ): Promise<ColumnarResult<R>>;
+  insert(table: string, rows: readonly ColumnarRow[]): Promise<void>; // ColumnarRow: Record<string, unknown>
+  mapError(e: unknown, op?: string): BaseError;
+}
+
+interface ColumnarResult<R> {
+  rows: R[]; // empty for statements that return none
+  affected?: number; // only where the system tells it (BigQuery, Snowflake, Databricks DML)
+}
+```
+
+- **Parameters are written as the database writes them**, as in sql-mono: `{name:Type}` for
+  ClickHouse, `@name` or `?` for BigQuery, `?` or `:1` for Snowflake, `$1` or `?` for DuckDB,
+  `$1` for Redshift, `:name` for Redshift's Data API and Databricks, `?` for Druid. No rewriting.
+- Pinot's SQL API has no parameters: a call with parameters is refused (`hasParams` is `false`,
+  `leyyo.columnar.no-params`), like `hasPatterns` in pubsub-mono.
+- ClickHouse runs a statement that starts with `SELECT`, `WITH`, `SHOW`, `DESCRIBE`, `EXISTS` or
+  `EXPLAIN` (after comments) as a query in `JSONEachRow`, anything else as a command. 64-bit
+  integers come back as strings by default (`output_format_json_quote_64bit_integers`), so no
+  digit is lost.
+- `insert` is the bulk path every analytical database has and wants: ClickHouse's `insert` with
+  `JSONEachRow`, DuckDB's appender, BigQuery's `insertAll` / Storage Write, Snowflake's and
+  Databricks' multi-row `INSERT`, Druid's `INSERT ... SELECT` from inline data. Rows are plain
+  objects keyed by column name.
+- Long-running queries (BigQuery jobs, Snowflake async, Redshift Data API statements) are awaited
+  inside `execute`; `queryTimeoutMs` bounds the wait and cancels the job.
+- Rows come back as the library gives them; only the envelope is the same. `insert` takes the rows
+  keyed by column name; a missing column gets its default.
+- Everything else (streams, result pages, job objects, `COPY`/stage loads) goes through `native`;
+  its errors are the library's, `mapError` maps them.
+
+## 8. Errors
+
+One class per kind (`err.1.2`), in `@leyyo/columnar`, extending the base classes of
+`@leyyo/core`. No class carries a code (`err.1.1`).
+
+| Class                         | Extends                   | When                                                                                |
+| ----------------------------- | ------------------------- | ----------------------------------------------------------------------------------- |
+| `ColumnarUnavailableError`    | `ServiceUnavailableError` | the server or the API cannot be reached, the connection broke, the query timed out  |
+| `ColumnarAuthenticationError` | `ServiceUnavailableError` | the credentials were refused or have no right to the project, warehouse or database |
+| `ColumnarQuotaError`          | `TooManyRequestsError`    | a rate limit, a quota, a concurrency or slot limit, a memory or bytes-scanned limit |
+| `ColumnarQueryError`          | `BaseError`               | the statement is wrong: syntax, unknown table or column, wrong types                |
+| `ColumnarDatabaseError`       | `BaseError`               | any other failure of the database or its library                                    |
+
+- Params: `database` (the connection name) and `op` (`execute`, `insert`, `connect`, `close` or
+  what the caller gives `mapError`). Never the values of the parameters or rows.
+- Mistakes in the setup are `DeveloperError`s with `leyyo.columnar.*` keys.
+- Texts in `src/assets/i18n/en.json` of the base (the leyyo `txt` rule).
+
+## 9. Tests
+
+- `@leyyo/columnar/testing` ships the shared suite (`columnarSuite`): setup checks, the pool,
+  `execute`, `insert`, the error classes.
+- DuckDB runs it always, in memory.
+- Servers in throwaway containers, run when their URL is set: `CLICKHOUSE_URL`
+  (`clickhouse/clickhouse-server`), `DRUID_URL` (`apache/druid`), `PINOT_URL`
+  (`apachepinot/pinot`), `BIGQUERY_EMULATOR_URL` (`ghcr.io/goccy/bigquery-emulator`).
+- Cloud only, run when their account is set: BigQuery (`BIGQUERY_PROJECT` and
+  `BIGQUERY_DATASET`, Application Default Credentials), `SNOWFLAKE_URL`, `REDSHIFT_URL`,
+  `REDSHIFT_DATA_DATABASE` with `REDSHIFT_DATA_WORKGROUP` or `REDSHIFT_DATA_CLUSTER`,
+  `DATABRICKS_URL`. Their error mapping and statement building are tested without a server too
+  (a fake connection of snowflake-sdk, a fake client of the Data API).
+- `REDSHIFT_URL` also runs against a plain PostgreSQL, which speaks the same protocol.
+- The BigQuery emulator differs from BigQuery: it ignores the default dataset of a job, gives
+  `jobInternalError` for every wrong statement and tells no DML count. The suite takes `gaps`,
+  tests a target skips with a reason, for such differences.
+- The tables of a run carry a prefix of its own, so a shared account is fine.
+
+## 10. Phases
+
+1. `@leyyo/columnar`, `@leyyo/columnar-duckdb` and `@leyyo/columnar-clickhouse` together: an
+   in-process database and a server over HTTP, so the base is shaped by two that differ
+   (`prv.4.1`).
+2. BigQuery, Snowflake and Redshift (both modes): the cloud warehouses, asynchronous jobs.
+3. Databricks, Druid and Pinot.
+
+## 11. Decisions
+
+Taken on 2026-11-07:
+
+1. **Own base.** `@leyyo/columnar`, not drivers on top of `@leyyo/sql` (section 2).
+2. **Redshift.** Both the PostgreSQL protocol and the Data API, in one package.
+3. **Drivers.** DuckDB, ClickHouse, BigQuery, Snowflake, Redshift, Databricks, Druid, Pinot.
+4. **`pg` for Redshift.** `@leyyo/columnar-redshift` takes `pg` from `@leyyo/sql-postgres` (a
+   peer dependency), so the process keeps one copy of `pg`; it opens its own pool and never
+   appears in `sqls`.
+5. **HTTP for Druid and Pinot.** Through `@leyyo/http` (`prv.6.2`), a peer dependency.
+6. **`insert` in the base.** Every driver implements it (section 7).
+7. **Druid and Pinot.** Two packages.
+8. **The driver's method is required.** `.columnar(...)` is optional; exactly one of the driver's
+   own methods is required (`leyyo.columnar.missing-options`, `leyyo.columnar.conflicting-options`).
+9. **No constraint class.** A broken key (DuckDB) is a `ColumnarQueryError`.
+10. **ClickHouse errors by code.** The client takes the type from the message, which is not always
+    the name of the code (`SELEC` for a syntax error), so the driver maps the numeric codes.
+11. **BigQuery.** Statements run as query jobs (`createQueryJob`, then `getQueryResults`, whose
+    answer has `numDmlAffectedRows`); `insert` is the streaming `insertAll`, where a missing column
+    is NULL. `.bigquery({ dataset })` is the default dataset of statements and of `insert`.
+12. **Snowflake.** One connection of snowflake-sdk; parameters positional only. `insert` binds
+    every row to one `INSERT`, which the SDK sends through a stage when there are many; a missing
+    column binds NULL. The SDK's own log file is off.
+13. **Redshift.** One class, `mode` `cluster` or `data-api`, `native` pg's pool or the Data API
+    client. On a cluster parameters are `$1` (an array), on the Data API `:name` (an object, values
+    sent as text, never null). `insert` writes multi-row `INSERT`s with `DEFAULT` for a missing
+    column. A failed Data API statement has no code: it is mapped by its message.
+14. **No `module` condition in tests.** It sends Node to the AWS SDK's builds for bundlers;
+    `vitest.shared.ts` leaves it out.

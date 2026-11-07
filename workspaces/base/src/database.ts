@@ -1,0 +1,201 @@
+import { BaseError, DeveloperError } from '@leyyo/core';
+import {
+  ColumnarDatabaseError,
+  ColumnarUnavailableError,
+  type ColumnarErrorClass,
+} from './errors.ts';
+
+/**
+ * The parameters of a statement, written as the database writes them: an array for positional
+ * ones (`?`, `$1`), an object for named ones (`{name:Type}`, `@name`, `$name`).
+ */
+export type ColumnarParams = readonly unknown[] | Readonly<Record<string, unknown>>;
+
+/** A row given to `insert`: column names and their values. */
+export type ColumnarRow = Readonly<Record<string, unknown>>;
+
+/** What `execute` gives back, the same for every driver. */
+export interface ColumnarResult<R = Record<string, unknown>> {
+  /** The rows as the library gives them; empty for a statement that returns none. */
+  readonly rows: R[];
+  /** The rows inserted, updated or deleted, only where the database tells it. */
+  readonly affected?: number;
+}
+
+const NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
+
+/**
+ * A named connection to a columnar database. Drivers extend it; the lifecycle opens it at
+ * bootstrap and closes it at shutdown.
+ */
+export abstract class ColumnarDatabase<N = unknown> {
+  /** The name of the connection, unique among the columnar connections of the process. */
+  readonly name: string;
+  /** The driver, e.g. `clickhouse`. */
+  readonly tech: string;
+  private _native: N | undefined;
+
+  /**
+   * Takes the driver and the name.
+   * @throws {DeveloperError} `leyyo.columnar.invalid-name`.
+   */
+  protected constructor(tech: string, name: string | undefined) {
+    const given = name ?? 'default';
+    if (!NAME.test(given)) {
+      throw new DeveloperError(
+        'leyyo.columnar.invalid-name',
+        'A columnar connection name is kebab-case',
+        { name: given },
+      );
+    }
+    this.tech = tech;
+    this.name = given;
+  }
+
+  /** Whether statements take parameters; a driver whose database has none sets `false`. */
+  readonly hasParams: boolean = true;
+
+  /**
+   * The client of the driver's library, for what Leyyo does not offer.
+   * @throws {DeveloperError} `leyyo.columnar.not-connected` before `connect`.
+   */
+  get native(): N {
+    if (this._native === undefined) {
+      throw new DeveloperError(
+        'leyyo.columnar.not-connected',
+        'The native client exists once the connection is open',
+        { database: this.name },
+      );
+    }
+    return this._native;
+  }
+
+  /** Whether the connection is open. */
+  get isConnected(): boolean {
+    return this._native !== undefined;
+  }
+
+  /**
+   * Opens the connection; the lifecycle calls it at bootstrap. Does nothing when it is open.
+   * @throws {ColumnarUnavailableError} and the other error classes, mapped from the library's error.
+   */
+  async connect(): Promise<void> {
+    if (this._native !== undefined) {
+      return;
+    }
+    try {
+      this._native = await this.open();
+    } catch (e) {
+      throw this.mapError(e, 'connect');
+    }
+  }
+
+  /**
+   * Closes the connection; the lifecycle calls it at shutdown. Does nothing when it is closed.
+   * @throws {ColumnarDatabaseError} and the other error classes, mapped from the library's error.
+   */
+  async close(): Promise<void> {
+    const native = this._native;
+    if (native === undefined) {
+      return;
+    }
+    this._native = undefined;
+    try {
+      await this.shut(native);
+    } catch (e) {
+      throw this.mapError(e, 'close');
+    }
+  }
+
+  /**
+   * Runs one statement with its parameters and waits for its result.
+   * @throws {ColumnarUnavailableError} when the connection is not open, and the other error
+   * classes, mapped from the library's error.
+   * @throws {DeveloperError} `leyyo.columnar.no-params` when the database takes no parameters.
+   */
+  async execute<R = Record<string, unknown>>(
+    sql: string,
+    params?: ColumnarParams,
+  ): Promise<ColumnarResult<R>> {
+    if (params !== undefined && !this.hasParams) {
+      throw new DeveloperError(
+        'leyyo.columnar.no-params',
+        'This columnar database takes no parameters; write the values into the statement',
+        { database: this.name, tech: this.tech },
+      );
+    }
+    const native = this._openNative('execute');
+    try {
+      return await this.run<R>(native, sql, params);
+    } catch (e) {
+      throw this.mapError(e, 'execute');
+    }
+  }
+
+  /**
+   * Loads rows into a table in one go, the bulk path of the database; nothing for no rows.
+   * @throws {ColumnarUnavailableError} when the connection is not open, and the other error
+   * classes, mapped from the library's error.
+   */
+  async insert(table: string, rows: readonly ColumnarRow[]): Promise<void> {
+    const native = this._openNative('insert');
+    if (rows.length === 0) {
+      return;
+    }
+    try {
+      await this.append(native, table, rows);
+    } catch (e) {
+      throw this.mapError(e, 'insert');
+    }
+  }
+
+  /**
+   * The health check of the database: runs `pingSql`.
+   * @throws {ColumnarUnavailableError} when the connection is not open, and the other error
+   * classes, mapped from the library's error.
+   */
+  async ping(): Promise<void> {
+    await this.execute(this.pingSql);
+  }
+
+  /** The statement of `ping`; `SELECT 1` by default, a driver whose SQL needs more changes it. */
+  protected readonly pingSql: string = 'SELECT 1';
+
+  /**
+   * Turns an error of the library into an error class of the package, the original as its cause;
+   * for errors of the native client. An error of the platform comes back as it is.
+   */
+  mapError(e: unknown, op = 'execute'): BaseError {
+    if (e instanceof BaseError) {
+      return e;
+    }
+    const cls = this.errorClassOf(e) ?? ColumnarDatabaseError;
+    return cls.from(e, { database: this.name, op });
+  }
+
+  /** Creates the client of the library and checks that the database answers. */
+  protected abstract open(): Promise<N>;
+  /** Closes the client of the library. */
+  protected abstract shut(native: N): Promise<void>;
+  /** Runs one statement. */
+  protected abstract run<R>(
+    native: N,
+    sql: string,
+    params?: ColumnarParams,
+  ): Promise<ColumnarResult<R>>;
+  /** Loads rows into a table; never called with no rows. */
+  protected abstract append(native: N, table: string, rows: readonly ColumnarRow[]): Promise<void>;
+  /** The error class of a library error; `undefined` for `ColumnarDatabaseError`. */
+  protected abstract errorClassOf(e: unknown): ColumnarErrorClass | undefined;
+
+  /**
+   * The native client of an open connection.
+   * @throws {ColumnarUnavailableError} when it is not open.
+   */
+  private _openNative(op: string): N {
+    if (this._native === undefined) {
+      throw new ColumnarUnavailableError({ database: this.name, op });
+    }
+    return this._native;
+  }
+}
