@@ -72,3 +72,19 @@ class EventService {
 cause.
 
 `@leyyo/columnar/testing` has `columnarSuite`, the tests every driver passes.
+
+## Testing without a server
+
+The memory implementation of the columnar base (the leyyo rule `prv.6.8`) is DuckDB in memory,
+`@leyyo/columnar-duckdb` with `file: ':memory:'`: an embedded engine with real SQL, `execute`
+and `insert`, so applications and packages test their columnar code without a server. The
+shared suite runs against it on every test run.
+
+```ts
+import { DuckdbDatabase } from '@leyyo/columnar-duckdb';
+
+DuckdbDatabase.create('events').duckdb({ file: ':memory:' }).attach();
+```
+
+Its SQL is DuckDB's, not that of the production database: a test that needs the dialect of
+ClickHouse, BigQuery or another system runs against that system (see `CONTRIBUTING.md`).

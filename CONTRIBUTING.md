@@ -52,6 +52,9 @@ standard TC39 decorators, `@leyyo/core` imported first.
 
 - Vitest; tests live in each package's `test/` folder as `*.test.ts`, with hierarchical ids.
 - Test runs are quiet: console output shows only for failing tests.
+- The memory implementation of the base (`prv.6.8`) is DuckDB in memory
+  (`@leyyo/columnar-duckdb`, `file: ':memory:'`), named in the base's README; there is no
+  separate memory store.
 - Every driver runs the shared suite of `@leyyo/columnar/testing` (`columnarSuite`). DuckDB runs
   it always, in memory; the others run it when their address is set and are skipped otherwise:
   | Variable                               | Value                                                                                                                                                   |

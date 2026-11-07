@@ -1,8 +1,5 @@
 # Later phases
 
-- **Basic auth for Druid and Pinot**: `HttpClient` of `@leyyo/http` sends only `Bearer` tokens;
-  Basic auth is being added in leyyo/http-mono (2026-11-07). Once it is published, `.druid(...)`
-  and `.pinot(...)` take it and pass it to their client.
 - **Query labels**: `.columnar({ labels })` for BigQuery labels, Snowflake query tags and
   ClickHouse `log_comment`.
 - **Real accounts**: the Snowflake, Redshift Data API and Databricks suites have not run against

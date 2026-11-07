@@ -57,5 +57,5 @@ Pinot's SQL API takes no parameters (`hasParams` is `false`): write the values i
 statement. Rows come back keyed by column name. An error of the statement, which the broker
 answers with 200 and an `exceptions` list, is mapped by its code. `queryTimeoutMs` is the
 `timeoutMs` query option. Pinot loads rows through its own ingestion, so `insert` is refused
-(`hasInsert` is `false`). The client sends no correlation id; a bearer token only from
-`tokenProvider`. Basic auth waits for `@leyyo/http`.
+(`hasInsert` is `false`). The client sends no correlation id; credentials only from `tokenProvider` (a bearer token)
+or `basicAuth` (the cluster's basic security, `{ user, password }` or a function), never both.

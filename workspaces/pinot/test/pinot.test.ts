@@ -151,4 +151,24 @@ describe('[3.1] Pinot without a server', () => {
     await expect(db.execute('SELECT 1', [1])).rejects.toThrow(DeveloperError);
     await expect(db.insert('t', [{ id: 1 }])).rejects.toThrow(DeveloperError);
   });
+
+  it('[3.1.4] sends Basic auth when it is given; Basic auth and a token together are refused', async () => {
+    const fake = FakeProvider.create().client({ timeoutMs: 1000 }).attach();
+    const db = PinotDatabase.create()
+      .pinot({ url: 'http://pinot:8099', basicAuth: { user: 'admin', password: 'secret' } })
+      .attach();
+    await db.connect();
+    const header = Object.entries(fake.sent[0]?.headers ?? {}).find(
+      ([k]) => k.toLowerCase() === 'authorization',
+    )?.[1];
+    expect(header).toBe(`Basic ${Buffer.from('admin:secret').toString('base64')}`);
+    const both = PinotDatabase.create('both')
+      .pinot({
+        url: 'http://pinot:8099',
+        basicAuth: { user: 'a', password: 'b' },
+        tokenProvider: () => 't',
+      })
+      .attach();
+    await expect(both.connect()).rejects.toThrow(DeveloperError);
+  });
 });

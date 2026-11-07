@@ -1,7 +1,7 @@
 # leyyo/columnar-mono design
 
 Status: agreed, 2026-11-07; all three phases written the same day. No open questions; the
-decisions are in section 11. Basic auth for Druid and Pinot waits for `@leyyo/http` (`todo.md`).
+decisions are in section 11.
 
 ## 1. Goal and scope
 
@@ -258,8 +258,9 @@ Taken on 2026-11-07:
 16. **Druid and Pinot have no shared suite.** Their SQL has no `CREATE TABLE`; their tests post
     through a fake http-client provider, and a server test (`DRUID_URL`, `PINOT_URL`) runs a few
     statements against the tables a server already has.
-17. **Druid and Pinot are third parties of `HttpClient`.** No correlation id, no baggage, a bearer
-    token only from their own `tokenProvider`. `Authorization: Basic` waits for `@leyyo/http`.
+17. **Druid and Pinot are third parties of `HttpClient`.** No correlation id, no baggage;
+    credentials only from their own `tokenProvider` (Bearer) or `basicAuth` (Basic, from
+    `@leyyo/http` 4.1.13), never both.
 18. **Platform errors of the clients are mapped.** `mapError` passes an error of the package as it
     is, asks the driver next, and passes another platform error (a `DeveloperError`) as it is only
     when the driver does not map it; so the HTTP errors of `@leyyo/http` become the classes of
@@ -269,3 +270,9 @@ Taken on 2026-11-07:
     row with `num_affected_rows`, which becomes `affected`. `insert` writes multi-row `INSERT`s
     with `DEFAULT` for a missing column. `queryTimeoutMs` sets the session's `STATEMENT_TIMEOUT`
     (SQL warehouses) and the statement's `queryTimeout` (clusters).
+20. **Memory implementation: DuckDB in memory** (`prv.6.8`, 2026-11-07). The base ships no memory
+    store of its own: a columnar store is queried with SQL, so a store of its own would need a SQL
+    parser and would cover far less than an embedded engine. `@leyyo/columnar-duckdb` with
+    `file: ':memory:'` stands in for it, named in the base's README, as SQLite `:memory:` does for
+    leyyo/sql-mono; the shared suite runs against it always. Its SQL is DuckDB's: tests that need
+    another dialect run against that system.

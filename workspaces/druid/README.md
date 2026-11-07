@@ -55,4 +55,5 @@ Parameters are positional (`?`, an array) and typed from their values: strings `
 integers and bigints `BIGINT`, other numbers `DOUBLE`, booleans `BOOLEAN`, dates `TIMESTAMP`.
 `queryTimeoutMs` is the `timeout` of the query context. Druid loads rows through its own
 ingestion, so `insert` is refused (`hasInsert` is `false`). The client sends no correlation id;
-a bearer token only from `tokenProvider`. Basic auth waits for `@leyyo/http`.
+credentials only from `tokenProvider` (a bearer token)
+or `basicAuth` (the cluster's basic security, `{ user, password }` or a function), never both.

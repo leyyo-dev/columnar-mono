@@ -15,6 +15,8 @@ import {
   HttpClient,
   HttpClientNetworkError,
   HttpClientTimeoutError,
+  type BasicAuthProvider,
+  type BasicCredentials,
   type TokenProvider,
 } from '@leyyo/http';
 
@@ -24,8 +26,13 @@ export interface PinotOptions {
   readonly url: string;
   /** How long a request may take; the provider's default when missing. */
   readonly timeoutMs?: number;
-  /** Gives the bearer token of every request, when the cluster takes one. */
+  /** Gives the bearer token of every request, when the cluster takes one; or `basicAuth`. */
   readonly tokenProvider?: TokenProvider;
+  /**
+   * The user and password of Basic auth (the cluster's basic security), or a function that gives
+   * them for every request; or `tokenProvider`.
+   */
+  readonly basicAuth?: BasicCredentials | BasicAuthProvider;
   /** Headers of every request; never `Authorization`. */
   readonly headers?: Readonly<Record<string, string>>;
   /** Query options of every statement (`useMultistageEngine`, ...), sent as `key=value;...`. */
@@ -107,15 +114,16 @@ export class PinotDatabase extends ColumnarDatabase<HttpClient> {
   }
 
   protected async open(): Promise<HttpClient> {
-    const { url, timeoutMs, tokenProvider, headers } = this._options;
+    const { url, timeoutMs, tokenProvider, basicAuth, headers } = this._options;
     const client = new HttpClient({
       baseUrl: url,
-      // A third party: no correlation id, no baggage, a token only when one is given.
+      // A third party: no correlation id, no baggage, credentials only when they are given.
       shouldSendCorrelationId: false,
       shouldPropagate: false,
-      shouldSendToken: tokenProvider !== undefined,
+      shouldSendToken: tokenProvider !== undefined || basicAuth !== undefined,
       ...(timeoutMs === undefined ? {} : { timeoutMs }),
       ...(tokenProvider === undefined ? {} : { tokenProvider }),
+      ...(basicAuth === undefined ? {} : { basicAuth }),
       ...(headers === undefined ? {} : { headers }),
     });
     await this._query(client, 'SELECT 1', 'connect');
