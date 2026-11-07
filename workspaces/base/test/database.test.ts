@@ -197,6 +197,13 @@ describe('[3.5] insert', () => {
     expect(error).toBeInstanceOf(ColumnarQueryError);
     expect((error as ColumnarQueryError).params).toMatchObject({ op: 'insert' });
   });
+
+  it('[3.5.4] a database without insert refuses it', async () => {
+    const db = FakeDatabase.create().fake({ hasInsert: false }).attach();
+    await db.connect();
+    await expect(db.insert('events', [{ id: 1 }])).rejects.toThrow(DeveloperError);
+    expect(db.native.inserts).toEqual([]);
+  });
 });
 
 describe('[3.6] injection', () => {

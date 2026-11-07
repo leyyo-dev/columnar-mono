@@ -1,8 +1,7 @@
 # leyyo/columnar-mono design
 
-Status: agreed, 2026-11-07; phases 1 (base, DuckDB, ClickHouse) and 2 (BigQuery, Snowflake,
-Redshift) written the same day. No open
-questions; the decisions are in section 11.
+Status: agreed, 2026-11-07; all three phases written the same day. No open questions; the
+decisions are in section 11. Basic auth for Druid and Pinot waits for `@leyyo/http` (`todo.md`).
 
 ## 1. Goal and scope
 
@@ -231,7 +230,8 @@ Taken on 2026-11-07:
    peer dependency), so the process keeps one copy of `pg`; it opens its own pool and never
    appears in `sqls`.
 5. **HTTP for Druid and Pinot.** Through `@leyyo/http` (`prv.6.2`), a peer dependency.
-6. **`insert` in the base.** Every driver implements it (section 7).
+6. **`insert` in the base.** Every driver implements it (section 7), except the two that load
+   rows only through their own ingestion (decision 15).
 7. **Druid and Pinot.** Two packages.
 8. **The driver's method is required.** `.columnar(...)` is optional; exactly one of the driver's
    own methods is required (`leyyo.columnar.missing-options`, `leyyo.columnar.conflicting-options`).
@@ -250,3 +250,22 @@ Taken on 2026-11-07:
     column. A failed Data API statement has no code: it is mapped by its message.
 14. **No `module` condition in tests.** It sends Node to the AWS SDK's builds for bundlers;
     `vitest.shared.ts` leaves it out.
+15. **No `insert` on Druid and Pinot** (phase 3). Druid loads rows through ingestion tasks
+    (`INSERT ... SELECT` runs as an asynchronous MSQ task) and Pinot's broker has no API for rows
+    at all (real-time tables read Kafka, offline tables load files). They set `hasInsert` to
+    `false`, and the base refuses `insert` with `leyyo.columnar.no-insert`, as it refuses
+    parameters with `hasParams`.
+16. **Druid and Pinot have no shared suite.** Their SQL has no `CREATE TABLE`; their tests post
+    through a fake http-client provider, and a server test (`DRUID_URL`, `PINOT_URL`) runs a few
+    statements against the tables a server already has.
+17. **Druid and Pinot are third parties of `HttpClient`.** No correlation id, no baggage, a bearer
+    token only from their own `tokenProvider`. `Authorization: Basic` waits for `@leyyo/http`.
+18. **Platform errors of the clients are mapped.** `mapError` passes an error of the package as it
+    is, asks the driver next, and passes another platform error (a `DeveloperError`) as it is only
+    when the driver does not map it; so the HTTP errors of `@leyyo/http` become the classes of
+    section 8. An error status the driver does not know is a `ColumnarDatabaseError`.
+19. **Databricks.** One session of `@databricks/sql` per connection, its logger silent.
+    Parameters `:name` (an object) or `?` (an array). A DML statement on a Delta table answers one
+    row with `num_affected_rows`, which becomes `affected`. `insert` writes multi-row `INSERT`s
+    with `DEFAULT` for a missing column. `queryTimeoutMs` sets the session's `STATEMENT_TIMEOUT`
+    (SQL warehouses) and the statement's `queryTimeout` (clusters).

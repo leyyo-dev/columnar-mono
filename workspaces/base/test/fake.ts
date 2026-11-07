@@ -31,6 +31,7 @@ export class FakeLibraryError extends Error {
 /** The options of the fake driver's own method. */
 export interface FakeOptions {
   readonly hasParams?: boolean;
+  readonly hasInsert?: boolean;
 }
 
 /** Options a fake setup collects, by setup method. */
@@ -59,6 +60,7 @@ export class FakeDatabase extends ColumnarDatabase<FakeClient> {
   /** The options the setup collected. */
   readonly options: Readonly<FakeSetupOptions>;
   override readonly hasParams: boolean;
+  override readonly hasInsert: boolean;
 
   static create(name?: string): FakeSetup {
     return new FakeSetup(name, (o, n) => new FakeDatabase(n, o), ['fake', 'other']);
@@ -68,6 +70,7 @@ export class FakeDatabase extends ColumnarDatabase<FakeClient> {
     super('fake', name);
     this.options = options;
     this.hasParams = (options.fake ?? options.other)?.hasParams ?? true;
+    this.hasInsert = (options.fake ?? options.other)?.hasInsert ?? true;
   }
 
   protected open(): Promise<FakeClient> {

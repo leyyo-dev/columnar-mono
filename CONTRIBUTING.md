@@ -39,6 +39,10 @@ standard TC39 decorators, `@leyyo/core` imported first.
 - When the application has imported `@leyyo/app-infra`, `ColumnarHost` registers a non-critical
   health check per connection (`columnar-<name>`, running `ping()`, `SELECT 1`); the package never
   loads it itself. `@leyyo/app-infra` is an optional peer dependency of the base.
+- A driver whose database loads rows only through its own ingestion (Druid, Pinot) sets
+  `hasInsert` to `false`; the base refuses `insert`.
+- Druid and Pinot call their HTTP APIs through `HttpClient` of `@leyyo/http`; the application
+  attaches an http-client provider (`@leyyo/http-axios`). Their tests attach a fake one.
 - A driver whose database takes no parameters sets `hasParams` to `false`; the base refuses them.
 - Every package registers itself with `packageGuard` in `src/guard.ts`, the first import of its
   `index.ts`.
@@ -57,6 +61,8 @@ standard TC39 decorators, `@leyyo/core` imported first.
   | `BIGQUERY_PROJECT`, `BIGQUERY_DATASET` | BigQuery itself, with Application Default Credentials                                                                                                   |
   | `SNOWFLAKE_URL`                        | `snowflake://user:password@account/database/schema?warehouse=WH&role=ROLE`                                                                              |
   | `REDSHIFT_URL`                         | `postgres://user:password@host:5439/database`; a plain PostgreSQL works too                                                                             |
+  | `DATABRICKS_URL`                       | `databricks://token:<token>@host/sql/1.0/warehouses/<id>?catalog=main&schema=default`                                                                   |
+  | `DRUID_URL`, `PINOT_URL`               | the router of Druid, the broker of Pinot; no shared suite (no `CREATE TABLE`), a few statements on the server's tables                                  |
   | `REDSHIFT_DATA_DATABASE`               | with `REDSHIFT_DATA_WORKGROUP` or `REDSHIFT_DATA_CLUSTER`, and `REDSHIFT_DATA_SECRET_ARN` or `REDSHIFT_DATA_USER`; AWS credentials from the environment |
 - A local run, in throwaway containers:
   `docker run -d --rm -p 18123:8123 -e CLICKHOUSE_USER=leyyo -e CLICKHOUSE_PASSWORD=leyyo -e CLICKHOUSE_DB=leyyo clickhouse/clickhouse-server:25.8-alpine`

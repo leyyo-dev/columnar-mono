@@ -1,6 +1,9 @@
 import { BaseError, DeveloperError } from '@leyyo/core';
 import {
+  ColumnarAuthenticationError,
   ColumnarDatabaseError,
+  ColumnarQueryError,
+  ColumnarQuotaError,
   ColumnarUnavailableError,
   type ColumnarErrorClass,
 } from './errors.ts';
@@ -23,6 +26,15 @@ export interface ColumnarResult<R = Record<string, unknown>> {
 }
 
 const NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
+
+/** The error classes of the package; an error of them is never mapped again. */
+const OWN_ERRORS: readonly ColumnarErrorClass[] = [
+  ColumnarUnavailableError,
+  ColumnarAuthenticationError,
+  ColumnarQuotaError,
+  ColumnarQueryError,
+  ColumnarDatabaseError,
+];
 
 /**
  * A named connection to a columnar database. Drivers extend it; the lifecycle opens it at
@@ -54,6 +66,12 @@ export abstract class ColumnarDatabase<N = unknown> {
 
   /** Whether statements take parameters; a driver whose database has none sets `false`. */
   readonly hasParams: boolean = true;
+
+  /**
+   * Whether `insert` loads rows; a driver whose database loads them only through its own
+   * ingestion (Druid, Pinot) sets `false`.
+   */
+  readonly hasInsert: boolean = true;
 
   /**
    * The client of the driver's library, for what Leyyo does not offer.
@@ -136,8 +154,17 @@ export abstract class ColumnarDatabase<N = unknown> {
    * Loads rows into a table in one go, the bulk path of the database; nothing for no rows.
    * @throws {ColumnarUnavailableError} when the connection is not open, and the other error
    * classes, mapped from the library's error.
+   * @throws {DeveloperError} `leyyo.columnar.no-insert` when the database loads rows only through
+   * its own ingestion.
    */
   async insert(table: string, rows: readonly ColumnarRow[]): Promise<void> {
+    if (!this.hasInsert) {
+      throw new DeveloperError(
+        'leyyo.columnar.no-insert',
+        'This columnar database loads rows only through its own ingestion',
+        { database: this.name, tech: this.tech },
+      );
+    }
     const native = this._openNative('insert');
     if (rows.length === 0) {
       return;
@@ -163,14 +190,19 @@ export abstract class ColumnarDatabase<N = unknown> {
 
   /**
    * Turns an error of the library into an error class of the package, the original as its cause;
-   * for errors of the native client. An error of the platform comes back as it is.
+   * for errors of the native client. An error of the package and an error of the platform that the
+   * driver does not map (a `DeveloperError`) come back as they are; the driver maps those of the
+   * platform's own clients (the HTTP errors of `@leyyo/http`).
    */
   mapError(e: unknown, op = 'execute'): BaseError {
-    if (e instanceof BaseError) {
-      return e;
+    if (OWN_ERRORS.some((c) => e instanceof c)) {
+      return e as BaseError;
     }
-    const cls = this.errorClassOf(e) ?? ColumnarDatabaseError;
-    return cls.from(e, { database: this.name, op });
+    const cls = this.errorClassOf(e);
+    if (cls !== undefined) {
+      return cls.from(e, { database: this.name, op });
+    }
+    return e instanceof BaseError ? e : ColumnarDatabaseError.from(e, { database: this.name, op });
   }
 
   /** Creates the client of the library and checks that the database answers. */

@@ -41,6 +41,9 @@ Errors of every library come out as the same error classes. All workspaces share
 | bigquery   | `workspaces/bigquery`   | `@leyyo/columnar-bigquery`   | the BigQuery driver, on @google-cloud/bigquery                        |
 | snowflake  | `workspaces/snowflake`  | `@leyyo/columnar-snowflake`  | the Snowflake driver, on snowflake-sdk                                |
 | redshift   | `workspaces/redshift`   | `@leyyo/columnar-redshift`   | the Redshift driver: pg (through @leyyo/sql-postgres) or the Data API |
+| databricks | `workspaces/databricks` | `@leyyo/columnar-databricks` | the Databricks SQL driver, on @databricks/sql                         |
+| druid      | `workspaces/druid`      | `@leyyo/columnar-druid`      | the Druid driver, over its SQL API through @leyyo/http                |
+| pinot      | `workspaces/pinot`      | `@leyyo/columnar-pinot`      | the Pinot driver, over its broker's SQL API through @leyyo/http       |
 
 The drivers planned are in `workspaces.md`, the design in `docs/design.md`.
 
