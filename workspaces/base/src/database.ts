@@ -7,6 +7,7 @@ import {
   ColumnarUnavailableError,
   type ColumnarErrorClass,
 } from './errors.ts';
+import { columnarMetrics, type ColumnarOperation } from './metrics.ts';
 
 /**
  * The parameters of a statement, written as the database writes them: an array for positional
@@ -101,11 +102,13 @@ export abstract class ColumnarDatabase<N = unknown> {
     if (this._native !== undefined) {
       return;
     }
-    try {
-      this._native = await this.open();
-    } catch (e) {
-      throw this.mapError(e, 'connect');
-    }
+    await this._measureOperation('connect', async () => {
+      try {
+        this._native = await this.open();
+      } catch (e) {
+        throw this.mapError(e, 'connect');
+      }
+    });
   }
 
   /**
@@ -135,19 +138,9 @@ export abstract class ColumnarDatabase<N = unknown> {
     sql: string,
     params?: ColumnarParams,
   ): Promise<ColumnarResult<R>> {
-    if (params !== undefined && !this.hasParams) {
-      throw new DeveloperError(
-        'leyyo.columnar.no-params',
-        'This columnar database takes no parameters; write the values into the statement',
-        { database: this.name, tech: this.tech },
-      );
-    }
-    const native = this._openNative('execute');
-    try {
-      return await this.run<R>(native, sql, params);
-    } catch (e) {
-      throw this.mapError(e, 'execute');
-    }
+    return this._measureOperation('execute', () =>
+      this._executeStatement<R>(sql, params, 'execute'),
+    );
   }
 
   /**
@@ -157,7 +150,26 @@ export abstract class ColumnarDatabase<N = unknown> {
    * @throws {DeveloperError} `leyyo.columnar.no-insert` when the database loads rows only through
    * its own ingestion.
    */
-  async insert(table: string, rows: readonly ColumnarRow[]): Promise<void> {
+  insert(table: string, rows: readonly ColumnarRow[]): Promise<void> {
+    return this._measureOperation('insert', () => this._insertRows(table, rows));
+  }
+
+  /**
+   * The health check of the database: runs `pingSql`, measured as `ping`, not as `execute`.
+   * @throws {ColumnarUnavailableError} when the connection is not open, and the other error
+   * classes, mapped from the library's error.
+   */
+  async ping(): Promise<void> {
+    await this._measureOperation('ping', () =>
+      this._executeStatement(this.pingSql, undefined, 'ping'),
+    );
+  }
+
+  /** The statement of `ping`; `SELECT 1` by default, a driver whose SQL needs more changes it. */
+  protected readonly pingSql: string = 'SELECT 1';
+
+  /** Loads rows: the work of `insert`. */
+  private async _insertRows(table: string, rows: readonly ColumnarRow[]): Promise<void> {
     if (!this.hasInsert) {
       throw new DeveloperError(
         'leyyo.columnar.no-insert',
@@ -176,17 +188,42 @@ export abstract class ColumnarDatabase<N = unknown> {
     }
   }
 
-  /**
-   * The health check of the database: runs `pingSql`.
-   * @throws {ColumnarUnavailableError} when the connection is not open, and the other error
-   * classes, mapped from the library's error.
-   */
-  async ping(): Promise<void> {
-    await this.execute(this.pingSql);
+  /** Runs one statement: the work of `execute` and `ping`. */
+  private async _executeStatement<R>(
+    sql: string,
+    params: ColumnarParams | undefined,
+    op: ColumnarOperation,
+  ): Promise<ColumnarResult<R>> {
+    if (params !== undefined && !this.hasParams) {
+      throw new DeveloperError(
+        'leyyo.columnar.no-params',
+        'This columnar database takes no parameters; write the values into the statement',
+        { database: this.name, tech: this.tech },
+      );
+    }
+    const native = this._openNative(op);
+    try {
+      return await this.run<R>(native, sql, params);
+    } catch (e) {
+      throw this.mapError(e, op);
+    }
   }
 
-  /** The statement of `ping`; `SELECT 1` by default, a driver whose SQL needs more changes it. */
-  protected readonly pingSql: string = 'SELECT 1';
+  /**
+   * Runs an operation and measures it for `columnarMetrics`: its count by result and its duration.
+   * The labels are the connection and the operation, never the statement or its values.
+   */
+  private async _measureOperation<T>(op: ColumnarOperation, work: () => Promise<T>): Promise<T> {
+    const startedAt = performance.now();
+    try {
+      const result = await work();
+      columnarMetrics.measured(this.name, op, 'ok', (performance.now() - startedAt) / 1000);
+      return result;
+    } catch (e) {
+      columnarMetrics.measured(this.name, op, 'error', (performance.now() - startedAt) / 1000);
+      throw e;
+    }
+  }
 
   /**
    * Turns an error of the library into an error class of the package, the original as its cause;

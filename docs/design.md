@@ -277,3 +277,8 @@ Taken on 2026-11-07:
     `file: ':memory:'` stands in for it, named in the base's README, as SQLite `:memory:` does for
     leyyo/sql-mono; the shared suite runs against it always. Its SQL is DuckDB's: tests that need
     another dialect run against that system.
+21. **Metrics** (2026-11-07, through `@leyyo/app-infra`). `columnar_operations_total{connection,
+op, result}` and `columnar_operation_duration_seconds{connection, op}`, measured in the base
+    around `connect`, `execute`, `insert` and `ping`, so every driver has them; `ping` is its own
+    `op`, so health checks do not count as statements. `result` is `ok` or `error`. The labels
+    never hold the statement, its values or a table name (`nam.10.6`).

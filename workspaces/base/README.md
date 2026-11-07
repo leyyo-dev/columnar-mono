@@ -73,6 +73,21 @@ cause.
 
 `@leyyo/columnar/testing` has `columnarSuite`, the tests every driver passes.
 
+## Health and metrics
+
+When the application has imported `@leyyo/app-infra`, `ColumnarHost` gives every connection a
+non-critical health check, `columnar-<name>` (`ping()`, `SELECT 1`), and `columnarMetrics`
+measures the operations on the metrics endpoint:
+
+| Metric                                | Labels                       |
+| ------------------------------------- | ---------------------------- |
+| `columnar_operations_total`           | `connection`, `op`, `result` |
+| `columnar_operation_duration_seconds` | `connection`, `op`           |
+
+`op` is `connect`, `execute`, `insert` or `ping` (the health check, kept apart from `execute`);
+`result` is `ok` or `error`. They are measured in the base, so every driver has them. The labels
+never hold the statement, its values or a table. Without `@leyyo/app-infra` nothing is measured.
+
 ## Testing without a server
 
 The memory implementation of the columnar base (the leyyo rule `prv.6.8`) is DuckDB in memory,

@@ -38,7 +38,10 @@ standard TC39 decorators, `@leyyo/core` imported first.
   library gives one.
 - When the application has imported `@leyyo/app-infra`, `ColumnarHost` registers a non-critical
   health check per connection (`columnar-<name>`, running `ping()`, `SELECT 1`); the package never
-  loads it itself. `@leyyo/app-infra` is an optional peer dependency of the base.
+  loads it itself. `@leyyo/app-infra` is an optional peer dependency of the base. The host also
+  attaches `columnarMetrics` (`columnar_operations_total{connection, op, result}`,
+  `columnar_operation_duration_seconds{connection, op}`), measured in the base for every driver;
+  labels never hold SQL, values or ids (`nam.10.6`).
 - A driver whose database loads rows only through its own ingestion (Druid, Pinot) sets
   `hasInsert` to `false`; the base refuses `insert`.
 - Druid and Pinot call their HTTP APIs through `HttpClient` of `@leyyo/http`; the application
