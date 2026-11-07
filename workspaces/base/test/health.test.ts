@@ -8,6 +8,7 @@ import { FakeDatabase } from './fake.ts';
 afterEach(() => {
   columnars.$testReset();
   config.$testReset();
+  health.$testReset();
 });
 
 describe('[5.1] health checks', () => {
