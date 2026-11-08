@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/columnar-pinot",
-  "version": "4.1.6",
+  "version": "4.1.7",
   "description": "The Apache Pinot driver of the Leyyo columnar base, over its broker SQL API through @leyyo/http",
   "keywords": [
     "leyyo",
@@ -55,16 +55,16 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^4.1.78",
+    "@leyyo/core": "^4.1.81",
     "@leyyo/columnar": "^4.1.0",
-    "@leyyo/http": "^4.1.14",
-    "@leyyo/common-http": "^4.1.78"
+    "@leyyo/http": "^4.1.15",
+    "@leyyo/common-http": "^4.1.81"
   },
   "devDependencies": {
-    "@leyyo/core": "^4.1.78",
+    "@leyyo/core": "^4.1.81",
     "@leyyo/columnar": "*",
-    "@leyyo/http": "^4.1.14",
-    "@leyyo/common-http": "^4.1.78",
-    "@leyyo/http-axios": "^4.1.14"
+    "@leyyo/http": "^4.1.15",
+    "@leyyo/common-http": "^4.1.81",
+    "@leyyo/http-axios": "^4.1.15"
   }
 }

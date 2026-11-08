@@ -50,6 +50,11 @@ standard TC39 decorators, `@leyyo/core` imported first.
 - Druid and Pinot call their HTTP APIs through `HttpClient` of `@leyyo/http`; the application
   attaches an http-client provider (`@leyyo/http-axios`). Their tests attach a fake one.
 - A driver whose database takes no parameters sets `hasParams` to `false`; the base refuses them.
+- The base sends the hooks of `columnars.hook(...)` (`docs/hooks.md` of leyyo/common-mono):
+  `connect()` calls `sourceHookTool.opened` after a successful open and `close()` calls
+  `sourceHookTool.closed`, with the settings and the `.native(...)` the base keeps; drivers do
+  nothing for them. The hook set is `columnarHooks` in `src/hooks.ts`, not exported;
+  `columnars.$testReset()` forgets the hooks too.
 - Every package registers itself with `packageGuard` in `src/guard.ts`, the first import of its
   `index.ts`.
 - Error texts live in `src/assets/i18n/en.json` (the leyyo `txt` rule); a test checks them.

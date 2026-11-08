@@ -1,6 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ClickHouseError } from '@clickhouse/client';
-import { config, ConfigLoadError, DeveloperError, envSource } from '@leyyo/core';
+import {
+  config,
+  ConfigLoadError,
+  DeveloperError,
+  envSource,
+  sourceHookTool,
+  type SourceOpened,
+} from '@leyyo/core';
 import {
   ColumnarAuthenticationError,
   ColumnarDatabaseError,
@@ -163,5 +170,39 @@ describe('[4.2] config', () => {
     const db = ColumnarClickhouse.create().configure(COLUMNAR_CLICKHOUSE_CONFIG).attach();
     config.load({ sources: [envSource()] });
     expect(() => db.$leyyo.options()).toThrow(ConfigLoadError);
+  });
+});
+
+describe('[4.3] hooks', () => {
+  afterEach(() => {
+    columnars.$testReset();
+    vi.restoreAllMocks();
+  });
+
+  it('[4.3.1] a @Secret field given in options goes out as a digest, never in clear', async () => {
+    // No server: the client is not created, only the base's open and close run.
+    const proto = ColumnarClickhouse.prototype as unknown as {
+      open(): Promise<unknown>;
+      shut(): Promise<void>;
+    };
+    vi.spyOn(proto, 'open').mockResolvedValue({});
+    vi.spyOn(proto, 'shut').mockResolvedValue(undefined);
+    const key = { id: 'k1', secret: 'hook-key' };
+    const opened: SourceOpened[] = [];
+    columnars.hook({ opened: (e) => void opened.push(e) }, { digestKey: key });
+    const db = ColumnarClickhouse.create()
+      .configure({ url: 'http://ch:8123', user: 'ada', password: 'Fener77!!' })
+      .attach();
+    await db.connect();
+    await db.close();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(opened[0]).toMatchObject({
+      area: 'columnar',
+      tech: 'clickhouse',
+      given: 'options',
+      fields: { url: 'http://ch:8123', user: 'ada' },
+    });
+    expect(opened[0]?.fields['password']).toEqual(sourceHookTool.digest('Fener77!!', key));
+    expect(JSON.stringify(opened)).not.toContain('Fener77');
   });
 });

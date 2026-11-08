@@ -1,4 +1,10 @@
-import { BaseError, DeveloperError, sourceSettings, type SourceSettings } from '@leyyo/core';
+import {
+  BaseError,
+  DeveloperError,
+  sourceHookTool,
+  sourceSettings,
+  type SourceSettings,
+} from '@leyyo/core';
 import {
   ColumnarAuthenticationError,
   ColumnarDatabaseError,
@@ -7,6 +13,7 @@ import {
   ColumnarUnavailableError,
   type ColumnarErrorClass,
 } from './errors.ts';
+import { columnarHooks } from './hooks.ts';
 import { columnarMetrics, type ColumnarOperation } from './metrics.ts';
 
 /**
@@ -81,6 +88,8 @@ export abstract class ColumnarBase<
   private _columnarResolved: O | undefined;
   private _columnarLeyyo: ColumnarBaseLeyyo<O> | undefined;
   private _native: N | undefined;
+  /** When the connection opened, epoch milliseconds, for the `closed` hook. */
+  private _columnarOpenedAt = 0;
 
   /**
    * Takes the driver, the name, where the settings come from and what `.native(...)` gave.
@@ -190,6 +199,16 @@ export abstract class ColumnarBase<
         throw this.mapError(e, 'connect');
       }
     });
+    this._columnarOpenedAt = Date.now();
+    sourceHookTool.opened(columnarHooks, {
+      area: 'columnar',
+      tech: this.tech,
+      name: this.name,
+      driver: this,
+      settings: this._columnarSettings,
+      options: this.resolved(),
+      library: this._columnarLibrary,
+    });
   }
 
   /**
@@ -206,6 +225,13 @@ export abstract class ColumnarBase<
       await this.shut(native);
     } catch (e) {
       throw this.mapError(e, 'close');
+    } finally {
+      sourceHookTool.closed(columnarHooks, {
+        area: 'columnar',
+        tech: this.tech,
+        name: this.name,
+        openedAt: this._columnarOpenedAt,
+      });
     }
   }
 

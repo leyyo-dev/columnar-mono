@@ -19,6 +19,7 @@ export {
   type ColumnarErrorClass,
 } from './errors.ts';
 export { ColumnarHost } from './host.ts';
+export type { ColumnarHook } from './hooks.ts';
 export {
   columnarMetrics,
   type ColumnarMetrics,

@@ -293,3 +293,8 @@ op, result}` and `columnar_operation_duration_seconds{connection, op}`, measured
     uses `pg` of `@leyyo/sql-postgres` but is not built on that driver (`dsr.5`): its config is its
     own, with no fallback to `SQL_POSTGRES_*` and no `PG*` aliases, and it never shares a
     connection of `SqlPostgres`. Its two modes are one config with `mode`.
+23. **Hooks** (2026-11-08, `docs/hooks.md` of leyyo/common-mono). `columnars.hook(...)` takes a hook
+    of the area (`opened`, `closed`) or a transport (`columnar.opened`, `columnar.closed`); the base
+    sends `opened` after a successful `connect()` and `closed` from `close()`, through
+    `sourceHookTool` of `@leyyo/core`, so every driver has them. Secrets of the driver's config go
+    out as HMAC digests; nothing is built without a hook; a hook never fails the work.
