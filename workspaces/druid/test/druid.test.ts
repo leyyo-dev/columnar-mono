@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it } from 'vitest';
-import { DeveloperError, provider, type ProviderFactory } from '@leyyo/core';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { config, DeveloperError, envSource, provider, type ProviderFactory } from '@leyyo/core';
 import {
   ColumnarAuthenticationError,
   ColumnarDatabaseError,
@@ -16,11 +16,12 @@ import {
   type HttpClientSetupOptions,
 } from '@leyyo/http';
 import { AxiosProvider } from '@leyyo/http-axios';
-import { DruidDatabase } from '@leyyo/columnar-druid';
+import { COLUMNAR_DRUID_CONFIG, ColumnarDruid } from '@leyyo/columnar-druid';
 
-// The server tests run against a router when DRUID_URL is set (http://host:8888); skipped
-// otherwise. Druid has no CREATE TABLE, so the shared suite does not apply.
-const url = process.env['DRUID_URL'];
+// The server tests run against a router when COLUMNAR_DRUID_URL is set (http://host:8888), with _USER
+// and _PASSWORD as the cluster needs; skipped otherwise. Druid has no CREATE TABLE, so the shared suite does not apply.
+const url = process.env['COLUMNAR_DRUID_URL'];
+const env = (key: string): string | undefined => process.env[`COLUMNAR_DRUID_${key}`];
 
 /** Answers what the test gives it, and keeps the requests. */
 class FakeProvider extends HttpClientProvider<undefined> {
@@ -63,8 +64,8 @@ afterEach(() => {
 describe.skipIf(url === undefined)('[2.1] Druid server', () => {
   it('[2.1.1] runs a select, refuses a wrong one and refuses insert', async () => {
     AxiosProvider.create().client({ timeoutMs: 10_000 }).attach();
-    const db = DruidDatabase.create('server')
-      .druid({ url: url ?? '' })
+    const db = ColumnarDruid.create('server')
+      .configure({ url: url ?? '', user: env('USER'), password: env('PASSWORD') })
       .attach();
     await db.connect();
     const { rows } = await db.execute<{ total: number }>('SELECT ? + 1 AS total', [41]);
@@ -79,9 +80,8 @@ describe.skipIf(url === undefined)('[2.1] Druid server', () => {
 describe('[3.1] Druid without a server', () => {
   it('[3.1.1] posts the statement, typed parameters and the context', async () => {
     const fake = FakeProvider.create().client({ timeoutMs: 1000 }).attach();
-    const db = DruidDatabase.create()
-      .columnar({ queryTimeoutMs: 5000 })
-      .druid({ url: 'http://druid:8888', context: { priority: 10 } })
+    const db = ColumnarDruid.create()
+      .configure({ url: 'http://druid:8888', context: { priority: 10 }, queryTimeoutMs: 5000 })
       .attach();
     await db.connect();
     fake.replies.push({ status: 200, body: [{ id: 1, name: 'a' }] });
@@ -113,7 +113,7 @@ describe('[3.1] Druid without a server', () => {
 
   it('[3.1.2] maps the error categories of Druid, then the HTTP status', async () => {
     const fake = FakeProvider.create().client({ timeoutMs: 1000 }).attach();
-    const db = DruidDatabase.create().druid({ url: 'http://druid:8888' }).attach();
+    const db = ColumnarDruid.create().configure({ url: 'http://druid:8888' }).attach();
     await db.connect();
     const cases: [number, unknown, unknown][] = [
       [400, { category: 'INVALID_INPUT', errorMessage: 'Unknown table' }, ColumnarQueryError],
@@ -133,7 +133,7 @@ describe('[3.1] Druid without a server', () => {
 
   it('[3.1.3] named parameters, other values and insert are refused', async () => {
     FakeProvider.create().client({ timeoutMs: 1000 }).attach();
-    const db = DruidDatabase.create().druid({ url: 'http://druid:8888' }).attach();
+    const db = ColumnarDruid.create().configure({ url: 'http://druid:8888' }).attach();
     await db.connect();
     await expect(db.execute('SELECT 1', { a: 1 })).rejects.toThrow(DeveloperError);
     await expect(db.execute('SELECT ?', [null])).rejects.toThrow(DeveloperError);
@@ -142,21 +142,62 @@ describe('[3.1] Druid without a server', () => {
 
   it('[3.1.4] sends Basic auth when it is given; Basic auth and a token together are refused', async () => {
     const fake = FakeProvider.create().client({ timeoutMs: 1000 }).attach();
-    const db = DruidDatabase.create()
-      .druid({ url: 'http://druid:8888', basicAuth: { user: 'admin', password: 'secret' } })
+    const db = ColumnarDruid.create()
+      .configure({ url: 'http://druid:8888', basicAuth: { user: 'admin', password: 'secret' } })
       .attach();
     await db.connect();
     const header = Object.entries(fake.sent[0]?.headers ?? {}).find(
       ([k]) => k.toLowerCase() === 'authorization',
     )?.[1];
     expect(header).toBe(`Basic ${Buffer.from('admin:secret').toString('base64')}`);
-    const both = DruidDatabase.create('both')
-      .druid({
+    const both = ColumnarDruid.create('both')
+      .configure({
         url: 'http://druid:8888',
         basicAuth: { user: 'a', password: 'b' },
         tokenProvider: () => 't',
       })
       .attach();
     await expect(both.connect()).rejects.toThrow(DeveloperError);
+  });
+
+  it('[3.1.5] the user and the password of the options go as Basic auth', async () => {
+    const fake = FakeProvider.create().client({ timeoutMs: 1000 }).attach();
+    const db = ColumnarDruid.create()
+      .configure({ url: 'http://druid:8888', user: 'ada', password: 'secret' })
+      .attach();
+    await db.connect();
+    const header = Object.entries(fake.sent[0]?.headers ?? {}).find(
+      ([k]) => k.toLowerCase() === 'authorization',
+    )?.[1];
+    expect(header).toBe(`Basic ${Buffer.from('ada:secret').toString('base64')}`);
+  });
+});
+
+describe('[4.1] config', () => {
+  afterEach(() => {
+    config.$testReset();
+    vi.unstubAllEnvs();
+  });
+
+  it('[4.1.1] the main connection reads COLUMNAR_DRUID_*, another name its own keys', () => {
+    vi.stubEnv('COLUMNAR_DRUID_URL', 'http://druid-router:8888');
+    vi.stubEnv('COLUMNAR_DRUID_TIMEOUT_MS', '2000');
+    vi.stubEnv('COLUMNAR_DRUID_QUERY_TIMEOUT_MS', '30000');
+    vi.stubEnv('COLUMNAR_DRUID_EVENTS_URL', 'http://events:8888');
+    vi.stubEnv('COLUMNAR_DRUID_EVENTS_USER', 'ada');
+    vi.stubEnv('COLUMNAR_DRUID_EVENTS_PASSWORD', 'secret');
+    const main = ColumnarDruid.create().configure(COLUMNAR_DRUID_CONFIG).attach();
+    const events = ColumnarDruid.create('events').configure(COLUMNAR_DRUID_CONFIG).attach();
+    config.load({ sources: [envSource()] });
+    expect(main.$leyyo.options()).toMatchObject({
+      url: 'http://druid-router:8888',
+      timeoutMs: 2000,
+      queryTimeoutMs: 30000,
+    });
+    expect(events.$leyyo.options()).toMatchObject({
+      url: 'http://events:8888',
+      user: 'ada',
+      password: 'secret',
+    });
   });
 });

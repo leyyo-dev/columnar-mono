@@ -1,8 +1,8 @@
+import { DeveloperError, logger } from '@leyyo/core';
 import { BigQuery, type BigQueryOptions, type Query } from '@google-cloud/bigquery';
-import { DeveloperError } from '@leyyo/core';
 import {
   ColumnarAuthenticationError,
-  ColumnarDatabase,
+  ColumnarBase,
   ColumnarQueryError,
   ColumnarQuotaError,
   ColumnarSetup,
@@ -11,36 +11,35 @@ import {
   type ColumnarParams,
   type ColumnarResult,
   type ColumnarRow,
-  type ColumnarSetupOptions,
+  type ColumnarSettings,
 } from '@leyyo/columnar';
+import { ColumnarBigqueryConfig, type ColumnarBigqueryOptions } from './config/bigquery.config.ts';
 
-/** The options of `.bigquery(...)`: the client's own, with the location of the jobs. */
-export interface BigqueryOptions extends BigQueryOptions {
-  /** Where the jobs run (`EU`, `us-central1`, ...); BigQuery's default when missing. */
-  readonly location?: string;
-  /**
-   * The dataset of tables named without one, in statements and in `insert`; without it every
-   * table is `dataset.table`.
-   */
-  readonly dataset?: string;
-}
+/**
+ * The library's own options of `.native(...)`: the BigQuery client's options (`credentials`,
+ * `keyFilename`, retries, `userAgent`, ...). The project, the endpoint and the location are the
+ * options'.
+ */
+export type ColumnarBigqueryNative = Omit<
+  BigQueryOptions,
+  'projectId' | 'apiEndpoint' | 'location'
+>;
 
-/** Options a BigQuery setup collects, by setup method. */
-export interface BigquerySetupOptions extends ColumnarSetupOptions {
-  readonly bigquery?: BigqueryOptions;
-}
+/**
+ * The setup of `ColumnarBigquery`: `.configure(...)`, `.native(...)` with the client options of
+ * BigQuery, `.attach()`.
+ */
+export class ColumnarBigquerySetup extends ColumnarSetup<
+  ColumnarBigquery,
+  ColumnarBigqueryOptions,
+  ColumnarBigqueryOptions,
+  ColumnarBigqueryNative
+> {}
 
-/** The setup of `BigqueryDatabase`: `.columnar(...)`, `.bigquery(...)`, `.attach()`. */
-export class BigquerySetup extends ColumnarSetup<BigqueryDatabase, BigquerySetupOptions> {
-  /**
-   * The options of the BigQuery client (`projectId`, `keyFilename`, `credentials`,
-   * `apiEndpoint`, ...), the `location` of the jobs and the default `dataset`; required. Without credentials the client
-   * uses Application Default Credentials.
-   */
-  bigquery(options: BigqueryOptions): this {
-    return this.set('bigquery', options);
-  }
-}
+const log = logger.named('leyyo.columnar.bigquery');
+
+/** The keys of the client's options that the options of the connection set. */
+const OWN_KEYS = ['projectId', 'apiEndpoint', 'location'] as const;
 
 /** The reasons of BigQuery errors (`errors[].reason`) and their classes. */
 const REASONS: Readonly<Record<string, ColumnarErrorClass>> = {
@@ -92,33 +91,48 @@ const NETWORK_CODES = new Set([
 const AUTH_MESSAGES = [/could not load the default credentials/i, /invalid_grant/i];
 
 /**
- * A BigQuery project: `BigqueryDatabase.create('dwh').bigquery({ projectId, location }).attach()`.
+ * A BigQuery project: `ColumnarBigquery.create().configure(COLUMNAR_BIGQUERY_CONFIG).attach()`
+ * reads `COLUMNAR_BIGQUERY_*`, `.configure({ projectId, location, dataset })` takes the options.
  * Statements run as query jobs and are awaited; parameters are `@name` (an object) or `?` (an
  * array). `insert` streams the rows into a table (`table` in the default dataset,
  * `dataset.table` or `project.dataset.table`).
  */
-export class BigqueryDatabase extends ColumnarDatabase<BigQuery> {
-  private readonly _options: BigqueryOptions;
-  private readonly _timeoutMs: number | undefined;
+export class ColumnarBigquery extends ColumnarBase<BigQuery, ColumnarBigqueryOptions> {
+  private readonly _library: ColumnarBigqueryNative;
 
   /** The setup of a BigQuery database. */
-  static create(name?: string): BigquerySetup {
-    return new BigquerySetup(name, (o, n) => new BigqueryDatabase(n, o), ['bigquery']);
+  static create(name?: string): ColumnarBigquerySetup {
+    return new ColumnarBigquerySetup(
+      name,
+      (settings, n, library) => new ColumnarBigquery(n, settings, library),
+      ColumnarBigqueryConfig,
+    );
   }
 
-  protected constructor(name: string | undefined, options: Readonly<BigquerySetupOptions>) {
-    super('bigquery', name);
-    // attach() checks that .bigquery(...) was called.
-    this._options = options.bigquery ?? {};
-    this._timeoutMs = options.columnar?.queryTimeoutMs;
+  protected constructor(
+    name: string,
+    settings: ColumnarSettings<ColumnarBigqueryOptions, ColumnarBigqueryOptions>,
+    library: ColumnarBigqueryNative | undefined,
+  ) {
+    super('bigquery', name, settings, library);
+    this._library = library ?? {};
   }
 
+  /** Creates the client and runs a query; the options win over `.native(...)`. */
   protected async open(): Promise<BigQuery> {
-    // location and dataset belong to the jobs, not to the client.
-    const options: BigqueryOptions = { ...this._options };
-    delete (options as { location?: string }).location;
-    delete (options as { dataset?: string }).dataset;
-    const native = new BigQuery(options);
+    const options = this.resolved();
+    const own: BigQueryOptions = {};
+    for (const key of OWN_KEYS) {
+      const value = options[key];
+      if (value === undefined) {
+        continue;
+      }
+      if ((this._library as BigQueryOptions)[key] !== undefined) {
+        log.warn(`${key} of .native(...) is overridden by the options`, { database: this.name });
+      }
+      own[key] = value;
+    }
+    const native = new BigQuery({ ...this._library, ...own });
     await this._query(native, { query: 'SELECT 1' });
     return native;
   }
@@ -145,8 +159,9 @@ export class BigqueryDatabase extends ColumnarDatabase<BigQuery> {
     rows: readonly ColumnarRow[],
   ): Promise<void> {
     const parts = table.replaceAll('`', '').split('.');
-    if (parts.length === 1 && this._options.dataset !== undefined) {
-      parts.unshift(this._options.dataset);
+    const { dataset: defaultDataset } = this.resolved();
+    if (parts.length === 1 && defaultDataset !== undefined) {
+      parts.unshift(defaultDataset);
     }
     if (parts.length < 2 || parts.length > 3) {
       throw new DeveloperError(
@@ -189,14 +204,14 @@ export class BigqueryDatabase extends ColumnarDatabase<BigQuery> {
 
   /** Runs a query job and waits for its rows. */
   private async _query<R>(native: BigQuery, query: Query): Promise<ColumnarResult<R>> {
-    const { location, dataset } = this._options;
+    const { location, dataset, queryTimeoutMs } = this.resolved();
     const [job] = await native.createQueryJob({
       ...query,
       ...(location === undefined ? {} : { location }),
       ...(dataset === undefined
         ? {}
         : { defaultDataset: { projectId: native.projectId, datasetId: dataset } }),
-      ...(this._timeoutMs === undefined ? {} : { jobTimeoutMs: this._timeoutMs }),
+      ...(queryTimeoutMs === undefined ? {} : { jobTimeoutMs: queryTimeoutMs }),
     });
     const [rows, , response] = await job.getQueryResults();
     const affected = response?.numDmlAffectedRows;

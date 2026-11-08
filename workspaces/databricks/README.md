@@ -36,23 +36,64 @@ The Databricks SQL driver of `@leyyo/columnar`, on `@databricks/sql`. Applicatio
 library from here (`databricks`) and never install it themselves.
 
 ```ts
-import { DatabricksDatabase } from '@leyyo/columnar-databricks';
+import { COLUMNAR_DATABRICKS_CONFIG, ColumnarDatabricks } from '@leyyo/columnar-databricks';
 
-const lake = DatabricksDatabase.create('lake')
-  .columnar({ queryTimeoutMs: 120_000 })
-  .databricks({
-    connection: { host: 'dbc-1234.cloud.databricks.com', path: '/sql/1.0/warehouses/abc', token },
+ColumnarDatabricks.create().configure(COLUMNAR_DATABRICKS_CONFIG).attach(); // COLUMNAR_DATABRICKS_*
+const lake = ColumnarDatabricks.create('lake')
+  .configure({
+    host: 'dbc-1234.cloud.databricks.com',
+    path: '/sql/1.0/warehouses/abc',
+    token,
     catalog: 'main',
     schema: 'sales',
+    configuration: { TIMEZONE: 'UTC' }, // Spark configuration of the session; only in code
+    queryTimeoutMs: 120_000,
   })
+  .native({ socketTimeout: 60_000 }) // the connection options of @databricks/sql; optional
   .attach();
 
 await lake.execute('SELECT * FROM orders WHERE day = :day', { day: '2026-11-07' });
 await lake.insert('orders', [{ id: 1, day: '2026-11-07' }]);
 ```
 
+The config reads `host` and `path` (the HTTP path of the warehouse; both required), `token`,
+`catalog`, `schema` and `queryTimeoutMs` from `COLUMNAR_DATABRICKS_*`
+(`COLUMNAR_DATABRICKS_LAKE_*` for the connection named `lake`). The Spark `configuration` of the
+session only the options give. Without a token, `.native(...)` gives the authentication
+(`{ authType: 'databricks-oauth', ... }`); with one, the connection logs in with the token. Where
+`.native(...)` sets what the options set, the options win and a warning is logged.
+
 A connection holds one session; `native` is that session. Parameters are `:name` (an object) or
 `?` (an array). A DML statement on a Delta table tells `affected`. `insert` writes multi-row
 `INSERT`s; a missing column gets its default. `queryTimeoutMs` is the session's
 `STATEMENT_TIMEOUT` (SQL warehouses) and the statement's `queryTimeout` (clusters). The library
 logs nothing of its own.
+
+<!-- lists:start -->
+
+## Environment variables
+
+| Key                                    | Type                 | Default    | Secret | Aliases |
+| -------------------------------------- | -------------------- | ---------- | ------ | ------- |
+| `COLUMNAR_DATABRICKS_HOST`             | text                 | (required) |        |         |
+| `COLUMNAR_DATABRICKS_PATH`             | text                 | (required) |        |         |
+| `COLUMNAR_DATABRICKS_TOKEN`            | text \| undefined    | (optional) | secret |         |
+| `COLUMNAR_DATABRICKS_CATALOG`          | text \| undefined    | (optional) |        |         |
+| `COLUMNAR_DATABRICKS_SCHEMA`           | text \| undefined    | (optional) |        |         |
+| `COLUMNAR_DATABRICKS_QUERY_TIMEOUT_MS` | integer \| undefined | (optional) |        |         |
+
+Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
+
+## Errors
+
+The package defines no error classes.
+
+## Developer error codes
+
+The package defines no developer error codes.
+
+## Literals
+
+The package defines no literals.
+
+<!-- lists:end -->

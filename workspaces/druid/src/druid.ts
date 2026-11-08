@@ -1,7 +1,7 @@
 import { BaseError, DeveloperError } from '@leyyo/core';
 import {
   ColumnarAuthenticationError,
-  ColumnarDatabase,
+  ColumnarBase,
   ColumnarDatabaseError,
   ColumnarQueryError,
   ColumnarQuotaError,
@@ -10,48 +10,21 @@ import {
   type ColumnarErrorClass,
   type ColumnarParams,
   type ColumnarResult,
-  type ColumnarSetupOptions,
+  type ColumnarSettings,
 } from '@leyyo/columnar';
+import { HttpClient, HttpClientNetworkError, HttpClientTimeoutError } from '@leyyo/http';
 import {
-  HttpClient,
-  HttpClientNetworkError,
-  HttpClientTimeoutError,
-  type BasicAuthProvider,
-  type BasicCredentials,
-  type TokenProvider,
-} from '@leyyo/http';
+  ColumnarDruidConfig,
+  type ColumnarDruidConf,
+  type ColumnarDruidOptions,
+} from './config/druid.config.ts';
 
-/** The options of `.druid(...)`. */
-export interface DruidOptions {
-  /** The address of the router or a broker: `http://druid-router:8888`. */
-  readonly url: string;
-  /** How long a request may take; the provider's default when missing. */
-  readonly timeoutMs?: number;
-  /** Gives the bearer token of every request, when the cluster takes one; or `basicAuth`. */
-  readonly tokenProvider?: TokenProvider;
-  /**
-   * The user and password of Basic auth (the cluster's basic security), or a function that gives
-   * them for every request; or `tokenProvider`.
-   */
-  readonly basicAuth?: BasicCredentials | BasicAuthProvider;
-  /** Headers of every request; never `Authorization`. */
-  readonly headers?: Readonly<Record<string, string>>;
-  /** The query context of every statement (`priority`, `useCache`, ...). */
-  readonly context?: Readonly<Record<string, unknown>>;
-}
-
-/** Options a Druid setup collects, by setup method. */
-export interface DruidSetupOptions extends ColumnarSetupOptions {
-  readonly druid?: DruidOptions;
-}
-
-/** The setup of `DruidDatabase`: `.columnar(...)`, `.druid(...)`, `.attach()`. */
-export class DruidSetup extends ColumnarSetup<DruidDatabase, DruidSetupOptions> {
-  /** Where the router or broker is and how to reach it; required. */
-  druid(options: DruidOptions): this {
-    return this.set('druid', options);
-  }
-}
+/** The setup of `ColumnarDruid`: `.configure(...)`, `.attach()`. */
+export class ColumnarDruidSetup extends ColumnarSetup<
+  ColumnarDruid,
+  ColumnarDruidOptions,
+  ColumnarDruidConf
+> {}
 
 /** A parameter of Druid's SQL API. */
 interface DruidParameter {
@@ -85,29 +58,46 @@ const STATUSES: Readonly<Record<number, ColumnarErrorClass>> = {
 
 /**
  * An Apache Druid cluster over its SQL API (`POST /druid/v2/sql`), through the `HttpClient` of
- * `@leyyo/http`: `DruidDatabase.create('events').druid({ url }).attach()`. The application
- * attaches an http-client provider (`@leyyo/http-axios`). Parameters are positional, `?` (an
- * array). Druid loads rows through its own ingestion, so `insert` is refused.
+ * `@leyyo/http`: `ColumnarDruid.create().configure(COLUMNAR_DRUID_CONFIG).attach()` reads
+ * `COLUMNAR_DRUID_*`, `.configure({ url })` takes the options. The application attaches an
+ * http-client provider (`@leyyo/http-axios`). Parameters are positional, `?` (an array). Druid
+ * loads rows through its own ingestion, so `insert` is refused.
  */
-export class DruidDatabase extends ColumnarDatabase<HttpClient> {
+export class ColumnarDruid extends ColumnarBase<
+  HttpClient,
+  ColumnarDruidOptions,
+  ColumnarDruidConf
+> {
   override readonly hasInsert = false;
-  private readonly _options: DruidOptions;
-  private readonly _timeoutMs: number | undefined;
 
-  /** The setup of a Druid database. */
-  static create(name?: string): DruidSetup {
-    return new DruidSetup(name, (o, n) => new DruidDatabase(n, o), ['druid']);
+  /** The setup of a Druid connection. */
+  static create(name?: string): ColumnarDruidSetup {
+    return new ColumnarDruidSetup(
+      name,
+      (settings, n) => new ColumnarDruid(n, settings),
+      ColumnarDruidConfig,
+    );
   }
 
-  protected constructor(name: string | undefined, options: Readonly<DruidSetupOptions>) {
-    super('druid', name);
-    // attach() checks that .druid(...) was called.
-    this._options = options.druid ?? { url: '' };
-    this._timeoutMs = options.columnar?.queryTimeoutMs;
+  protected constructor(
+    name: string,
+    settings: ColumnarSettings<ColumnarDruidOptions, ColumnarDruidConf>,
+  ) {
+    super('druid', name, settings);
   }
 
   protected async open(): Promise<HttpClient> {
-    const { url, timeoutMs, tokenProvider, basicAuth, headers } = this._options;
+    const {
+      url,
+      timeoutMs,
+      tokenProvider,
+      headers,
+      user,
+      password,
+      basicAuth: given,
+    } = this.resolved();
+    const basicAuth =
+      given ?? (user === undefined ? undefined : { user, password: password ?? '' });
     const client = new HttpClient({
       baseUrl: url,
       // A third party: no correlation id, no baggage, credentials only when they are given.
@@ -140,9 +130,10 @@ export class DruidDatabase extends ColumnarDatabase<HttpClient> {
         { database: this.name },
       );
     }
+    const queryTimeoutMs = this.queryTimeoutMs;
     const context = {
-      ...this._options.context,
-      ...(this._timeoutMs === undefined ? {} : { timeout: this._timeoutMs }),
+      ...this.resolved().context,
+      ...(queryTimeoutMs === undefined ? {} : { timeout: queryTimeoutMs }),
     };
     const response = await native.post<R[] | undefined>('druid/v2/sql', {
       query: sql,

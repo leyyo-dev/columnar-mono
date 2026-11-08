@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { config, ConfigLoadError, envSource } from '@leyyo/core';
 import {
   ColumnarAuthenticationError,
   ColumnarDatabaseError,
@@ -11,35 +12,28 @@ import {
   type ColumnarRow,
 } from '@leyyo/columnar';
 import { columnarSuite } from '@leyyo/columnar/testing';
-import { DatabricksDatabase, type DatabricksOptions } from '@leyyo/columnar-databricks';
+import {
+  COLUMNAR_DATABRICKS_CONFIG,
+  ColumnarDatabricks,
+  type ColumnarDatabricksOptions,
+  type DatabricksConnectionOptions,
+} from '@leyyo/columnar-databricks';
 
-// Runs against a SQL warehouse when DATABRICKS_URL is set
-// (databricks://token:<token>@host/sql/1.0/warehouses/<id>?catalog=main&schema=default);
-// skipped otherwise.
-const url = process.env['DATABRICKS_URL'];
+// Runs against a SQL warehouse when COLUMNAR_DATABRICKS_HOST is set, with _PATH (the HTTP path of
+// the warehouse), _TOKEN, _CATALOG and _SCHEMA; skipped otherwise.
+const host = process.env['COLUMNAR_DATABRICKS_HOST'];
+const env = (key: string): string | undefined => process.env[`COLUMNAR_DATABRICKS_${key}`];
+const options: ColumnarDatabricksOptions = {
+  host: host ?? '',
+  path: env('PATH') ?? '',
+  token: env('TOKEN'),
+  catalog: env('CATALOG'),
+  schema: env('SCHEMA'),
+};
 
-/** The options of a Databricks URL. */
-function optionsOf(value: string): DatabricksOptions {
-  const parsed = new URL(value);
-  const catalog = parsed.searchParams.get('catalog');
-  const schema = parsed.searchParams.get('schema');
-  return {
-    connection: {
-      host: parsed.hostname,
-      path: parsed.pathname,
-      token: decodeURIComponent(parsed.password),
-    },
-    ...(catalog === null ? {} : { catalog }),
-    ...(schema === null ? {} : { schema }),
-  };
-}
-
-describe.skipIf(url === undefined)('[2] Databricks', () => {
+describe.skipIf(host === undefined)('[2] Databricks', () => {
   columnarSuite(2, {
-    attach: (name) =>
-      DatabricksDatabase.create(name)
-        .databricks(optionsOf(url ?? ''))
-        .attach(),
+    attach: (name) => ColumnarDatabricks.create(name).configure(options).attach(),
     dialect: {
       create: (t) => `CREATE TABLE ${t} (id INT, name STRING)`,
       drop: (t) => `DROP TABLE ${t}`,
@@ -68,21 +62,22 @@ class FakeSession {
 
 /** The protected members of a connection the tests call with a fake session. */
 interface Internals {
+  _connectionOptions(): DatabricksConnectionOptions;
   run(native: unknown, sql: string, params?: ColumnarParams): Promise<ColumnarResult>;
   append(native: unknown, table: string, rows: readonly ColumnarRow[]): Promise<void>;
 }
 
-const OPTIONS: DatabricksOptions = { connection: { host: 'x', path: '/p', token: 't' } };
+const OPTIONS: ColumnarDatabricksOptions = { host: 'x', path: '/p', token: 't' };
 
 describe('[3.1] Databricks without a server', () => {
   afterEach(() => {
     columnars.$testReset();
   });
 
-  const internals = (db: DatabricksDatabase): Internals => db as unknown as Internals;
+  const internals = (db: ColumnarDatabricks): Internals => db as unknown as Internals;
 
   it('[3.1.1] maps SQLSTATEs, operation states, HTTP statuses and the errors of the driver', () => {
-    const db = DatabricksDatabase.create().databricks(OPTIONS).attach();
+    const db = ColumnarDatabricks.create().configure(OPTIONS).attach();
     const error = (fields: Record<string, unknown>): Error =>
       Object.assign(new Error('failed'), fields);
     const cases: [Error, unknown][] = [
@@ -105,9 +100,8 @@ describe('[3.1] Databricks without a server', () => {
   });
 
   it('[3.1.2] passes named and positional parameters; a DML answer becomes `affected`', async () => {
-    const db = DatabricksDatabase.create()
-      .columnar({ queryTimeoutMs: 1500 })
-      .databricks(OPTIONS)
+    const db = ColumnarDatabricks.create()
+      .configure({ ...OPTIONS, queryTimeoutMs: 1500 })
       .attach();
     const native = new FakeSession();
     native.answers.push([{ id: 1 }], [{ num_affected_rows: 2, num_inserted_rows: 2 }]);
@@ -125,7 +119,7 @@ describe('[3.1] Databricks without a server', () => {
   });
 
   it('[3.1.3] insert writes multi-row statements with DEFAULT for a missing column', async () => {
-    const db = DatabricksDatabase.create().databricks(OPTIONS).attach();
+    const db = ColumnarDatabricks.create().configure(OPTIONS).attach();
     const native = new FakeSession();
     await internals(db).append(native, 'events', [{ id: 1, kind: 'a' }, { id: 2 }]);
     expect(native.statements).toEqual([
@@ -134,5 +128,73 @@ describe('[3.1] Databricks without a server', () => {
         options: { namedParameters: { p0: 1, p1: 'a', p2: 2 } },
       },
     ]);
+  });
+
+  it('[3.1.4] the options win over .native(...); a token logs in with it', () => {
+    const db = ColumnarDatabricks.create()
+      .configure(OPTIONS)
+      .native({ socketTimeout: 5000, authType: 'databricks-oauth', ...{ host: 'other' } })
+      .attach();
+    expect(internals(db)._connectionOptions()).toEqual({
+      host: 'x',
+      path: '/p',
+      socketTimeout: 5000,
+      authType: 'access-token',
+      token: 't',
+    });
+    columnars.$testReset();
+    const oauth = ColumnarDatabricks.create()
+      .configure({ host: 'x', path: '/p' })
+      .native({ authType: 'databricks-oauth', oauthClientId: 'id' })
+      .attach();
+    expect(internals(oauth)._connectionOptions()).toEqual({
+      host: 'x',
+      path: '/p',
+      authType: 'databricks-oauth',
+      oauthClientId: 'id',
+    });
+  });
+});
+
+describe('[3.2] config', () => {
+  afterEach(() => {
+    columnars.$testReset();
+    config.$testReset();
+    vi.unstubAllEnvs();
+  });
+
+  it('[3.2.1] the main connection reads COLUMNAR_DATABRICKS_*, another name its own keys', () => {
+    vi.stubEnv('COLUMNAR_DATABRICKS_HOST', 'dbc.cloud.databricks.com');
+    vi.stubEnv('COLUMNAR_DATABRICKS_PATH', '/sql/1.0/warehouses/abc');
+    vi.stubEnv('COLUMNAR_DATABRICKS_TOKEN', 'secret');
+    vi.stubEnv('COLUMNAR_DATABRICKS_CATALOG', 'main');
+    vi.stubEnv('COLUMNAR_DATABRICKS_SCHEMA', 'default');
+    vi.stubEnv('COLUMNAR_DATABRICKS_QUERY_TIMEOUT_MS', '5000');
+    vi.stubEnv('COLUMNAR_DATABRICKS_LAKE_HOST', 'other.cloud.databricks.com');
+    vi.stubEnv('COLUMNAR_DATABRICKS_LAKE_PATH', '/sql/1.0/warehouses/def');
+    const main = ColumnarDatabricks.create().configure(COLUMNAR_DATABRICKS_CONFIG).attach();
+    const lake = ColumnarDatabricks.create('lake').configure(COLUMNAR_DATABRICKS_CONFIG).attach();
+    config.load({ sources: [envSource()] });
+    expect(main.$leyyo.options()).toMatchObject({
+      host: 'dbc.cloud.databricks.com',
+      path: '/sql/1.0/warehouses/abc',
+      token: 'secret',
+      catalog: 'main',
+      schema: 'default',
+      queryTimeoutMs: 5000,
+    });
+    expect(lake.$leyyo.options()).toMatchObject({
+      host: 'other.cloud.databricks.com',
+      path: '/sql/1.0/warehouses/def',
+      token: undefined,
+    });
+  });
+
+  it('[3.2.2] the host and the path are required: connect fails with the config error', async () => {
+    vi.stubEnv('COLUMNAR_DATABRICKS_HOST', 'dbc.cloud.databricks.com');
+    vi.stubEnv('COLUMNAR_DATABRICKS_PATH', undefined);
+    const db = ColumnarDatabricks.create().configure(COLUMNAR_DATABRICKS_CONFIG).attach();
+    config.load({ sources: [envSource()] });
+    await expect(db.connect()).rejects.toBeInstanceOf(ConfigLoadError);
   });
 });

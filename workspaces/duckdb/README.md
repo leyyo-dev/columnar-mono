@@ -37,17 +37,50 @@ a file or in memory. Applications import the library from here (`duckdb`) and ne
 themselves.
 
 ```ts
-import { DuckdbDatabase } from '@leyyo/columnar-duckdb';
+import { COLUMNAR_DUCKDB_CONFIG, ColumnarDuckdb } from '@leyyo/columnar-duckdb';
 
-const scratch = DuckdbDatabase.create('scratch')
-  .columnar({ queryTimeoutMs: 10_000 })
-  .duckdb({ file: './data/scratch.duckdb', config: { threads: '4' } }) // `:memory:` in memory
+ColumnarDuckdb.create().configure(COLUMNAR_DUCKDB_CONFIG).attach(); // COLUMNAR_DUCKDB_*
+const scratch = ColumnarDuckdb.create('scratch')
+  .configure({ file: './data/scratch.duckdb', queryTimeoutMs: 10_000 }) // `:memory:` in memory
+  .native({ threads: '4', memory_limit: '1GB' }) // the configuration of DuckDB; optional
   .attach();
 
 await scratch.execute('SELECT * FROM read_parquet($path) WHERE id = $id', { path, id: 7 });
 await scratch.insert('main.events', [{ id: 1, kind: 'click' }]);
 ```
 
+The options are `file` (`:memory:` for a database in memory), `isReadOnly` and `queryTimeoutMs`;
+from the config they are `COLUMNAR_DUCKDB_FILE`, `COLUMNAR_DUCKDB_IS_READ_ONLY` and
+`COLUMNAR_DUCKDB_QUERY_TIMEOUT_MS`, read at bootstrap (a connection named other than `main` reads
+`COLUMNAR_DUCKDB_{NAME}_*`). `.native(...)` takes the configuration of DuckDB (`threads`,
+`memory_limit`, ...); `access_mode` from `isReadOnly` wins over it.
+
 Parameters are `?` or `$1` (an array) or `$name` (an object). `insert` goes through DuckDB's
 appender: the columns come from the table, a missing one gets its default. `native` is the
 `DuckDBConnection`; a statement longer than `queryTimeoutMs` is interrupted.
+
+<!-- lists:start -->
+
+## Environment variables
+
+| Key                                | Type                 | Default    | Secret | Aliases |
+| ---------------------------------- | -------------------- | ---------- | ------ | ------- |
+| `COLUMNAR_DUCKDB_FILE`             | text                 | (required) |        |         |
+| `COLUMNAR_DUCKDB_IS_READ_ONLY`     | boolean \| undefined | (optional) |        |         |
+| `COLUMNAR_DUCKDB_QUERY_TIMEOUT_MS` | integer \| undefined | (optional) |        |         |
+
+Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
+
+## Errors
+
+The package defines no error classes.
+
+## Developer error codes
+
+The package defines no developer error codes.
+
+## Literals
+
+The package defines no literals.
+
+<!-- lists:end -->

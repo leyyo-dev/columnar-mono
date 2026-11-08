@@ -1,0 +1,6 @@
+{
+  "leyyo.columnar.redshift.ColumnarRedshiftMode": {
+    "cluster": "PostgreSQL protocol",
+    "data-api": "Redshift Data API"
+  }
+}

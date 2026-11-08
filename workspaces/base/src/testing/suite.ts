@@ -3,7 +3,7 @@ import { DeveloperError } from '@leyyo/core';
 import {
   ColumnarQueryError,
   ColumnarUnavailableError,
-  type ColumnarDatabase,
+  type ColumnarBase,
   type ColumnarParams,
 } from '@leyyo/columnar';
 
@@ -29,7 +29,7 @@ export interface ColumnarSuiteDialect {
 /** What the suite runs on. */
 export interface ColumnarSuiteTarget {
   /** Creates an attached, unopened connection; the name is unique per call. */
-  readonly attach: (name: string) => ColumnarDatabase;
+  readonly attach: (name: string) => ColumnarBase;
   /** The statements of the database. */
   readonly dialect: ColumnarSuiteDialect;
   /**
@@ -49,7 +49,7 @@ export function columnarSuite(file: number, target: ColumnarSuiteTarget): void {
   const suffix = `${String(process.pid)}-${String(Date.now())}`;
   const table = `leyyo_suite_${suffix.replace('-', '_')}`;
   const { dialect } = target;
-  let db: ColumnarDatabase;
+  let db: ColumnarBase;
 
   /** `it`, skipped for a gap of the target. */
   const test = (id: string): typeof it =>

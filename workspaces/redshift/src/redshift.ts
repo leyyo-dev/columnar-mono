@@ -11,7 +11,7 @@ import {
 import { DeveloperError, logger, type BaseError } from '@leyyo/core';
 import {
   ColumnarAuthenticationError,
-  ColumnarDatabase,
+  ColumnarBase,
   ColumnarDatabaseError,
   ColumnarQueryError,
   ColumnarQuotaError,
@@ -21,9 +21,11 @@ import {
   type ColumnarParams,
   type ColumnarResult,
   type ColumnarRow,
-  type ColumnarSetupOptions,
+  type ColumnarSettings,
 } from '@leyyo/columnar';
 import { pg } from '@leyyo/sql-postgres';
+import type { ColumnarRedshiftMode } from './columnar-redshift-mode.ts';
+import { ColumnarRedshiftConfig, type ColumnarRedshiftOptions } from './config/redshift.config.ts';
 
 /** The pool of pg, the client of the PostgreSQL protocol. */
 export type RedshiftPool = InstanceType<typeof pg.Pool>;
@@ -31,54 +33,40 @@ export type RedshiftPool = InstanceType<typeof pg.Pool>;
 /** The options of pg's pool. */
 export type RedshiftPoolConfig = NonNullable<ConstructorParameters<typeof pg.Pool>[0]>;
 
-/** The options of `.dataApi(...)`. */
-export interface RedshiftDataOptions {
-  /** The database. */
-  readonly database: string;
-  /** The workgroup of Redshift Serverless; or `clusterIdentifier`. */
-  readonly workgroupName?: string;
-  /** The provisioned cluster; or `workgroupName`. */
-  readonly clusterIdentifier?: string;
-  /** The secret of Secrets Manager with the user and password; or `dbUser` for a cluster. */
-  readonly secretArn?: string;
-  /** The user of the cluster, with temporary credentials through IAM. */
-  readonly dbUser?: string;
-  /** The options of the AWS client (`region`, `credentials`, ...). */
-  readonly client?: RedshiftDataClientConfig;
-  /** How often a running statement is asked for its status; 100 ms by default, up to 1 s. */
-  readonly pollIntervalMs?: number;
-}
+/** The keys of pg's pool options that the options of the connection set. */
+const POOL_KEYS = ['host', 'port', 'database', 'user', 'password', 'connectionString'] as const;
 
-/** Options a Redshift setup collects, by setup method. */
-export interface RedshiftSetupOptions extends ColumnarSetupOptions {
-  readonly redshift?: RedshiftPoolConfig;
-  readonly dataApi?: RedshiftDataOptions;
+/** The keys of the AWS client's options that the options of the connection set. */
+const DATA_KEYS = ['region', 'endpoint'] as const;
+
+/**
+ * The library's own options of `.native(...)`, one part per mode: `pool`, pg's pool options
+ * (`max`, `idleTimeoutMillis`, an `ssl` object with the CA, ...) for `cluster`; `dataApi`, the
+ * options of the AWS client (`credentials`, retries, ...) for `data-api`. The host, the port, the
+ * database, the user, the password, the region and the endpoint are the options'.
+ */
+export interface ColumnarRedshiftNative {
+  /** pg's pool options of a `cluster` connection. */
+  readonly pool?: Omit<RedshiftPoolConfig, (typeof POOL_KEYS)[number]>;
+  /** The options of the AWS client of a `data-api` connection. */
+  readonly dataApi?: Omit<RedshiftDataClientConfig, (typeof DATA_KEYS)[number]>;
 }
 
 /**
- * The setup of `RedshiftDatabase`: `.columnar(...)`, then `.redshift(...)` or `.dataApi(...)`,
- * then `.attach()`.
+ * The setup of `ColumnarRedshift`: `.configure(...)`, `.native({ pool, dataApi })` with the
+ * options of pg's pool and of the AWS client, `.attach()`.
  */
-export class RedshiftSetup extends ColumnarSetup<RedshiftDatabase, RedshiftSetupOptions> {
-  /**
-   * Connects over the PostgreSQL protocol with the options of pg's pool (`host`, `port`,
-   * `database`, `user`, `password`, `ssl`, `max`, ...); the port is 5439 when missing.
-   */
-  redshift(options: RedshiftPoolConfig): this {
-    return this.set('redshift', options);
-  }
-
-  /** Runs the statements through the Redshift Data API: no connection, IAM credentials. */
-  dataApi(options: RedshiftDataOptions): this {
-    return this.set('dataApi', options);
-  }
-}
-
-/** How a Redshift connection talks to the database. */
-export type RedshiftMode = 'cluster' | 'data-api';
+export class ColumnarRedshiftSetup extends ColumnarSetup<
+  ColumnarRedshift,
+  ColumnarRedshiftOptions,
+  ColumnarRedshiftOptions,
+  ColumnarRedshiftNative
+> {}
 
 /** The client of a Redshift connection: pg's pool, or the client of the Data API. */
 export type RedshiftNative = RedshiftPool | RedshiftDataClient;
+
+const log = logger.named('leyyo.columnar.redshift');
 
 /** Single SQLSTATE codes; they win over the classes of their two-letter class. */
 const SQL_STATES: Readonly<Record<string, ColumnarErrorClass>> = {
@@ -163,37 +151,48 @@ interface StatementFailure {
 }
 
 /**
- * An Amazon Redshift database, over the PostgreSQL protocol with a pg pool
- * (`.redshift({ host, database, user, password })`) or through the Redshift Data API
- * (`.dataApi({ workgroupName, database })`). Parameters are `$1`, `$2`, ... (an array) on a
- * cluster connection and `:name` (an object) on the Data API. `insert` writes multi-row
- * `INSERT`s; a missing column gets its default.
+ * An Amazon Redshift database, over the PostgreSQL protocol with a pg pool (`mode: 'cluster'`, the
+ * default) or through the Redshift Data API (`mode: 'data-api'`):
+ * `ColumnarRedshift.create().configure(COLUMNAR_REDSHIFT_CONFIG).attach()` reads
+ * `COLUMNAR_REDSHIFT_*`, `.configure({ host, database, user, password })` takes the options.
+ * Parameters are `$1`, `$2`, ... (an array) on a cluster connection and `:name` (an object) on
+ * the Data API. `insert` writes multi-row `INSERT`s; a missing column gets its default.
  */
-export class RedshiftDatabase extends ColumnarDatabase<RedshiftNative> {
-  /** How the connection talks to the database. */
-  readonly mode: RedshiftMode;
-  private readonly _pool: RedshiftPoolConfig | undefined;
-  private readonly _data: RedshiftDataOptions | undefined;
-  private readonly _timeoutMs: number | undefined;
+export class ColumnarRedshift extends ColumnarBase<RedshiftNative, ColumnarRedshiftOptions> {
+  private readonly _library: ColumnarRedshiftNative;
 
-  /** The setup of a Redshift database. */
-  static create(name?: string): RedshiftSetup {
-    return new RedshiftSetup(name, (o, n) => new RedshiftDatabase(n, o), ['redshift', 'dataApi']);
+  /** The setup of a Redshift connection. */
+  static create(name?: string): ColumnarRedshiftSetup {
+    return new ColumnarRedshiftSetup(
+      name,
+      (settings, n, library) => new ColumnarRedshift(n, settings, library),
+      ColumnarRedshiftConfig,
+    );
   }
 
-  protected constructor(name: string | undefined, options: Readonly<RedshiftSetupOptions>) {
-    super('redshift', name);
-    this._timeoutMs = options.columnar?.queryTimeoutMs;
-    // attach() checks that exactly one of .redshift(...) and .dataApi(...) was called.
-    this._data = options.dataApi;
-    this.mode = this._data === undefined ? 'cluster' : 'data-api';
-    this._pool = this._data === undefined ? this._poolOf(options.redshift ?? {}) : undefined;
-    this._checkData();
+  protected constructor(
+    name: string,
+    settings: ColumnarSettings<ColumnarRedshiftOptions, ColumnarRedshiftOptions>,
+    library: ColumnarRedshiftNative | undefined,
+  ) {
+    super('redshift', name, settings, library);
+    this._library = library ?? {};
   }
 
+  /** How the connection talks to the database, from its options; `cluster` when missing. */
+  get mode(): ColumnarRedshiftMode {
+    return this.resolved().mode ?? 'cluster';
+  }
+
+  /**
+   * Creates the pool or the client of the Data API and checks the database answers; the options
+   * win over `.native(...)`.
+   * @throws {DeveloperError} `leyyo.columnar.redshift.data-target`,
+   * `leyyo.columnar.redshift.missing-host`.
+   */
   protected async open(): Promise<RedshiftNative> {
-    if (this._data !== undefined) {
-      const client = new RedshiftDataClient(this._data.client ?? {});
+    if (this.mode === 'data-api') {
+      const client = new RedshiftDataClient(this._dataConfig());
       try {
         await this._runData(client, 'SELECT 1', undefined, 'connect');
       } catch (e) {
@@ -202,10 +201,10 @@ export class RedshiftDatabase extends ColumnarDatabase<RedshiftNative> {
       }
       return client;
     }
-    const pool = new pg.Pool(this._pool);
+    const pool = new pg.Pool(this._poolConfig());
     // An idle client that breaks emits on the pool; without a listener the process would exit.
     pool.on('error', (e) => {
-      logger.named(this).warn('An idle Redshift connection failed', this.mapError(e, 'idle'));
+      log.warn('An idle Redshift connection failed', this.mapError(e, 'idle'));
     });
     try {
       await pool.query('SELECT 1');
@@ -333,7 +332,8 @@ export class RedshiftDatabase extends ColumnarDatabase<RedshiftNative> {
     parameters: SqlParameter[] | undefined,
     op: string,
   ): Promise<ColumnarResult<R>> {
-    const data = this._data ?? { database: '' };
+    const data = this.resolved();
+    const timeoutMs = this.queryTimeoutMs;
     const { Id: id } = await native.send(
       new ExecuteStatementCommand({
         Sql: sql,
@@ -369,7 +369,7 @@ export class RedshiftDatabase extends ColumnarDatabase<RedshiftNative> {
         case undefined:
           break;
       }
-      if (this._timeoutMs !== undefined && Date.now() - started > this._timeoutMs) {
+      if (timeoutMs !== undefined && Date.now() - started > timeoutMs) {
         await native.send(new CancelStatementCommand({ Id: id })).catch(() => undefined);
         throw this._failure({ status: 'TIMEOUT', message: 'statement timed out' }, op);
       }
@@ -471,31 +471,74 @@ export class RedshiftDatabase extends ColumnarDatabase<RedshiftNative> {
     return cls.from(failure, { database: this.name, op });
   }
 
-  /** pg's pool options with Redshift's port when none is given. */
-  private _poolOf(options: RedshiftPoolConfig): RedshiftPoolConfig {
-    const timeoutMs = this._timeoutMs;
+  /** pg's pool options: `pool` of `.native(...)`, then the options over it. */
+  private _poolConfig(): RedshiftPoolConfig {
+    const { host, port, database, user, password, ssl } = this.resolved();
+    // Without a host pg would read PGHOST or take localhost by itself; the driver gives every value.
+    if (host === undefined || host === '') {
+      throw new DeveloperError(
+        'leyyo.columnar.redshift.missing-host',
+        'A Redshift connection in cluster mode needs the host of its cluster',
+        { database: this.name },
+      );
+    }
+    const library = this._library.pool ?? {};
+    this._warnOwn(library, POOL_KEYS, 'pool');
+    const timeoutMs = this.queryTimeoutMs;
+    if (ssl !== undefined && library.ssl !== undefined && typeof library.ssl !== 'object') {
+      log.warn('pool.ssl of .native(...) is overridden by the options', { database: this.name });
+    }
+    if (timeoutMs !== undefined && library.statement_timeout !== undefined) {
+      log.warn('pool.statement_timeout of .native(...) is overridden by queryTimeoutMs', {
+        database: this.name,
+      });
+    }
     return {
-      ...options,
-      port: options.port ?? DEFAULT_PORT,
+      ...library,
+      host,
+      port: port ?? DEFAULT_PORT,
+      database,
+      user,
+      password,
+      // ssl: false turns TLS off; true keeps a TLS object of .native(...) (its CA), or plain TLS.
+      ...(ssl === undefined
+        ? {}
+        : { ssl: ssl ? (typeof library.ssl === 'object' ? library.ssl : true) : false }),
       ...(timeoutMs === undefined ? {} : { statement_timeout: timeoutMs }),
     };
   }
 
   /**
-   * Checks the options of the Data API.
+   * The options of the AWS client: `dataApi` of `.native(...)`, then the region and the endpoint of
+   * the options over it. Checks the target of the statements.
    * @throws {DeveloperError} `leyyo.columnar.redshift.data-target`.
    */
-  private _checkData(): void {
-    const data = this._data;
-    if (data === undefined) {
-      return;
-    }
-    if ((data.workgroupName === undefined) === (data.clusterIdentifier === undefined)) {
+  private _dataConfig(): RedshiftDataClientConfig {
+    const { workgroupName, clusterIdentifier, region, endpoint } = this.resolved();
+    if ((workgroupName === undefined) === (clusterIdentifier === undefined)) {
       throw new DeveloperError(
         'leyyo.columnar.redshift.data-target',
         'The Redshift Data API needs exactly one of workgroupName and clusterIdentifier',
         { database: this.name },
       );
+    }
+    const library = this._library.dataApi ?? {};
+    this._warnOwn(library, DATA_KEYS, 'dataApi');
+    return {
+      ...library,
+      ...(region === undefined ? {} : { region }),
+      ...(endpoint === undefined ? {} : { endpoint }),
+    };
+  }
+
+  /** Warns for every key of `.native(...)` that the options set. */
+  private _warnOwn(library: object, keys: readonly string[], part: string): void {
+    for (const key of keys) {
+      if ((library as Record<string, unknown>)[key] !== undefined) {
+        log.warn(`${part}.${key} of .native(...) is overridden by the options`, {
+          database: this.name,
+        });
+      }
     }
   }
 }

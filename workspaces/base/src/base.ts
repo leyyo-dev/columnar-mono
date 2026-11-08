@@ -1,4 +1,4 @@
-import { BaseError, DeveloperError } from '@leyyo/core';
+import { BaseError, DeveloperError, sourceSettings, type SourceSettings } from '@leyyo/core';
 import {
   ColumnarAuthenticationError,
   ColumnarDatabaseError,
@@ -26,6 +26,32 @@ export interface ColumnarResult<R = Record<string, unknown>> {
   readonly affected?: number;
 }
 
+/** The name of a columnar connection created without one. */
+export const COLUMNAR_DEFAULT_NAME = 'main';
+
+/** The options every driver shares; a driver's options extend them. */
+export interface ColumnarOptions {
+  /** How long a statement may run; the driver stops it after that. No limit when missing. */
+  readonly queryTimeoutMs?: number | undefined;
+}
+
+/**
+ * Where a connection takes its settings from, given by its setup: the options themselves, or the
+ * config section to read them from at bootstrap (`SourceSettings` of `@leyyo/core`).
+ */
+export type ColumnarSettings<O extends object, C extends object> = SourceSettings<O, C>;
+
+/**
+ * What only the packages of leyyo use of a connection (`nam.1.6`).
+ * @internal
+ */
+export interface ColumnarBaseLeyyo<O> {
+  /** The options of the connection, read from its config on the first call (after the load). */
+  options(): O;
+  /** What `.native(...)` gave the driver; `undefined` without it. */
+  readonly library: unknown;
+}
+
 const NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 
 /** The error classes of the package; an error of them is never mapped again. */
@@ -41,19 +67,32 @@ const OWN_ERRORS: readonly ColumnarErrorClass[] = [
  * A named connection to a columnar database. Drivers extend it; the lifecycle opens it at
  * bootstrap and closes it at shutdown.
  */
-export abstract class ColumnarDatabase<N = unknown> {
+export abstract class ColumnarBase<
+  N = unknown,
+  O extends ColumnarOptions = ColumnarOptions,
+  C extends object = O,
+> {
   /** The name of the connection, unique among the columnar connections of the process. */
   readonly name: string;
   /** The driver, e.g. `clickhouse`. */
   readonly tech: string;
+  private readonly _columnarSettings: ColumnarSettings<O, C>;
+  private readonly _columnarLibrary: unknown;
+  private _columnarResolved: O | undefined;
+  private _columnarLeyyo: ColumnarBaseLeyyo<O> | undefined;
   private _native: N | undefined;
 
   /**
-   * Takes the driver and the name.
+   * Takes the driver, the name, where the settings come from and what `.native(...)` gave.
    * @throws {DeveloperError} `leyyo.columnar.invalid-name`.
    */
-  protected constructor(tech: string, name: string | undefined) {
-    const given = name ?? 'default';
+  protected constructor(
+    tech: string,
+    name: string | undefined,
+    settings: ColumnarSettings<O, C>,
+    library?: unknown,
+  ) {
+    const given = name ?? COLUMNAR_DEFAULT_NAME;
     if (!NAME.test(given)) {
       throw new DeveloperError(
         'leyyo.columnar.invalid-name',
@@ -63,6 +102,46 @@ export abstract class ColumnarDatabase<N = unknown> {
     }
     this.tech = tech;
     this.name = given;
+    this._columnarSettings = settings;
+    this._columnarLibrary = library;
+  }
+
+  /**
+   * The view of the connection for the packages of leyyo.
+   * @internal
+   */
+  get $leyyo(): ColumnarBaseLeyyo<O> {
+    this._columnarLeyyo ??= { options: () => this.resolved(), library: this._columnarLibrary };
+    return this._columnarLeyyo;
+  }
+
+  /**
+   * The options, resolved once: those given in code, or the values of the config, read after the
+   * config is loaded. Drivers read them when they open, never in their constructor.
+   * @throws {ConfigLoadError}, {DeveloperError} `leyyo.columnar.wrong-config`.
+   */
+  protected resolved(): O {
+    if (this._columnarResolved === undefined) {
+      const read = sourceSettings.read(this._columnarSettings, {
+        area: 'columnar',
+        name: this.name,
+      });
+      this._columnarResolved = 'options' in read ? read.options : this.toOptions(read.config);
+    }
+    return this._columnarResolved;
+  }
+
+  /**
+   * The options of a config: the config itself by default, since the config class implements the
+   * options interface (`C` = `O`). A driver whose config differs (`dsr.3.5`) turns it here.
+   */
+  protected toOptions(values: C): O {
+    return values as unknown as O;
+  }
+
+  /** How long a statement may run, from the options; no limit when missing. */
+  protected get queryTimeoutMs(): number | undefined {
+    return this.resolved().queryTimeoutMs;
   }
 
   /** Whether statements take parameters; a driver whose database has none sets `false`. */
@@ -76,12 +155,12 @@ export abstract class ColumnarDatabase<N = unknown> {
 
   /**
    * The client of the driver's library, for what Leyyo does not offer.
-   * @throws {DeveloperError} `leyyo.columnar.not-connected` before `connect`.
+   * @throws {DeveloperError} `leyyo.columnar.not-open` before `connect`.
    */
   get native(): N {
     if (this._native === undefined) {
       throw new DeveloperError(
-        'leyyo.columnar.not-connected',
+        'leyyo.columnar.not-open',
         'The native client exists once the connection is open',
         { database: this.name },
       );
@@ -102,6 +181,8 @@ export abstract class ColumnarDatabase<N = unknown> {
     if (this._native !== undefined) {
       return;
     }
+    // A missing or wrong config is the config's error, never one of the database.
+    this.resolved();
     await this._measureOperation('connect', async () => {
       try {
         this._native = await this.open();

@@ -1,11 +1,15 @@
 import './guard.ts';
 
 export {
-  ColumnarDatabase,
+  COLUMNAR_DEFAULT_NAME,
+  ColumnarBase,
+  type ColumnarBaseLeyyo,
+  type ColumnarOptions,
+  type ColumnarSettings,
   type ColumnarParams,
   type ColumnarResult,
   type ColumnarRow,
-} from './database.ts';
+} from './base.ts';
 export {
   ColumnarAuthenticationError,
   ColumnarDatabaseError,
@@ -23,10 +27,5 @@ export {
   type OperationResult,
 } from './metrics.ts';
 export { InjectColumnar } from './inject.ts';
-export { columnars, type ColumnarDatabaseClass, type ColumnarPool } from './pool.ts';
-export {
-  ColumnarSetup,
-  type ColumnarFactory,
-  type ColumnarOptions,
-  type ColumnarSetupOptions,
-} from './setup.ts';
+export { columnars, type ColumnarBaseClass, type ColumnarPool } from './pool.ts';
+export { ColumnarSetup, type ColumnarFactory, type ColumnarSetupLeyyo } from './setup.ts';

@@ -1,0 +1,31 @@
+import { Config, Field } from '@leyyo/core';
+import type { ColumnarOptions } from '@leyyo/columnar';
+
+/** The FQN of `ColumnarDuckdbConfig`, its token in `.configure(...)`. */
+export const COLUMNAR_DUCKDB_CONFIG = 'leyyo.columnar.duckdb.ColumnarDuckdbConfig';
+
+/**
+ * The options of a DuckDB database. The configuration of DuckDB (`threads`, `memory_limit`, ...)
+ * goes to `.native(...)`.
+ */
+export interface ColumnarDuckdbOptions extends ColumnarOptions {
+  /** The path of the database file; `:memory:` for a database in memory. */
+  readonly file: string;
+  /** Opens the file for reading only; DuckDB's `access_mode` when given. */
+  readonly isReadOnly?: boolean | undefined;
+}
+
+/**
+ * The config of a DuckDB database, `COLUMNAR_DUCKDB_*`, read only when a connection uses it
+ * (`.configure(COLUMNAR_DUCKDB_CONFIG)`). DuckDB reads no environment variable, so there are no
+ * aliases.
+ */
+@Config(COLUMNAR_DUCKDB_CONFIG, { prefix: 'COLUMNAR_DUCKDB', onDemand: true })
+export class ColumnarDuckdbConfig implements ColumnarDuckdbOptions {
+  /** `COLUMNAR_DUCKDB_FILE`: the path of the database file; `:memory:` for one in memory. */
+  @Field('text') file!: string;
+  /** `COLUMNAR_DUCKDB_IS_READ_ONLY`: opens the file for reading only. */
+  @Field('boolean | undefined') isReadOnly: boolean | undefined;
+  /** `COLUMNAR_DUCKDB_QUERY_TIMEOUT_MS`: how long a statement may run; no limit when missing. */
+  @Field('integer | undefined') queryTimeoutMs: number | undefined;
+}

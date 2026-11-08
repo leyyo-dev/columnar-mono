@@ -1,0 +1,43 @@
+import { Alias, Config, Field } from '@leyyo/core';
+import type { ColumnarOptions } from '@leyyo/columnar';
+
+/** The FQN of `ColumnarBigqueryConfig`, its token in `.configure(...)`. */
+export const COLUMNAR_BIGQUERY_CONFIG = 'leyyo.columnar.bigquery.ColumnarBigqueryConfig';
+
+/**
+ * The options of a BigQuery database. How to log in (`credentials`, `keyFilename`) and the other
+ * options of the client go to `.native(...)`; without them the client takes Application Default
+ * Credentials.
+ */
+export interface ColumnarBigqueryOptions extends ColumnarOptions {
+  /** The Google Cloud project; the one of the credentials when missing. */
+  readonly projectId?: string | undefined;
+  /** Where the jobs run (`EU`, `us-central1`, ...); BigQuery's default when missing. */
+  readonly location?: string | undefined;
+  /**
+   * The dataset of tables named without one, in statements and in `insert`; without it every
+   * table is `dataset.table`.
+   */
+  readonly dataset?: string | undefined;
+  /** Another endpoint, e.g. the emulator's `http://localhost:9050`; Google's when missing. */
+  readonly apiEndpoint?: string | undefined;
+}
+
+/**
+ * The config of a BigQuery database, `COLUMNAR_BIGQUERY_*`, read only when a connection uses it
+ * (`.configure(COLUMNAR_BIGQUERY_CONFIG)`). The variable the Google library reads itself is an
+ * alias: `GOOGLE_CLOUD_PROJECT`.
+ */
+@Config(COLUMNAR_BIGQUERY_CONFIG, { prefix: 'COLUMNAR_BIGQUERY', onDemand: true })
+export class ColumnarBigqueryConfig implements ColumnarBigqueryOptions {
+  /** `COLUMNAR_BIGQUERY_PROJECT_ID`, else `GOOGLE_CLOUD_PROJECT`: the Google Cloud project. */
+  @Field('text | undefined') @Alias('GOOGLE_CLOUD_PROJECT') projectId: string | undefined;
+  /** `COLUMNAR_BIGQUERY_LOCATION`: where the jobs run; BigQuery's default when missing. */
+  @Field('text | undefined') location: string | undefined;
+  /** `COLUMNAR_BIGQUERY_DATASET`: the dataset of tables named without one. */
+  @Field('text | undefined') dataset: string | undefined;
+  /** `COLUMNAR_BIGQUERY_API_ENDPOINT`: another endpoint, e.g. the emulator's; Google's when missing. */
+  @Field('text | undefined') apiEndpoint: string | undefined;
+  /** `COLUMNAR_BIGQUERY_QUERY_TIMEOUT_MS`: how long a statement may run; no limit when missing. */
+  @Field('integer | undefined') queryTimeoutMs: number | undefined;
+}

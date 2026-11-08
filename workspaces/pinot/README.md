@@ -39,13 +39,16 @@ through the `HttpClient` of `@leyyo/http`. The application attaches an http-clie
 
 ```ts
 import { AxiosProvider } from '@leyyo/http-axios';
-import { PinotDatabase } from '@leyyo/columnar-pinot';
+import { ColumnarPinot } from '@leyyo/columnar-pinot';
 
 AxiosProvider.create().client({ timeoutMs: 10_000 }).attach();
 
-const metrics = PinotDatabase.create('metrics')
-  .columnar({ queryTimeoutMs: 10_000 })
-  .pinot({ url: 'http://pinot-broker:8099', queryOptions: { useMultistageEngine: true } })
+const metrics = ColumnarPinot.create('metrics')
+  .configure({
+    url: 'http://pinot-broker:8099',
+    queryTimeoutMs: 10_000,
+    queryOptions: { useMultistageEngine: true },
+  }) // or COLUMNAR_PINOT_CONFIG
   .attach();
 
 await metrics.execute(
@@ -53,9 +56,44 @@ await metrics.execute(
 );
 ```
 
+`ColumnarPinot.create().configure(COLUMNAR_PINOT_CONFIG).attach()` reads `COLUMNAR_PINOT_URL`,
+`_USER`, `_PASSWORD` (secret), `_TIMEOUT_MS` and `_QUERY_TIMEOUT_MS` at bootstrap; a connection
+named other than `main` reads `COLUMNAR_PINOT_<NAME>_*`. `tokenProvider`, `basicAuth`, `headers`
+and `queryOptions` only code gives; the config (`ColumnarPinotConf`) has the rest.
+
 Pinot's SQL API takes no parameters (`hasParams` is `false`): write the values into the
 statement. Rows come back keyed by column name. An error of the statement, which the broker
-answers with 200 and an `exceptions` list, is mapped by its code. `queryTimeoutMs` is the
-`timeoutMs` query option. Pinot loads rows through its own ingestion, so `insert` is refused
-(`hasInsert` is `false`). The client sends no correlation id; credentials only from `tokenProvider` (a bearer token)
-or `basicAuth` (the cluster's basic security, `{ user, password }` or a function), never both.
+answers with 200 and an `exceptions` list, is mapped by its code. `timeoutMs` is the timeout of
+every request, `queryTimeoutMs` the `timeoutMs` query option. Pinot loads rows through its own
+ingestion, so `insert` is refused (`hasInsert` is `false`). The client sends no correlation id;
+credentials only from `tokenProvider` (a bearer token), or `user` and `password` (the cluster's
+basic security; `basicAuth` in the options, `{ user, password }` or a function, to give them late,
+and it wins over them), never a token and Basic auth together.
+
+<!-- lists:start -->
+
+## Environment variables
+
+| Key                               | Type                 | Default    | Secret | Aliases |
+| --------------------------------- | -------------------- | ---------- | ------ | ------- |
+| `COLUMNAR_PINOT_URL`              | text                 | (required) |        |         |
+| `COLUMNAR_PINOT_USER`             | text \| undefined    | (optional) |        |         |
+| `COLUMNAR_PINOT_PASSWORD`         | text \| undefined    | (optional) | secret |         |
+| `COLUMNAR_PINOT_TIMEOUT_MS`       | integer \| undefined | (optional) |        |         |
+| `COLUMNAR_PINOT_QUERY_TIMEOUT_MS` | integer \| undefined | (optional) |        |         |
+
+Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
+
+## Errors
+
+The package defines no error classes.
+
+## Developer error codes
+
+The package defines no developer error codes.
+
+## Literals
+
+The package defines no literals.
+
+<!-- lists:end -->

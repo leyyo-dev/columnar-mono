@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { DeveloperError } from '@leyyo/core';
+import { config, ConfigLoadError, DeveloperError, envSource } from '@leyyo/core';
 import {
   ColumnarAuthenticationError,
   ColumnarDatabaseError,
@@ -10,47 +10,41 @@ import {
 } from '@leyyo/columnar';
 import { columnarSuite } from '@leyyo/columnar/testing';
 import {
-  RedshiftDatabase,
+  COLUMNAR_REDSHIFT_CONFIG,
+  ColumnarRedshift,
   redshiftData,
-  type RedshiftDataOptions,
+  type ColumnarRedshiftOptions,
   type RedshiftPoolConfig,
 } from '@leyyo/columnar-redshift';
 
-// The cluster suite runs when REDSHIFT_URL is set (postgres://user:password@host:5439/database);
-// the Data API suite when REDSHIFT_DATA_DATABASE and REDSHIFT_DATA_WORKGROUP or
-// REDSHIFT_DATA_CLUSTER are set (with REDSHIFT_DATA_SECRET_ARN or REDSHIFT_DATA_USER, and the
-// AWS credentials and region of the environment). Skipped otherwise.
-const url = process.env['REDSHIFT_URL'];
-const env = process.env;
-
-/** pg's pool options from a connection URL. */
-function poolOf(value: string): RedshiftPoolConfig {
-  const parsed = new URL(value);
-  return {
-    host: parsed.hostname,
-    ...(parsed.port === '' ? {} : { port: Number(parsed.port) }),
-    database: parsed.pathname.slice(1),
-    user: decodeURIComponent(parsed.username),
-    password: decodeURIComponent(parsed.password),
-  };
-}
-
-const data: RedshiftDataOptions | undefined =
-  env['REDSHIFT_DATA_DATABASE'] === undefined
-    ? undefined
-    : {
-        database: env['REDSHIFT_DATA_DATABASE'],
-        ...(env['REDSHIFT_DATA_WORKGROUP'] === undefined
-          ? {}
-          : { workgroupName: env['REDSHIFT_DATA_WORKGROUP'] }),
-        ...(env['REDSHIFT_DATA_CLUSTER'] === undefined
-          ? {}
-          : { clusterIdentifier: env['REDSHIFT_DATA_CLUSTER'] }),
-        ...(env['REDSHIFT_DATA_SECRET_ARN'] === undefined
-          ? {}
-          : { secretArn: env['REDSHIFT_DATA_SECRET_ARN'] }),
-        ...(env['REDSHIFT_DATA_USER'] === undefined ? {} : { dbUser: env['REDSHIFT_DATA_USER'] }),
-      };
+// The cluster suite runs when COLUMNAR_REDSHIFT_HOST is set, with _PORT, _DATABASE, _USER,
+// _PASSWORD and _SSL (locally the PostgreSQL container my-postgres). The Data API suite runs when
+// COLUMNAR_REDSHIFT_WORKGROUP_NAME or _CLUSTER_IDENTIFIER is set, with _DATABASE, _SECRET_ARN or
+// _DB_USER, _REGION and the AWS credentials of the environment; the mode follows from the keys.
+// Skipped otherwise.
+const env = (key: string): string | undefined => process.env[`COLUMNAR_REDSHIFT_${key}`];
+const host = env('HOST');
+const port = env('PORT');
+const ssl = env('SSL');
+const cluster: ColumnarRedshiftOptions = {
+  mode: 'cluster',
+  host,
+  ...(port === undefined ? {} : { port: Number(port) }),
+  database: env('DATABASE') ?? 'dev',
+  user: env('USER'),
+  password: env('PASSWORD'),
+  ...(ssl === undefined ? {} : { ssl: ssl === 'true' }),
+};
+const hasData = env('WORKGROUP_NAME') !== undefined || env('CLUSTER_IDENTIFIER') !== undefined;
+const data: ColumnarRedshiftOptions = {
+  mode: 'data-api',
+  database: env('DATABASE') ?? 'dev',
+  workgroupName: env('WORKGROUP_NAME'),
+  clusterIdentifier: env('CLUSTER_IDENTIFIER'),
+  secretArn: env('SECRET_ARN'),
+  dbUser: env('DB_USER'),
+  region: env('REGION'),
+};
 
 const TABLE = {
   create: (t: string) => `CREATE TABLE ${t} (id INTEGER, name VARCHAR(64))`,
@@ -58,12 +52,9 @@ const TABLE = {
   selectAll: (t: string) => `SELECT id, name FROM ${t} ORDER BY id`,
 };
 
-describe.skipIf(url === undefined)('[2] Redshift cluster', () => {
+describe.skipIf(host === undefined)('[2] Redshift cluster', () => {
   columnarSuite(2, {
-    attach: (name) =>
-      RedshiftDatabase.create(name)
-        .redshift(poolOf(url ?? ''))
-        .attach(),
+    attach: (name) => ColumnarRedshift.create(name).configure(cluster).attach(),
     dialect: {
       ...TABLE,
       insert: (t) => `INSERT INTO ${t} (id, name) VALUES ($1, $2)`,
@@ -73,12 +64,9 @@ describe.skipIf(url === undefined)('[2] Redshift cluster', () => {
   });
 });
 
-describe.skipIf(data === undefined)('[3] Redshift Data API', () => {
+describe.skipIf(!hasData)('[3] Redshift Data API', () => {
   columnarSuite(3, {
-    attach: (name) =>
-      RedshiftDatabase.create(name)
-        .dataApi(data ?? { database: '' })
-        .attach(),
+    attach: (name) => ColumnarRedshift.create(name).configure(data).attach(),
     dialect: {
       ...TABLE,
       insert: (t) => `INSERT INTO ${t} (id, name) VALUES (:id, :name)`,
@@ -149,7 +137,12 @@ function fakeDataApi(statements: FakeStatement[]): { sent: { name: string; input
   return { sent };
 }
 
-const DATA: RedshiftDataOptions = { database: 'dev', workgroupName: 'wg', pollIntervalMs: 1 };
+const DATA: ColumnarRedshiftOptions = {
+  mode: 'data-api',
+  database: 'dev',
+  workgroupName: 'wg',
+  pollIntervalMs: 1,
+};
 
 describe('[4.1] Redshift Data API without a server', () => {
   afterEach(() => {
@@ -167,7 +160,7 @@ describe('[4.1] Redshift Data API without a server', () => {
         ],
       },
     ]);
-    const db = RedshiftDatabase.create().dataApi(DATA).attach();
+    const db = ColumnarRedshift.create().configure(DATA).attach();
     await db.connect();
     const result = await db.execute('SELECT id, name FROM t WHERE kind = :kind', { kind: 'k' });
     expect(result).toEqual({
@@ -191,7 +184,7 @@ describe('[4.1] Redshift Data API without a server', () => {
       { statuses: ['FINISHED'], pages: [] },
       { statuses: ['FINISHED'], resultRows: 3 },
     ]);
-    const db = RedshiftDatabase.create().dataApi(DATA).attach();
+    const db = ColumnarRedshift.create().configure(DATA).attach();
     await db.connect();
     expect(await db.execute('DELETE FROM t')).toEqual({ rows: [], affected: 3 });
   });
@@ -204,7 +197,7 @@ describe('[4.1] Redshift Data API without a server', () => {
       { statuses: ['ABORTED'], error: 'Query was cancelled' },
       { statuses: ['FAILED'], error: 'ERROR: something new' },
     ]);
-    const db = RedshiftDatabase.create().dataApi(DATA).attach();
+    const db = ColumnarRedshift.create().configure(DATA).attach();
     await db.connect();
     await expect(db.execute('SELECT * FROM nope')).rejects.toThrow(ColumnarQueryError);
     await expect(db.execute('SELECT * FROM t')).rejects.toThrow(ColumnarAuthenticationError);
@@ -222,7 +215,9 @@ describe('[4.1] Redshift Data API without a server', () => {
       { statuses: ['FINISHED'], pages: [] },
       { statuses: ['STARTED'] },
     ]);
-    const db = RedshiftDatabase.create().columnar({ queryTimeoutMs: 20 }).dataApi(DATA).attach();
+    const db = ColumnarRedshift.create()
+      .configure({ ...DATA, queryTimeoutMs: 20 })
+      .attach();
     await db.connect();
     await expect(db.execute('SELECT slow()')).rejects.toThrow(ColumnarUnavailableError);
     expect(sent.some((i) => i.name === CancelStatementCommand.name)).toBe(true);
@@ -233,7 +228,7 @@ describe('[4.1] Redshift Data API without a server', () => {
       { statuses: ['FINISHED'], pages: [] },
       { statuses: ['FINISHED'], resultRows: 2 },
     ]);
-    const db = RedshiftDatabase.create().dataApi(DATA).attach();
+    const db = ColumnarRedshift.create().configure(DATA).attach();
     await db.connect();
     await db.insert('events', [
       { id: 1, kind: 'a', at: new Date('2026-11-07T00:00:00Z') },
@@ -252,21 +247,21 @@ describe('[4.1] Redshift Data API without a server', () => {
 
   it('[4.1.6] parameters are named and never null', async () => {
     fakeDataApi([{ statuses: ['FINISHED'], pages: [] }]);
-    const db = RedshiftDatabase.create().dataApi(DATA).attach();
+    const db = ColumnarRedshift.create().configure(DATA).attach();
     await db.connect();
     await expect(db.execute('SELECT $1', [1])).rejects.toThrow(DeveloperError);
     await expect(db.execute('SELECT :a', { a: null })).rejects.toThrow(DeveloperError);
   });
 
-  it('[4.1.7] the Data API needs exactly one of a workgroup and a cluster', () => {
-    expect(() => RedshiftDatabase.create().dataApi({ database: 'dev' }).attach()).toThrow(
-      DeveloperError,
-    );
-    expect(() =>
-      RedshiftDatabase.create()
-        .dataApi({ database: 'dev', workgroupName: 'wg', clusterIdentifier: 'c' })
-        .attach(),
-    ).toThrow(DeveloperError);
+  it('[4.1.7] the Data API needs exactly one of a workgroup and a cluster, checked at connect', async () => {
+    const none = ColumnarRedshift.create('none')
+      .configure({ mode: 'data-api', database: 'dev' })
+      .attach();
+    await expect(none.connect()).rejects.toThrow(DeveloperError);
+    const both = ColumnarRedshift.create('both')
+      .configure({ mode: 'data-api', database: 'dev', workgroupName: 'wg', clusterIdentifier: 'c' })
+      .attach();
+    await expect(both.connect()).rejects.toThrow(DeveloperError);
   });
 });
 
@@ -276,7 +271,7 @@ describe('[4.2] Redshift errors', () => {
   });
 
   it('[4.2.1] maps SQLSTATE codes, AWS exceptions and sockets', () => {
-    const db = RedshiftDatabase.create().redshift({ host: 'localhost' }).attach();
+    const db = ColumnarRedshift.create().configure({ host: 'localhost', database: 'dev' }).attach();
     const error = (fields: Record<string, unknown>): Error =>
       Object.assign(new Error('failed'), fields);
     const cases: [Error, unknown][] = [
@@ -298,14 +293,150 @@ describe('[4.2] Redshift errors', () => {
     }
   });
 
-  it('[4.2.2] a cluster that cannot be reached stops connect; one mode only', async () => {
-    const db = RedshiftDatabase.create()
-      .redshift({ host: '127.0.0.1', port: 1, connectionTimeoutMillis: 1000 })
+  it('[4.2.2] a cluster that cannot be reached stops connect; cluster is the default mode', async () => {
+    const db = ColumnarRedshift.create()
+      .configure({ host: '127.0.0.1', port: 1, database: 'dev' })
+      .native({ pool: { connectionTimeoutMillis: 1000 } })
       .attach();
     expect(db.mode).toBe('cluster');
     await expect(db.connect()).rejects.toThrow(ColumnarUnavailableError);
-    expect(() => RedshiftDatabase.create().redshift({}).dataApi(DATA).attach()).toThrow(
-      DeveloperError,
+  });
+});
+
+/** The private members of a connection the tests call. */
+interface Internals {
+  _poolConfig(): RedshiftPoolConfig;
+  _dataConfig(): redshiftData.RedshiftDataClientConfig;
+}
+
+describe('[4.3] Redshift native options', () => {
+  afterEach(() => {
+    columnars.$testReset();
+  });
+
+  const internals = (db: ColumnarRedshift): Internals => db as unknown as Internals;
+
+  it('[4.3.1] the pool takes .native({ pool }) under the options; port 5439 when missing', () => {
+    const ca = { ca: 'pem' };
+    const db = ColumnarRedshift.create()
+      .configure({
+        host: 'rs',
+        database: 'dev',
+        user: 'ada',
+        password: 'secret',
+        ssl: true,
+        queryTimeoutMs: 2000,
+      })
+      .native({ pool: { max: 4, ssl: ca, ...{ host: 'other' } } })
+      .attach();
+    expect(internals(db)._poolConfig()).toEqual({
+      max: 4,
+      host: 'rs',
+      port: 5439,
+      database: 'dev',
+      user: 'ada',
+      password: 'secret',
+      ssl: ca,
+      statement_timeout: 2000,
+    });
+  });
+
+  it('[4.3.2] the AWS client takes .native({ dataApi }) under the region and the endpoint', () => {
+    const db = ColumnarRedshift.create()
+      .configure({ ...DATA, region: 'eu-west-1', endpoint: 'http://localhost:4566' })
+      .native({ dataApi: { maxAttempts: 2 } })
+      .attach();
+    expect(internals(db)._dataConfig()).toEqual({
+      maxAttempts: 2,
+      region: 'eu-west-1',
+      endpoint: 'http://localhost:4566',
+    });
+  });
+});
+
+describe('[4.4] config', () => {
+  afterEach(() => {
+    columnars.$testReset();
+    config.$testReset();
+    vi.unstubAllEnvs();
+  });
+
+  /** Unsets the AWS keys the config takes as aliases, so the machine's own don't leak in. */
+  const clearAws = (): void => {
+    for (const key of ['AWS_REGION', 'AWS_ENDPOINT_URL_REDSHIFT_DATA', 'AWS_ENDPOINT_URL']) {
+      vi.stubEnv(key, undefined);
+    }
+  };
+
+  it('[4.4.1] the main connection reads COLUMNAR_REDSHIFT_*, another name its own keys', () => {
+    clearAws();
+    vi.stubEnv('COLUMNAR_REDSHIFT_HOST', 'rs.example.com');
+    vi.stubEnv('COLUMNAR_REDSHIFT_PORT', '5440');
+    vi.stubEnv('COLUMNAR_REDSHIFT_DATABASE', 'dev');
+    vi.stubEnv('COLUMNAR_REDSHIFT_USER', 'ada');
+    vi.stubEnv('COLUMNAR_REDSHIFT_PASSWORD', 'secret');
+    vi.stubEnv('COLUMNAR_REDSHIFT_SSL', 'true');
+    vi.stubEnv('COLUMNAR_REDSHIFT_QUERY_TIMEOUT_MS', '5000');
+    vi.stubEnv('COLUMNAR_REDSHIFT_LAKE_MODE', 'data-api');
+    vi.stubEnv('COLUMNAR_REDSHIFT_LAKE_DATABASE', 'lake');
+    vi.stubEnv('COLUMNAR_REDSHIFT_LAKE_WORKGROUP_NAME', 'wg');
+    vi.stubEnv('COLUMNAR_REDSHIFT_LAKE_SECRET_ARN', 'arn:secret');
+    vi.stubEnv('COLUMNAR_REDSHIFT_LAKE_POLL_INTERVAL_MS', '50');
+    const main = ColumnarRedshift.create().configure(COLUMNAR_REDSHIFT_CONFIG).attach();
+    const lake = ColumnarRedshift.create('lake').configure(COLUMNAR_REDSHIFT_CONFIG).attach();
+    config.load({ sources: [envSource()] });
+    expect(main.$leyyo.options()).toMatchObject({
+      host: 'rs.example.com',
+      port: 5440,
+      database: 'dev',
+      user: 'ada',
+      password: 'secret',
+      ssl: true,
+      queryTimeoutMs: 5000,
+    });
+    expect(main.mode).toBe('cluster');
+    expect(lake.$leyyo.options()).toMatchObject({
+      mode: 'data-api',
+      database: 'lake',
+      workgroupName: 'wg',
+      secretArn: 'arn:secret',
+      pollIntervalMs: 50,
+      host: undefined,
+    });
+    expect(lake.mode).toBe('data-api');
+  });
+
+  it('[4.4.2] the region and the endpoint fall back to the keys of the AWS SDK', () => {
+    clearAws();
+    vi.stubEnv('COLUMNAR_REDSHIFT_DATABASE', 'dev');
+    vi.stubEnv('AWS_REGION', 'eu-central-1');
+    vi.stubEnv('AWS_ENDPOINT_URL', 'http://localhost:4566');
+    const db = ColumnarRedshift.create().configure(COLUMNAR_REDSHIFT_CONFIG).attach();
+    config.load({ sources: [envSource()] });
+    expect(db.$leyyo.options()).toMatchObject({
+      region: 'eu-central-1',
+      endpoint: 'http://localhost:4566',
+    });
+  });
+
+  it('[4.4.3] an unknown mode and a missing database fail at connect with the config error', async () => {
+    clearAws();
+    vi.stubEnv('COLUMNAR_REDSHIFT_DATABASE', 'dev');
+    vi.stubEnv('COLUMNAR_REDSHIFT_MODE', 'serverless');
+    vi.stubEnv('COLUMNAR_REDSHIFT_OTHER_HOST', 'rs');
+    const wrong = ColumnarRedshift.create().configure(COLUMNAR_REDSHIFT_CONFIG).attach();
+    const missing = ColumnarRedshift.create('other').configure(COLUMNAR_REDSHIFT_CONFIG).attach();
+    config.load({ sources: [envSource()] });
+    await expect(wrong.connect()).rejects.toBeInstanceOf(ConfigLoadError);
+    await expect(missing.connect()).rejects.toBeInstanceOf(ConfigLoadError);
+  });
+
+  it('[4.4.4] cluster mode without a host fails at connect, never reaching PGHOST', async () => {
+    const db = ColumnarRedshift.create('no-host').configure({ database: 'dev' }).attach();
+    const error = await db.connect().then(
+      () => undefined,
+      (e: unknown) => e,
     );
+    expect((error as DeveloperError).code).toBe('leyyo.columnar.redshift.missing-host');
   });
 });

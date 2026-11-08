@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it } from 'vitest';
-import { DeveloperError } from '@leyyo/core';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { config, DeveloperError, envSource } from '@leyyo/core';
 import {
   ColumnarAuthenticationError,
   ColumnarDatabaseError,
@@ -9,18 +9,25 @@ import {
   columnars,
 } from '@leyyo/columnar';
 import { columnarSuite } from '@leyyo/columnar/testing';
-import { BigqueryDatabase, bigquery, type BigqueryOptions } from '@leyyo/columnar-bigquery';
+import {
+  COLUMNAR_BIGQUERY_CONFIG,
+  ColumnarBigquery,
+  bigquery,
+  type ColumnarBigqueryOptions,
+} from '@leyyo/columnar-bigquery';
 
-// Runs against the emulator when BIGQUERY_EMULATOR_URL is set (its project `leyyo`, dataset
-// `suite`), or against BigQuery when BIGQUERY_PROJECT and BIGQUERY_DATASET are set (Application
-// Default Credentials); skipped otherwise.
-const emulator = process.env['BIGQUERY_EMULATOR_URL'];
-const project = process.env['BIGQUERY_PROJECT'];
-const dataset = process.env['BIGQUERY_DATASET'];
+// Runs against the emulator when COLUMNAR_BIGQUERY_API_ENDPOINT is set (http://localhost:9050),
+// with _PROJECT_ID and _DATASET (`leyyo` and `suite` when missing), or against BigQuery when
+// COLUMNAR_BIGQUERY_PROJECT_ID and _DATASET are set without an endpoint (Application Default
+// Credentials); skipped otherwise.
+const env = (key: string): string | undefined => process.env[`COLUMNAR_BIGQUERY_${key}`];
+const emulator = env('API_ENDPOINT');
+const project = env('PROJECT_ID');
+const dataset = env('DATASET');
 
-const options: BigqueryOptions | undefined =
+const options: ColumnarBigqueryOptions | undefined =
   emulator !== undefined
-    ? { projectId: 'leyyo', apiEndpoint: emulator, dataset: 'suite' }
+    ? { projectId: project ?? 'leyyo', apiEndpoint: emulator, dataset: dataset ?? 'suite' }
     : project !== undefined && dataset !== undefined
       ? { projectId: project, dataset }
       : undefined;
@@ -28,8 +35,8 @@ const options: BigqueryOptions | undefined =
 describe.skipIf(options === undefined)('[2] BigQuery', () => {
   columnarSuite(2, {
     attach: (name) =>
-      BigqueryDatabase.create(name)
-        .bigquery(options ?? {})
+      ColumnarBigquery.create(name)
+        .configure(options ?? {})
         .attach(),
     dialect: {
       // The emulator ignores the default dataset of a job, so the statements name it.
@@ -64,7 +71,7 @@ describe('[3.1] BigQuery without a server', () => {
     });
 
   it('[3.1.1] maps the reasons of BigQuery, then the HTTP status', () => {
-    const db = BigqueryDatabase.create().bigquery({}).attach();
+    const db = ColumnarBigquery.create().configure({}).attach();
     const cases: [Error, unknown][] = [
       [apiError(400, 'invalidQuery'), ColumnarQueryError],
       [apiError(404, 'notFound'), ColumnarQueryError],
@@ -83,7 +90,7 @@ describe('[3.1] BigQuery without a server', () => {
   });
 
   it('[3.1.2] rows the table refuses, sockets and missing credentials', () => {
-    const db = BigqueryDatabase.create().bigquery({}).attach();
+    const db = ColumnarBigquery.create().configure({}).attach();
     const partial = Object.assign(new Error('rows refused'), { name: 'PartialFailureError' });
     expect(db.mapError(partial)).toBeInstanceOf(ColumnarQueryError);
     const refused = Object.assign(new Error('connect refused'), { code: 'ECONNREFUSED' });
@@ -94,7 +101,7 @@ describe('[3.1] BigQuery without a server', () => {
   });
 
   it('[3.1.3] a table name needs a dataset', async () => {
-    const db = BigqueryDatabase.create().bigquery({}).attach();
+    const db = ColumnarBigquery.create().configure({}).attach();
     Object.defineProperty(db, 'isConnected', { value: true });
     // Reach append without a client: the check comes before any request.
     const append = (
@@ -102,5 +109,38 @@ describe('[3.1] BigQuery without a server', () => {
     ).append.bind(db);
     await expect(append({}, 'events', [{ id: 1 }])).rejects.toThrow(DeveloperError);
     await expect(append({}, 'a.b.c.d', [{ id: 1 }])).rejects.toThrow(DeveloperError);
+  });
+});
+
+describe('[3.2] config', () => {
+  afterEach(() => {
+    columnars.$testReset();
+    config.$testReset();
+    vi.unstubAllEnvs();
+  });
+
+  it('[3.2.1] reads COLUMNAR_BIGQUERY_*, GOOGLE_CLOUD_PROJECT as an alias', () => {
+    vi.stubEnv('GOOGLE_CLOUD_PROJECT', 'from-google');
+    vi.stubEnv('COLUMNAR_BIGQUERY_PROJECT_ID', undefined);
+    vi.stubEnv('COLUMNAR_BIGQUERY_LOCATION', 'EU');
+    vi.stubEnv('COLUMNAR_BIGQUERY_DATASET', 'sales');
+    vi.stubEnv('COLUMNAR_BIGQUERY_API_ENDPOINT', undefined);
+    vi.stubEnv('COLUMNAR_BIGQUERY_QUERY_TIMEOUT_MS', '60000');
+    vi.stubEnv('COLUMNAR_BIGQUERY_DWH_PROJECT_ID', 'own');
+    vi.stubEnv('COLUMNAR_BIGQUERY_DWH_API_ENDPOINT', 'http://localhost:9050');
+    const main = ColumnarBigquery.create().configure(COLUMNAR_BIGQUERY_CONFIG).attach();
+    const dwh = ColumnarBigquery.create('dwh').configure(COLUMNAR_BIGQUERY_CONFIG).attach();
+    config.load({ sources: [envSource()] });
+    expect(main.$leyyo.options()).toMatchObject({
+      projectId: 'from-google',
+      location: 'EU',
+      dataset: 'sales',
+      queryTimeoutMs: 60000,
+    });
+    expect(main.$leyyo.options().apiEndpoint).toBeUndefined();
+    expect(dwh.$leyyo.options()).toMatchObject({
+      projectId: 'own',
+      apiEndpoint: 'http://localhost:9050',
+    });
   });
 });

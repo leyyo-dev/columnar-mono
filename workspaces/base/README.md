@@ -31,18 +31,17 @@ into the lifecycle and DI.
 
 ```ts
 import { Injectable } from '@leyyo/core';
-import { InjectColumnar, type ColumnarDatabase } from '@leyyo/columnar';
-import { ClickhouseDatabase } from '@leyyo/columnar-clickhouse';
+import { InjectColumnar, type ColumnarBase } from '@leyyo/columnar';
+import { COLUMNAR_CLICKHOUSE_CONFIG, ColumnarClickhouse } from '@leyyo/columnar-clickhouse';
 
-ClickhouseDatabase.create('events')
-  .columnar({ queryTimeoutMs: 30_000 }) // the same for every driver; optional
-  .clickhouse({ url, username, password }) // the driver's own options; required
+ColumnarClickhouse.create('events') // `main` without a name
+  .configure(COLUMNAR_CLICKHOUSE_CONFIG) // COLUMNAR_CLICKHOUSE_EVENTS_*, or the options themselves
   .attach(); // opens at bootstrap, closes at shutdown
 
 @Injectable()
 class EventService {
-  @InjectColumnar('events') accessor db!: ColumnarDatabase;
-  @InjectColumnar(ClickhouseDatabase, 'events') accessor ch!: ClickhouseDatabase; // typed `native`
+  @InjectColumnar('events') accessor db!: ColumnarBase;
+  @InjectColumnar(ColumnarClickhouse, 'events') accessor ch!: ColumnarClickhouse; // typed `native`
 
   async daily(day: string): Promise<unknown[]> {
     const { rows } = await this.db.execute(
@@ -96,10 +95,52 @@ and `insert`, so applications and packages test their columnar code without a se
 shared suite runs against it on every test run.
 
 ```ts
-import { DuckdbDatabase } from '@leyyo/columnar-duckdb';
+import { ColumnarDuckdb } from '@leyyo/columnar-duckdb';
 
-DuckdbDatabase.create('events').duckdb({ file: ':memory:' }).attach();
+ColumnarDuckdb.create('events').configure({ file: ':memory:' }).attach();
 ```
 
 Its SQL is DuckDB's, not that of the production database: a test that needs the dialect of
 ClickHouse, BigQuery or another system runs against that system (see `CONTRIBUTING.md`).
+
+<!-- lists:start -->
+
+## Environment variables
+
+None: the package reads no environment variable.
+
+## Errors
+
+The error classes the package defines.
+
+| Error                         | Extends                   | Message                                                                            |
+| ----------------------------- | ------------------------- | ---------------------------------------------------------------------------------- |
+| `ColumnarAuthenticationError` | `ServiceUnavailableError` | Columnar database {{database}} refused the credentials ({{op}})                    |
+| `ColumnarDatabaseError`       | `BaseError`               | Columnar database {{database}} failed ({{op}})                                     |
+| `ColumnarQueryError`          | `BaseError`               | Columnar database {{database}} could not run the statement ({{op}})                |
+| `ColumnarQuotaError`          | `TooManyRequestsError`    | Columnar database {{database}} refused the statement: a limit was reached ({{op}}) |
+| `ColumnarUnavailableError`    | `ServiceUnavailableError` | Columnar database {{database}} is unavailable ({{op}})                             |
+
+## Developer error codes
+
+The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
+
+| Code                             | Message                                                                         |
+| -------------------------------- | ------------------------------------------------------------------------------- |
+| `leyyo.columnar.attached`        | This columnar setup is already attached; create a new one                       |
+| `leyyo.columnar.duplicate-name`  | A columnar connection of this name is already attached                          |
+| `leyyo.columnar.invalid-name`    | A columnar connection name is kebab-case                                        |
+| `leyyo.columnar.missing-options` | A columnar setup needs .configure(...) before .attach()                         |
+| `leyyo.columnar.no-insert`       | This columnar database loads rows only through its own ingestion                |
+| `leyyo.columnar.no-params`       | This columnar database takes no parameters; write the values into the statement |
+| `leyyo.columnar.not-attached`    | A columnar setup was created but never attached                                 |
+| `leyyo.columnar.not-found`       | No columnar connection of this name                                             |
+| `leyyo.columnar.not-open`        | The native client exists once the connection is open                            |
+| `leyyo.columnar.repeated-option` | .${method}() can be called once on a columnar setup                             |
+| `leyyo.columnar.wrong-class`     | The columnar connection of this name is of another class                        |
+
+## Literals
+
+The package defines no literals.
+
+<!-- lists:end -->

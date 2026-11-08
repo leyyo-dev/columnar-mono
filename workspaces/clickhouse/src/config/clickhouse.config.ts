@@ -1,0 +1,39 @@
+import { Config, Field, Secret } from '@leyyo/core';
+import type { ColumnarOptions } from '@leyyo/columnar';
+
+/** The FQN of `ColumnarClickhouseConfig`, its token in `.configure(...)`. */
+export const COLUMNAR_CLICKHOUSE_CONFIG = 'leyyo.columnar.clickhouse.ColumnarClickhouseConfig';
+
+/**
+ * The options of a ClickHouse database. The other options of `@clickhouse/client` (TLS,
+ * compression, `clickhouse_settings`, keep-alive, headers) go to `.native(...)`.
+ */
+export interface ColumnarClickhouseOptions extends ColumnarOptions {
+  /** The URL of the HTTP interface, e.g. `https://ch.example:8443`. */
+  readonly url: string;
+  /** The user; the server's `default` when missing. */
+  readonly user?: string | undefined;
+  /** The password of the user. */
+  readonly password?: string | undefined;
+  /** The database of the statements; the user's default when missing. */
+  readonly database?: string | undefined;
+}
+
+/**
+ * The config of a ClickHouse database, `COLUMNAR_CLICKHOUSE_*`, read only when a connection uses it
+ * (`.configure(COLUMNAR_CLICKHOUSE_CONFIG)`). `@clickhouse/client` reads no environment variable,
+ * so there are no aliases.
+ */
+@Config(COLUMNAR_CLICKHOUSE_CONFIG, { prefix: 'COLUMNAR_CLICKHOUSE', onDemand: true })
+export class ColumnarClickhouseConfig implements ColumnarClickhouseOptions {
+  /** `COLUMNAR_CLICKHOUSE_URL`: the URL of the HTTP interface. */
+  @Field('text') url!: string;
+  /** `COLUMNAR_CLICKHOUSE_USER`: the user; the server's `default` when missing. */
+  @Field('text | undefined') user: string | undefined;
+  /** `COLUMNAR_CLICKHOUSE_PASSWORD`: the password of the user. */
+  @Field('text | undefined') @Secret() password: string | undefined;
+  /** `COLUMNAR_CLICKHOUSE_DATABASE`: the database of the statements; the user's default when missing. */
+  @Field('text | undefined') database: string | undefined;
+  /** `COLUMNAR_CLICKHOUSE_QUERY_TIMEOUT_MS`: how long a statement may run; no limit when missing. */
+  @Field('integer | undefined') queryTimeoutMs: number | undefined;
+}

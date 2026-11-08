@@ -16,7 +16,7 @@ describe('[6.1] metrics', () => {
     const service = new MetricsService();
     columnarMetrics.attach(service);
     columnarMetrics.attach(service);
-    const db = FakeDatabase.create('main').fake({}).attach();
+    const db = FakeDatabase.create('main').configure({}).attach();
     await db.connect();
     await db.execute('SELECT id FROM t WHERE id = ?', [7]);
     db.native.next = new FakeLibraryError('query', 'no such table');
@@ -46,7 +46,7 @@ describe('[6.1] metrics', () => {
   });
 
   it('[6.1.2] nothing is measured before the metrics are attached', async () => {
-    const db = FakeDatabase.create('quiet').fake({}).attach();
+    const db = FakeDatabase.create('quiet').configure({}).attach();
     await db.connect();
     await db.execute('SELECT 1');
     config.load({ sources: [{ name: 'test', keys: () => [], get: () => undefined }] });

@@ -1,12 +1,17 @@
 import './guard.ts';
 
 export {
-  DatabricksDatabase,
-  DatabricksSetup,
+  COLUMNAR_DATABRICKS_CONFIG,
+  ColumnarDatabricksConfig,
+  type ColumnarDatabricksConf,
+  type ColumnarDatabricksOptions,
+} from './config/databricks.config.ts';
+export {
+  ColumnarDatabricks,
+  ColumnarDatabricksSetup,
+  type ColumnarDatabricksNative,
   type DatabricksConnectionOptions,
-  type DatabricksOptions,
   type DatabricksSession,
-  type DatabricksSetupOptions,
 } from './databricks.ts';
 // The only @databricks/sql of the process; applications import it from here.
 export * as databricks from '@databricks/sql';

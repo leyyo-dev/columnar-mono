@@ -1,3 +1,4 @@
+import { logger } from '@leyyo/core';
 import {
   DuckDBInstance,
   ResultReturnType,
@@ -7,7 +8,7 @@ import {
 } from '@duckdb/node-api';
 import {
   ColumnarAuthenticationError,
-  ColumnarDatabase,
+  ColumnarBase,
   ColumnarQueryError,
   ColumnarQuotaError,
   ColumnarSetup,
@@ -16,34 +17,28 @@ import {
   type ColumnarParams,
   type ColumnarResult,
   type ColumnarRow,
-  type ColumnarSetupOptions,
+  type ColumnarSettings,
 } from '@leyyo/columnar';
+import { ColumnarDuckdbConfig, type ColumnarDuckdbOptions } from './config/duckdb.config.ts';
 
-/** The options of `.duckdb(...)`. */
-export interface DuckdbOptions {
-  /** The path of the database file; `:memory:` for a database in memory. */
-  readonly file: string;
-  /** Opens the file for reading only. */
-  readonly isReadOnly?: boolean;
-  /**
-   * The configuration of DuckDB (`threads`, `memory_limit`, ...); `access_mode` comes from
-   * `isReadOnly` when it is given.
-   */
-  readonly config?: Readonly<Record<string, string>>;
-}
+/**
+ * The library's own options of `.native(...)`: the configuration of DuckDB (`threads`,
+ * `memory_limit`, ...). `access_mode` comes from `isReadOnly` of the options when it is given.
+ */
+export type ColumnarDuckdbNative = Readonly<Record<string, string>>;
 
-/** Options a DuckDB setup collects, by setup method. */
-export interface DuckdbSetupOptions extends ColumnarSetupOptions {
-  readonly duckdb?: DuckdbOptions;
-}
+/**
+ * The setup of `ColumnarDuckdb`: `.configure(...)`, `.native(...)` with the configuration of
+ * DuckDB, `.attach()`.
+ */
+export class ColumnarDuckdbSetup extends ColumnarSetup<
+  ColumnarDuckdb,
+  ColumnarDuckdbOptions,
+  ColumnarDuckdbOptions,
+  ColumnarDuckdbNative
+> {}
 
-/** The setup of `DuckdbDatabase`: `.columnar(...)`, `.duckdb({ file })`, `.attach()`. */
-export class DuckdbSetup extends ColumnarSetup<DuckdbDatabase, DuckdbSetupOptions> {
-  /** Where the database is: a file or `:memory:`; required. */
-  duckdb(options: DuckdbOptions): this {
-    return this.set('duckdb', options);
-  }
-}
+const log = logger.named('leyyo.columnar.duckdb');
 
 /** The error types of DuckDB, the start of its messages (`Parser Error: ...`). */
 const TYPES: Readonly<Record<string, ColumnarErrorClass>> = {
@@ -70,30 +65,40 @@ const VALUE_MESSAGES = [/^input is not /i, /could not be found/i];
 
 /**
  * A DuckDB database in a file or in memory, inside the process:
- * `DuckdbDatabase.create('scratch').duckdb({ file: ':memory:' }).attach()`. Parameters are `?` or
- * `$1` (an array) or `$name` (an object); `insert` goes through DuckDB's appender.
+ * `ColumnarDuckdb.create().configure(COLUMNAR_DUCKDB_CONFIG).attach()` reads `COLUMNAR_DUCKDB_*`,
+ * `.configure({ file: ':memory:' })` takes the options. Parameters are `?` or `$1` (an array) or
+ * `$name` (an object); `insert` goes through DuckDB's appender.
  */
-export class DuckdbDatabase extends ColumnarDatabase<DuckDBConnection> {
-  private readonly _options: DuckdbOptions;
-  private readonly _timeoutMs: number | undefined;
+export class ColumnarDuckdb extends ColumnarBase<DuckDBConnection, ColumnarDuckdbOptions> {
+  private readonly _library: ColumnarDuckdbNative;
   private _instance: DuckDBInstance | undefined;
 
   /** The setup of a DuckDB database. */
-  static create(name?: string): DuckdbSetup {
-    return new DuckdbSetup(name, (o, n) => new DuckdbDatabase(n, o), ['duckdb']);
+  static create(name?: string): ColumnarDuckdbSetup {
+    return new ColumnarDuckdbSetup(
+      name,
+      (settings, n, library) => new ColumnarDuckdb(n, settings, library),
+      ColumnarDuckdbConfig,
+    );
   }
 
-  protected constructor(name: string | undefined, options: Readonly<DuckdbSetupOptions>) {
-    super('duckdb', name);
-    // attach() checks that .duckdb(...) was called.
-    this._options = options.duckdb ?? { file: ':memory:' };
-    this._timeoutMs = options.columnar?.queryTimeoutMs;
+  protected constructor(
+    name: string,
+    settings: ColumnarSettings<ColumnarDuckdbOptions, ColumnarDuckdbOptions>,
+    library: ColumnarDuckdbNative | undefined,
+  ) {
+    super('duckdb', name, settings, library);
+    this._library = library ?? {};
   }
 
+  /** Opens the database and checks it answers; `isReadOnly` of the options wins over `.native(...)`. */
   protected async open(): Promise<DuckDBConnection> {
-    const { file, isReadOnly, config } = this._options;
+    const { file, isReadOnly } = this.resolved();
+    if (isReadOnly !== undefined && this._library['access_mode'] !== undefined) {
+      log.warn('access_mode of .native(...) is overridden by the options', { database: this.name });
+    }
     const instance = await DuckDBInstance.create(file, {
-      ...config,
+      ...this._library,
       ...(isReadOnly === undefined ? {} : { access_mode: isReadOnly ? 'READ_ONLY' : 'READ_WRITE' }),
     });
     try {
@@ -185,12 +190,13 @@ export class DuckdbDatabase extends ColumnarDatabase<DuckDBConnection> {
 
   /** Runs a statement, interrupted when it takes longer than `queryTimeoutMs`. */
   private async _withTimeout<T>(native: DuckDBConnection, call: () => Promise<T>): Promise<T> {
-    if (this._timeoutMs === undefined) {
+    const timeoutMs = this.queryTimeoutMs;
+    if (timeoutMs === undefined) {
       return call();
     }
     const timer = setTimeout(() => {
       native.interrupt();
-    }, this._timeoutMs);
+    }, timeoutMs);
     try {
       return await call();
     } finally {

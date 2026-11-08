@@ -37,13 +37,16 @@ the `HttpClient` of `@leyyo/http`. The application attaches an http-client provi
 
 ```ts
 import { AxiosProvider } from '@leyyo/http-axios';
-import { DruidDatabase } from '@leyyo/columnar-druid';
+import { ColumnarDruid } from '@leyyo/columnar-druid';
 
 AxiosProvider.create().client({ timeoutMs: 10_000 }).attach();
 
-const events = DruidDatabase.create('events')
-  .columnar({ queryTimeoutMs: 30_000 })
-  .druid({ url: 'http://druid-router:8888', context: { priority: 10 } })
+const events = ColumnarDruid.create('events')
+  .configure({
+    url: 'http://druid-router:8888',
+    queryTimeoutMs: 30_000,
+    context: { priority: 10 },
+  }) // or COLUMNAR_DRUID_CONFIG
   .attach();
 
 await events.execute('SELECT channel, COUNT(*) AS n FROM wiki WHERE __time > ? GROUP BY 1', [
@@ -51,9 +54,48 @@ await events.execute('SELECT channel, COUNT(*) AS n FROM wiki WHERE __time > ? G
 ]);
 ```
 
+`ColumnarDruid.create().configure(COLUMNAR_DRUID_CONFIG).attach()` reads `COLUMNAR_DRUID_URL`,
+`_USER`, `_PASSWORD` (secret), `_TIMEOUT_MS` and `_QUERY_TIMEOUT_MS` at bootstrap; a connection
+named other than `main` reads `COLUMNAR_DRUID_<NAME>_*`. `tokenProvider`, `basicAuth`, `headers`
+and `context` only code gives; the config (`ColumnarDruidConf`) has the rest.
+
 Parameters are positional (`?`, an array) and typed from their values: strings `VARCHAR`,
 integers and bigints `BIGINT`, other numbers `DOUBLE`, booleans `BOOLEAN`, dates `TIMESTAMP`.
-`queryTimeoutMs` is the `timeout` of the query context. Druid loads rows through its own
-ingestion, so `insert` is refused (`hasInsert` is `false`). The client sends no correlation id;
-credentials only from `tokenProvider` (a bearer token)
-or `basicAuth` (the cluster's basic security, `{ user, password }` or a function), never both.
+`timeoutMs` is the timeout of every request, `queryTimeoutMs` the `timeout` of the query context.
+Druid loads rows through its own ingestion, so `insert` is refused (`hasInsert` is `false`). The
+client sends no correlation id; credentials only from `tokenProvider` (a bearer token), or `user`
+and `password` (the cluster's basic security; `basicAuth` in the options, `{ user, password }` or
+a function, to give them late, and it wins over them), never a token and Basic auth together.
+
+<!-- lists:start -->
+
+## Environment variables
+
+| Key                               | Type                 | Default    | Secret | Aliases |
+| --------------------------------- | -------------------- | ---------- | ------ | ------- |
+| `COLUMNAR_DRUID_URL`              | text                 | (required) |        |         |
+| `COLUMNAR_DRUID_USER`             | text \| undefined    | (optional) |        |         |
+| `COLUMNAR_DRUID_PASSWORD`         | text \| undefined    | (optional) | secret |         |
+| `COLUMNAR_DRUID_TIMEOUT_MS`       | integer \| undefined | (optional) |        |         |
+| `COLUMNAR_DRUID_QUERY_TIMEOUT_MS` | integer \| undefined | (optional) |        |         |
+
+Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
+
+## Errors
+
+The package defines no error classes.
+
+## Developer error codes
+
+The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
+
+| Code                                | Message                                                                |
+| ----------------------------------- | ---------------------------------------------------------------------- |
+| `leyyo.columnar.druid.named-params` | Druid takes positional parameters (?) as an array                      |
+| `leyyo.columnar.druid.param-type`   | A Druid parameter is a string, a number, a bigint, a boolean or a Date |
+
+## Literals
+
+The package defines no literals.
+
+<!-- lists:end -->

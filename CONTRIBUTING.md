@@ -17,7 +17,8 @@ CLI (`npm i -g @leyyo/cli-runner`); nothing a CI runs needs it.
 - A driver on a library another Leyyo package already installs builds on that package instead, as
   a peer dependency: `columnar-redshift` takes `pg` from `@leyyo/sql-postgres`; `columnar-druid`
   and `columnar-pinot` send HTTP through `@leyyo/http`.
-- No package reads environment variables; the application passes the options.
+- No package reads environment variables itself: a driver's config (`COLUMNAR_{DRIVER}_*`) is read
+  only when an application configures a connection with it.
 - There is no `columnar-contracts` and no `columnar-types`.
 - Inside this repository packages resolve to their source through the `@leyyo/columnar-mono`
   condition (tsconfig `customConditions`, Vitest `resolve.conditions`), in builds to `dist/`.
@@ -28,11 +29,13 @@ The code rules of leyyo/common-mono's `CONTRIBUTING.md` apply here as they are: 
 every export, `.ts` extensions in relative imports, `import type`, full strictness, no `any`,
 standard TC39 decorators, `@leyyo/core` imported first.
 
-- Columnar databases are not providers (`prv.6.1`): a driver extends `ColumnarDatabase`, its
-  setup `ColumnarSetup`; `.attach()` adds the connection to the pool (`columnars.get(name)`,
+- Columnar databases are data sources (the leyyo `dsr` rule), not providers (`prv.6.1`): a
+  driver `Columnar{Driver}` extends `ColumnarBase`, its setup `ColumnarSetup` (`.configure(...)`,
+  `.native(...)`, `.attach()`); its config `Columnar{Driver}Config` (`COLUMNAR_{DRIVER}_*`) is on
+  demand. `.attach()` adds the connection to the pool (`columnars.get(name)`, `main` by default,
   `@InjectColumnar`), and `ColumnarHost` opens and closes them with the lifecycle.
-- A driver's own setup method (`.duckdb(...)`, `.clickhouse(...)`) is required; it passes its
-  name to `ColumnarSetup`, which refuses a setup without it or with two of them.
+- A driver reads its options (`this.resolved()`, `this.queryTimeoutMs`) when it opens, never in
+  its constructor: a config is read at bootstrap, after the load.
 - A driver implements `run` and `append` (the bulk path behind `insert`), and maps the errors of
   its library to the error classes of `@leyyo/columnar` in `errorClassOf`, by code where the
   library gives one.
@@ -59,22 +62,18 @@ standard TC39 decorators, `@leyyo/core` imported first.
   (`@leyyo/columnar-duckdb`, `file: ':memory:'`), named in the base's README; there is no
   separate memory store.
 - Every driver runs the shared suite of `@leyyo/columnar/testing` (`columnarSuite`). DuckDB runs
-  it always, in memory; the others run it when their address is set and are skipped otherwise:
-  | Variable                               | Value                                                                                                                                                   |
-  | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-  | `CLICKHOUSE_URL`                       | `http://user:password@host:8123/database`                                                                                                               |
-  | `BIGQUERY_EMULATOR_URL`                | `http://localhost:9050`, the emulator with project `leyyo` and dataset `suite`                                                                          |
-  | `BIGQUERY_PROJECT`, `BIGQUERY_DATASET` | BigQuery itself, with Application Default Credentials                                                                                                   |
-  | `SNOWFLAKE_URL`                        | `snowflake://user:password@account/database/schema?warehouse=WH&role=ROLE`                                                                              |
-  | `REDSHIFT_URL`                         | `postgres://user:password@host:5439/database`; a plain PostgreSQL works too                                                                             |
-  | `DATABRICKS_URL`                       | `databricks://token:<token>@host/sql/1.0/warehouses/<id>?catalog=main&schema=default`                                                                   |
-  | `DRUID_URL`, `PINOT_URL`               | the router of Druid, the broker of Pinot; no shared suite (no `CREATE TABLE`), a few statements on the server's tables                                  |
-  | `REDSHIFT_DATA_DATABASE`               | with `REDSHIFT_DATA_WORKGROUP` or `REDSHIFT_DATA_CLUSTER`, and `REDSHIFT_DATA_SECRET_ARN` or `REDSHIFT_DATA_USER`; AWS credentials from the environment |
-- A local run, in throwaway containers:
-  `docker run -d --rm -p 18123:8123 -e CLICKHOUSE_USER=leyyo -e CLICKHOUSE_PASSWORD=leyyo -e CLICKHOUSE_DB=leyyo clickhouse/clickhouse-server:25.8-alpine`
-  and
-  `docker run -d --rm -p 19050:9050 ghcr.io/goccy/bigquery-emulator:latest --project=leyyo --dataset=suite`,
-  then `CLICKHOUSE_URL=http://leyyo:leyyo@localhost:18123/leyyo BIGQUERY_EMULATOR_URL=http://localhost:19050 npm test`.
+  it always, in memory; the others run it when their own keys are set (`dsr.7.1`) and are skipped
+  otherwise. Their values are in the "Env" blocks of the Docker catalog:
+  | Keys                                                                                                                           | Local container               |
+  | ------------------------------------------------------------------------------------------------------------------------------ | ----------------------------- |
+  | `COLUMNAR_CLICKHOUSE_URL`, `_USER`, `_PASSWORD`, `_DATABASE`                                                                   | `my-clickhouse`               |
+  | `COLUMNAR_BIGQUERY_API_ENDPOINT`, `_PROJECT_ID`, `_DATASET`                                                                    | `my-bigquery-emulator`        |
+  | `COLUMNAR_BIGQUERY_PROJECT_ID`, `_DATASET` without an endpoint: BigQuery itself, with ADC                                      | none                          |
+  | `COLUMNAR_REDSHIFT_HOST`, `_PORT`, `_DATABASE`, `_USER`, `_PASSWORD` (cluster mode)                                            | `my-postgres` (same protocol) |
+  | `COLUMNAR_REDSHIFT_WORKGROUP_NAME` or `_CLUSTER_IDENTIFIER`, with `_DATABASE` (Data API); AWS credentials from the environment | none                          |
+  | `COLUMNAR_SNOWFLAKE_ACCOUNT`, `_USER`, `_PASSWORD`, `_WAREHOUSE`, `_DATABASE`, `_SCHEMA`, `_ROLE`                              | none                          |
+  | `COLUMNAR_DATABRICKS_HOST`, `_PATH`, `_TOKEN`, `_CATALOG`, `_SCHEMA`                                                           | none                          |
+  | `COLUMNAR_PINOT_URL`; `COLUMNAR_DRUID_URL` (no shared suite: a few statements on the server's tables)                          | `my-pinot`; Druid none        |
 
 ## Before committing
 

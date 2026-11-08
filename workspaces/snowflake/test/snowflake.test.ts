@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it } from 'vitest';
-import { DeveloperError } from '@leyyo/core';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { config, ConfigLoadError, DeveloperError, envSource } from '@leyyo/core';
 import {
   ColumnarAuthenticationError,
   ColumnarDatabaseError,
@@ -12,36 +12,32 @@ import {
   type ColumnarRow,
 } from '@leyyo/columnar';
 import { columnarSuite } from '@leyyo/columnar/testing';
-import { SnowflakeDatabase } from '@leyyo/columnar-snowflake';
+import {
+  COLUMNAR_SNOWFLAKE_CONFIG,
+  ColumnarSnowflake,
+  type ColumnarSnowflakeOptions,
+} from '@leyyo/columnar-snowflake';
 import type { ConnectionOptions, StatementOption } from 'snowflake-sdk';
 
-// Runs against Snowflake when SNOWFLAKE_URL is set
-// (snowflake://user:password@account/database/schema?warehouse=WH&role=ROLE); skipped otherwise.
-const url = process.env['SNOWFLAKE_URL'];
+// Runs against Snowflake when COLUMNAR_SNOWFLAKE_ACCOUNT is set, with _USER, _PASSWORD,
+// _WAREHOUSE, _DATABASE, _SCHEMA, _ROLE and _AUTHENTICATOR as the account needs; skipped
+// otherwise.
+const account = process.env['COLUMNAR_SNOWFLAKE_ACCOUNT'];
+const env = (key: string): string | undefined => process.env[`COLUMNAR_SNOWFLAKE_${key}`];
+const options: ColumnarSnowflakeOptions = {
+  account: account ?? '',
+  user: env('USER'),
+  password: env('PASSWORD'),
+  warehouse: env('WAREHOUSE'),
+  database: env('DATABASE'),
+  schema: env('SCHEMA'),
+  role: env('ROLE'),
+  authenticator: env('AUTHENTICATOR'),
+};
 
-/** The connection options of a Snowflake URL. */
-function optionsOf(value: string): ConnectionOptions {
-  const parsed = new URL(value);
-  const [database, schema] = parsed.pathname.slice(1).split('/');
-  const warehouse = parsed.searchParams.get('warehouse');
-  const role = parsed.searchParams.get('role');
-  return {
-    account: parsed.hostname,
-    username: decodeURIComponent(parsed.username),
-    password: decodeURIComponent(parsed.password),
-    ...(database === undefined || database === '' ? {} : { database }),
-    ...(schema === undefined || schema === '' ? {} : { schema }),
-    ...(warehouse === null ? {} : { warehouse }),
-    ...(role === null ? {} : { role }),
-  };
-}
-
-describe.skipIf(url === undefined)('[2] Snowflake', () => {
+describe.skipIf(account === undefined)('[2] Snowflake', () => {
   columnarSuite(2, {
-    attach: (name) =>
-      SnowflakeDatabase.create(name)
-        .snowflake(optionsOf(url ?? ''))
-        .attach(),
+    attach: (name) => ColumnarSnowflake.create(name).configure(options).attach(),
     dialect: {
       create: (t) => `CREATE TABLE ${t} (id INTEGER, name VARCHAR)`,
       drop: (t) => `DROP TABLE ${t}`,
@@ -67,6 +63,7 @@ class FakeConnection {
 
 /** The protected members of a connection the tests call with a fake client. */
 interface Internals {
+  _connectionOptions(): ConnectionOptions;
   run(native: unknown, sql: string, params?: ColumnarParams): Promise<ColumnarResult>;
   append(native: unknown, table: string, rows: readonly ColumnarRow[]): Promise<void>;
 }
@@ -76,10 +73,10 @@ describe('[3.1] Snowflake without a server', () => {
     columnars.$testReset();
   });
 
-  const internals = (db: SnowflakeDatabase): Internals => db as unknown as Internals;
+  const internals = (db: ColumnarSnowflake): Internals => db as unknown as Internals;
 
   it('[3.1.1] maps server codes, SQLSTATEs and the codes of the SDK', () => {
-    const db = SnowflakeDatabase.create().snowflake({ account: 'x' }).attach();
+    const db = ColumnarSnowflake.create().configure({ account: 'x' }).attach();
     const error = (fields: Record<string, unknown>): Error =>
       Object.assign(new Error('failed'), fields);
     const cases: [Error, unknown][] = [
@@ -101,7 +98,7 @@ describe('[3.1] Snowflake without a server', () => {
   });
 
   it('[3.1.2] gives rows of a select and the count of a DML statement', async () => {
-    const db = SnowflakeDatabase.create().snowflake({ account: 'x' }).attach();
+    const db = ColumnarSnowflake.create().configure({ account: 'x' }).attach();
     const native = new FakeConnection();
     native.rows = [{ id: 1 }];
     expect(await internals(db).run(native, 'SELECT id FROM t WHERE id = ?', [1])).toEqual({
@@ -117,14 +114,14 @@ describe('[3.1] Snowflake without a server', () => {
   });
 
   it('[3.1.3] named parameters are refused', async () => {
-    const db = SnowflakeDatabase.create().snowflake({ account: 'x' }).attach();
+    const db = ColumnarSnowflake.create().configure({ account: 'x' }).attach();
     await expect(internals(db).run(new FakeConnection(), 'SELECT :a', { a: 1 })).rejects.toThrow(
       DeveloperError,
     );
   });
 
   it('[3.1.4] insert binds every row to one statement; a missing column binds NULL', async () => {
-    const db = SnowflakeDatabase.create().snowflake({ account: 'x' }).attach();
+    const db = ColumnarSnowflake.create().configure({ account: 'x' }).attach();
     const native = new FakeConnection();
     await internals(db).append(native, 'events', [{ id: 1, kind: 'a' }, { id: 2 }]);
     expect(native.statements.map((i) => [i.sqlText, i.binds])).toEqual([
@@ -139,12 +136,71 @@ describe('[3.1] Snowflake without a server', () => {
   });
 
   it('[3.1.5] queryTimeoutMs is the statement timeout of every statement', async () => {
-    const db = SnowflakeDatabase.create()
-      .columnar({ queryTimeoutMs: 1500 })
-      .snowflake({ account: 'x' })
+    const db = ColumnarSnowflake.create()
+      .configure({ account: 'x', queryTimeoutMs: 1500 })
       .attach();
     const native = new FakeConnection();
     await internals(db).run(native, 'SELECT 1');
     expect(native.statements[0]?.parameters).toEqual({ STATEMENT_TIMEOUT_IN_SECONDS: 2 });
+  });
+
+  it('[3.1.6] the options win over .native(...); the rest of .native(...) is kept', () => {
+    const db = ColumnarSnowflake.create()
+      .configure({ account: 'acme', user: 'ada', password: 'secret', warehouse: 'wh' })
+      .native({ timeout: 5000, application: 'leyyo', ...{ account: 'other' } })
+      .attach();
+    expect(internals(db)._connectionOptions()).toEqual({
+      account: 'acme',
+      username: 'ada',
+      password: 'secret',
+      warehouse: 'wh',
+      timeout: 5000,
+      application: 'leyyo',
+    });
+  });
+});
+
+describe('[3.2] config', () => {
+  afterEach(() => {
+    columnars.$testReset();
+    config.$testReset();
+    vi.unstubAllEnvs();
+  });
+
+  it('[3.2.1] the main connection reads COLUMNAR_SNOWFLAKE_*, another name its own keys', () => {
+    vi.stubEnv('COLUMNAR_SNOWFLAKE_ACCOUNT', 'acme');
+    vi.stubEnv('COLUMNAR_SNOWFLAKE_USER', 'ada');
+    vi.stubEnv('COLUMNAR_SNOWFLAKE_PASSWORD', 'secret');
+    vi.stubEnv('COLUMNAR_SNOWFLAKE_WAREHOUSE', 'wh');
+    vi.stubEnv('COLUMNAR_SNOWFLAKE_DATABASE', 'dwh');
+    vi.stubEnv('COLUMNAR_SNOWFLAKE_SCHEMA', 'public');
+    vi.stubEnv('COLUMNAR_SNOWFLAKE_ROLE', 'analyst');
+    vi.stubEnv('COLUMNAR_SNOWFLAKE_AUTHENTICATOR', 'SNOWFLAKE');
+    vi.stubEnv('COLUMNAR_SNOWFLAKE_QUERY_TIMEOUT_MS', '5000');
+    vi.stubEnv('COLUMNAR_SNOWFLAKE_REPORTS_ACCOUNT', 'other');
+    const main = ColumnarSnowflake.create().configure(COLUMNAR_SNOWFLAKE_CONFIG).attach();
+    const reports = ColumnarSnowflake.create('reports')
+      .configure(COLUMNAR_SNOWFLAKE_CONFIG)
+      .attach();
+    config.load({ sources: [envSource()] });
+    expect(main.$leyyo.options()).toMatchObject({
+      account: 'acme',
+      user: 'ada',
+      password: 'secret',
+      warehouse: 'wh',
+      database: 'dwh',
+      schema: 'public',
+      role: 'analyst',
+      authenticator: 'SNOWFLAKE',
+      queryTimeoutMs: 5000,
+    });
+    expect(reports.$leyyo.options()).toMatchObject({ account: 'other', user: undefined });
+  });
+
+  it('[3.2.2] the account is required: connect fails with the config error', async () => {
+    vi.stubEnv('COLUMNAR_SNOWFLAKE_ACCOUNT', undefined);
+    const db = ColumnarSnowflake.create().configure(COLUMNAR_SNOWFLAKE_CONFIG).attach();
+    config.load({ sources: [envSource()] });
+    await expect(db.connect()).rejects.toBeInstanceOf(ConfigLoadError);
   });
 });

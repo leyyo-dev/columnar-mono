@@ -36,19 +36,69 @@ The Snowflake driver of `@leyyo/columnar`, on `snowflake-sdk`. Applications impo
 here (`snowflake`) and never install it themselves.
 
 ```ts
-import { SnowflakeDatabase } from '@leyyo/columnar-snowflake';
+import { COLUMNAR_SNOWFLAKE_CONFIG, ColumnarSnowflake } from '@leyyo/columnar-snowflake';
 
-const dwh = SnowflakeDatabase.create('dwh')
-  .columnar({ queryTimeoutMs: 60_000 })
-  .snowflake({ account, username, authenticator: 'SNOWFLAKE_JWT', privateKey, warehouse, database })
+ColumnarSnowflake.create().configure(COLUMNAR_SNOWFLAKE_CONFIG).attach(); // COLUMNAR_SNOWFLAKE_*
+const dwh = ColumnarSnowflake.create('dwh')
+  .configure({
+    account,
+    user,
+    warehouse,
+    database,
+    authenticator: 'SNOWFLAKE_JWT',
+    queryTimeoutMs: 60_000,
+  })
+  .native({ privateKey }) // snowflake-sdk's own connection options; optional
   .attach();
 
 await dwh.execute('SELECT * FROM orders WHERE day = ?', ['2026-11-07']);
 await dwh.insert('orders', [{ id: 1, day: '2026-11-07' }]);
 ```
 
+The options are `account` (required), `user`, `password`, `warehouse`, `database`, `schema`,
+`role`, `authenticator` and `queryTimeoutMs`; the config reads them from `COLUMNAR_SNOWFLAKE_*`
+(`COLUMNAR_SNOWFLAKE_DWH_*` for the connection named `dwh`). A private key, an OAuth token and the
+other connection options of snowflake-sdk go to `.native(...)`; where they set what the options
+set, the options win and a warning is logged.
+
 Parameters are positional (`?` or `:1`, an array); DML statements tell `affected`. `insert` binds
 every row to one `INSERT`, which the SDK sends through a stage when there are many; a missing
 column binds NULL. `queryTimeoutMs` is `STATEMENT_TIMEOUT_IN_SECONDS` of every statement.
 `native` is the SDK's `Connection`. The SDK writes no log file of its own (`logLevel: 'OFF'`);
 `snowflake.configure(...)` turns it on again.
+
+<!-- lists:start -->
+
+## Environment variables
+
+| Key                                   | Type                 | Default    | Secret | Aliases |
+| ------------------------------------- | -------------------- | ---------- | ------ | ------- |
+| `COLUMNAR_SNOWFLAKE_ACCOUNT`          | text                 | (required) |        |         |
+| `COLUMNAR_SNOWFLAKE_USER`             | text \| undefined    | (optional) |        |         |
+| `COLUMNAR_SNOWFLAKE_PASSWORD`         | text \| undefined    | (optional) | secret |         |
+| `COLUMNAR_SNOWFLAKE_WAREHOUSE`        | text \| undefined    | (optional) |        |         |
+| `COLUMNAR_SNOWFLAKE_DATABASE`         | text \| undefined    | (optional) |        |         |
+| `COLUMNAR_SNOWFLAKE_SCHEMA`           | text \| undefined    | (optional) |        |         |
+| `COLUMNAR_SNOWFLAKE_ROLE`             | text \| undefined    | (optional) |        |         |
+| `COLUMNAR_SNOWFLAKE_AUTHENTICATOR`    | text \| undefined    | (optional) |        |         |
+| `COLUMNAR_SNOWFLAKE_QUERY_TIMEOUT_MS` | integer \| undefined | (optional) |        |         |
+
+Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
+
+## Errors
+
+The package defines no error classes.
+
+## Developer error codes
+
+The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
+
+| Code                                    | Message                                                     |
+| --------------------------------------- | ----------------------------------------------------------- |
+| `leyyo.columnar.snowflake.named-params` | Snowflake takes positional parameters (? or :1) as an array |
+
+## Literals
+
+The package defines no literals.
+
+<!-- lists:end -->

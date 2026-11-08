@@ -36,11 +36,18 @@ The ClickHouse driver of `@leyyo/columnar`, on `@clickhouse/client` over HTTP. A
 the client from here (`clickhouse`) and never install it themselves.
 
 ```ts
-import { ClickhouseDatabase } from '@leyyo/columnar-clickhouse';
+import { COLUMNAR_CLICKHOUSE_CONFIG, ColumnarClickhouse } from '@leyyo/columnar-clickhouse';
 
-const events = ClickhouseDatabase.create('events')
-  .columnar({ queryTimeoutMs: 30_000 })
-  .clickhouse({ url: 'https://ch.example:8443', username, password, database: 'events' })
+ColumnarClickhouse.create().configure(COLUMNAR_CLICKHOUSE_CONFIG).attach(); // COLUMNAR_CLICKHOUSE_*
+const events = ColumnarClickhouse.create('events')
+  .configure({
+    url: 'https://ch.example:8443',
+    user,
+    password,
+    database: 'events',
+    queryTimeoutMs: 30_000,
+  })
+  .native({ compression: { request: true } }) // @clickhouse/client's own options; optional
   .attach();
 
 await events.execute('SELECT count() AS total FROM events WHERE kind = {kind:String}', {
@@ -49,10 +56,49 @@ await events.execute('SELECT count() AS total FROM events WHERE kind = {kind:Str
 await events.insert('events', [{ id: 1, kind: 'click' }]);
 ```
 
+The options are `url`, `user`, `password`, `database` and `queryTimeoutMs`; from the config they
+are `COLUMNAR_CLICKHOUSE_URL`, `_USER`, `_PASSWORD`, `_DATABASE` and `_QUERY_TIMEOUT_MS`, read at
+bootstrap (a connection named other than `main` reads `COLUMNAR_CLICKHOUSE_{NAME}_*`).
+`.native(...)` takes the other config options of `@clickhouse/client` (TLS, compression,
+`clickhouse_settings`, keep-alive, headers); the options win over it, with a warning.
+
 Parameters are named and typed in the statement (`{name:Type}`) and given as an object. Selects
 come back as `JSONEachRow`; 64-bit integers come as strings unless
 `output_format_json_quote_64bit_integers` is set to `0`. Other statements run as commands, with no
 `affected`. `insert` sends the rows as `JSONEachRow`; a missing column gets its default.
-`queryTimeoutMs` sets the client's `request_timeout` and the server's `max_execution_time`.
+`queryTimeoutMs` sets the client's `request_timeout` and the server's `max_execution_time`, over
+those of `.native(...)`.
 `native` is the ClickHouse client; the client logs nothing of its own, its errors reach the caller
 mapped.
+
+<!-- lists:start -->
+
+## Environment variables
+
+| Key                                    | Type                 | Default    | Secret | Aliases |
+| -------------------------------------- | -------------------- | ---------- | ------ | ------- |
+| `COLUMNAR_CLICKHOUSE_URL`              | text                 | (required) |        |         |
+| `COLUMNAR_CLICKHOUSE_USER`             | text \| undefined    | (optional) |        |         |
+| `COLUMNAR_CLICKHOUSE_PASSWORD`         | text \| undefined    | (optional) | secret |         |
+| `COLUMNAR_CLICKHOUSE_DATABASE`         | text \| undefined    | (optional) |        |         |
+| `COLUMNAR_CLICKHOUSE_QUERY_TIMEOUT_MS` | integer \| undefined | (optional) |        |         |
+
+Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
+
+## Errors
+
+The package defines no error classes.
+
+## Developer error codes
+
+The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
+
+| Code                                          | Message                                                      |
+| --------------------------------------------- | ------------------------------------------------------------ |
+| `leyyo.columnar.clickhouse.positional-params` | ClickHouse takes named parameters ({name:Type}) as an object |
+
+## Literals
+
+The package defines no literals.
+
+<!-- lists:end -->

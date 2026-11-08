@@ -1,7 +1,7 @@
 import { BaseError } from '@leyyo/core';
 import {
   ColumnarAuthenticationError,
-  ColumnarDatabase,
+  ColumnarBase,
   ColumnarDatabaseError,
   ColumnarQueryError,
   ColumnarQuotaError,
@@ -9,48 +9,21 @@ import {
   ColumnarUnavailableError,
   type ColumnarErrorClass,
   type ColumnarResult,
-  type ColumnarSetupOptions,
+  type ColumnarSettings,
 } from '@leyyo/columnar';
+import { HttpClient, HttpClientNetworkError, HttpClientTimeoutError } from '@leyyo/http';
 import {
-  HttpClient,
-  HttpClientNetworkError,
-  HttpClientTimeoutError,
-  type BasicAuthProvider,
-  type BasicCredentials,
-  type TokenProvider,
-} from '@leyyo/http';
+  ColumnarPinotConfig,
+  type ColumnarPinotConf,
+  type ColumnarPinotOptions,
+} from './config/pinot.config.ts';
 
-/** The options of `.pinot(...)`. */
-export interface PinotOptions {
-  /** The address of a broker: `http://pinot-broker:8099`. */
-  readonly url: string;
-  /** How long a request may take; the provider's default when missing. */
-  readonly timeoutMs?: number;
-  /** Gives the bearer token of every request, when the cluster takes one; or `basicAuth`. */
-  readonly tokenProvider?: TokenProvider;
-  /**
-   * The user and password of Basic auth (the cluster's basic security), or a function that gives
-   * them for every request; or `tokenProvider`.
-   */
-  readonly basicAuth?: BasicCredentials | BasicAuthProvider;
-  /** Headers of every request; never `Authorization`. */
-  readonly headers?: Readonly<Record<string, string>>;
-  /** Query options of every statement (`useMultistageEngine`, ...), sent as `key=value;...`. */
-  readonly queryOptions?: Readonly<Record<string, string | number | boolean>>;
-}
-
-/** Options a Pinot setup collects, by setup method. */
-export interface PinotSetupOptions extends ColumnarSetupOptions {
-  readonly pinot?: PinotOptions;
-}
-
-/** The setup of `PinotDatabase`: `.columnar(...)`, `.pinot(...)`, `.attach()`. */
-export class PinotSetup extends ColumnarSetup<PinotDatabase, PinotSetupOptions> {
-  /** Where the broker is and how to reach it; required. */
-  pinot(options: PinotOptions): this {
-    return this.set('pinot', options);
-  }
-}
+/** The setup of `ColumnarPinot`: `.configure(...)`, `.attach()`. */
+export class ColumnarPinotSetup extends ColumnarSetup<
+  ColumnarPinot,
+  ColumnarPinotOptions,
+  ColumnarPinotConf
+> {}
 
 /** The answer of Pinot's broker. */
 interface PinotAnswer {
@@ -91,30 +64,47 @@ const STATUSES: Readonly<Record<number, ColumnarErrorClass>> = {
 
 /**
  * An Apache Pinot cluster over its broker's SQL API (`POST /query/sql`), through the
- * `HttpClient` of `@leyyo/http`: `PinotDatabase.create('metrics').pinot({ url }).attach()`. The
- * application attaches an http-client provider (`@leyyo/http-axios`). Pinot's SQL API takes no
- * parameters, and Pinot loads rows through its own ingestion, so both are refused.
+ * `HttpClient` of `@leyyo/http`: `ColumnarPinot.create().configure(COLUMNAR_PINOT_CONFIG).attach()`
+ * reads `COLUMNAR_PINOT_*`, `.configure({ url })` takes the options. The application attaches an
+ * http-client provider (`@leyyo/http-axios`). Pinot's SQL API takes no parameters, and Pinot
+ * loads rows through its own ingestion, so both are refused.
  */
-export class PinotDatabase extends ColumnarDatabase<HttpClient> {
+export class ColumnarPinot extends ColumnarBase<
+  HttpClient,
+  ColumnarPinotOptions,
+  ColumnarPinotConf
+> {
   override readonly hasParams = false;
   override readonly hasInsert = false;
-  private readonly _options: PinotOptions;
-  private readonly _timeoutMs: number | undefined;
 
-  /** The setup of a Pinot database. */
-  static create(name?: string): PinotSetup {
-    return new PinotSetup(name, (o, n) => new PinotDatabase(n, o), ['pinot']);
+  /** The setup of a Pinot connection. */
+  static create(name?: string): ColumnarPinotSetup {
+    return new ColumnarPinotSetup(
+      name,
+      (settings, n) => new ColumnarPinot(n, settings),
+      ColumnarPinotConfig,
+    );
   }
 
-  protected constructor(name: string | undefined, options: Readonly<PinotSetupOptions>) {
-    super('pinot', name);
-    // attach() checks that .pinot(...) was called.
-    this._options = options.pinot ?? { url: '' };
-    this._timeoutMs = options.columnar?.queryTimeoutMs;
+  protected constructor(
+    name: string,
+    settings: ColumnarSettings<ColumnarPinotOptions, ColumnarPinotConf>,
+  ) {
+    super('pinot', name, settings);
   }
 
   protected async open(): Promise<HttpClient> {
-    const { url, timeoutMs, tokenProvider, basicAuth, headers } = this._options;
+    const {
+      url,
+      timeoutMs,
+      tokenProvider,
+      headers,
+      user,
+      password,
+      basicAuth: given,
+    } = this.resolved();
+    const basicAuth =
+      given ?? (user === undefined ? undefined : { user, password: password ?? '' });
     const client = new HttpClient({
       baseUrl: url,
       // A third party: no correlation id, no baggage, credentials only when they are given.
@@ -161,9 +151,10 @@ export class PinotDatabase extends ColumnarDatabase<HttpClient> {
    * the statement with 200 and an `exceptions` list: the first one is mapped by its code.
    */
   private async _query<R>(native: HttpClient, sql: string, op: string): Promise<ColumnarResult<R>> {
+    const queryTimeoutMs = this.queryTimeoutMs;
     const options = {
-      ...this._options.queryOptions,
-      ...(this._timeoutMs === undefined ? {} : { timeoutMs: this._timeoutMs }),
+      ...this.resolved().queryOptions,
+      ...(queryTimeoutMs === undefined ? {} : { timeoutMs: queryTimeoutMs }),
     };
     const queryOptions = Object.entries(options)
       .map(([k, v]) => `${k}=${String(v)}`)

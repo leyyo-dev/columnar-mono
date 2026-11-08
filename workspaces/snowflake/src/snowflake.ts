@@ -1,7 +1,7 @@
-import { DeveloperError } from '@leyyo/core';
+import { DeveloperError, logger } from '@leyyo/core';
 import {
   ColumnarAuthenticationError,
-  ColumnarDatabase,
+  ColumnarBase,
   ColumnarQueryError,
   ColumnarQuotaError,
   ColumnarSetup,
@@ -10,7 +10,7 @@ import {
   type ColumnarParams,
   type ColumnarResult,
   type ColumnarRow,
-  type ColumnarSetupOptions,
+  type ColumnarSettings,
 } from '@leyyo/columnar';
 import snowflake, {
   type Bind,
@@ -18,22 +18,42 @@ import snowflake, {
   type Connection,
   type ConnectionOptions,
 } from 'snowflake-sdk';
+import {
+  ColumnarSnowflakeConfig,
+  type ColumnarSnowflakeOptions,
+} from './config/snowflake.config.ts';
 
-/** Options a Snowflake setup collects, by setup method. */
-export interface SnowflakeSetupOptions extends ColumnarSetupOptions {
-  readonly snowflake?: ConnectionOptions;
-}
+/** The keys of snowflake-sdk's connection options that the options of the connection set. */
+const OWN_KEYS = [
+  'account',
+  'username',
+  'password',
+  'warehouse',
+  'database',
+  'schema',
+  'role',
+  'authenticator',
+] as const;
 
-/** The setup of `SnowflakeDatabase`: `.columnar(...)`, `.snowflake(...)`, `.attach()`. */
-export class SnowflakeSetup extends ColumnarSetup<SnowflakeDatabase, SnowflakeSetupOptions> {
-  /**
-   * The connection options of snowflake-sdk (`account`, `username`, `password` or
-   * `authenticator` with `privateKey`, `warehouse`, `database`, `schema`, `role`, ...); required.
-   */
-  snowflake(options: ConnectionOptions): this {
-    return this.set('snowflake', options);
-  }
-}
+/**
+ * The library's own options of `.native(...)`: snowflake-sdk's connection options (a private key,
+ * an OAuth token, proxies, timeouts of the client, ...). The account, the user, the password, the
+ * warehouse, the database, the schema, the role and the authenticator are the options'.
+ */
+export type ColumnarSnowflakeNative = Omit<ConnectionOptions, (typeof OWN_KEYS)[number]>;
+
+/**
+ * The setup of `ColumnarSnowflake`: `.configure(...)`, `.native(...)` with the connection options
+ * of snowflake-sdk, `.attach()`.
+ */
+export class ColumnarSnowflakeSetup extends ColumnarSetup<
+  ColumnarSnowflake,
+  ColumnarSnowflakeOptions,
+  ColumnarSnowflakeOptions,
+  ColumnarSnowflakeNative
+> {}
+
+const log = logger.named('leyyo.columnar.snowflake');
 
 // The SDK writes a log file of its own by default; its errors reach the caller, mapped.
 snowflake.configure({ logLevel: 'OFF' });
@@ -69,28 +89,35 @@ const LOGIN_CODE = /^390\d{3}$/;
 
 /**
  * A Snowflake account through one connection of snowflake-sdk:
- * `SnowflakeDatabase.create('dwh').snowflake({ account, username, password, warehouse }).attach()`.
+ * `ColumnarSnowflake.create().configure(COLUMNAR_SNOWFLAKE_CONFIG).attach()` reads
+ * `COLUMNAR_SNOWFLAKE_*`, `.configure({ account, user, password, warehouse })` takes the options.
  * Parameters are positional, `?` or `:1` (an array). `insert` binds every row to one `INSERT`,
  * which the SDK sends through a stage when there are many.
  */
-export class SnowflakeDatabase extends ColumnarDatabase<Connection> {
-  private readonly _options: ConnectionOptions;
-  private readonly _timeoutMs: number | undefined;
+export class ColumnarSnowflake extends ColumnarBase<Connection, ColumnarSnowflakeOptions> {
+  private readonly _library: ColumnarSnowflakeNative;
 
-  /** The setup of a Snowflake database. */
-  static create(name?: string): SnowflakeSetup {
-    return new SnowflakeSetup(name, (o, n) => new SnowflakeDatabase(n, o), ['snowflake']);
+  /** The setup of a Snowflake connection. */
+  static create(name?: string): ColumnarSnowflakeSetup {
+    return new ColumnarSnowflakeSetup(
+      name,
+      (settings, n, library) => new ColumnarSnowflake(n, settings, library),
+      ColumnarSnowflakeConfig,
+    );
   }
 
-  protected constructor(name: string | undefined, options: Readonly<SnowflakeSetupOptions>) {
-    super('snowflake', name);
-    // attach() checks that .snowflake(...) was called.
-    this._options = options.snowflake ?? { account: '' };
-    this._timeoutMs = options.columnar?.queryTimeoutMs;
+  protected constructor(
+    name: string,
+    settings: ColumnarSettings<ColumnarSnowflakeOptions, ColumnarSnowflakeOptions>,
+    library: ColumnarSnowflakeNative | undefined,
+  ) {
+    super('snowflake', name, settings, library);
+    this._library = library ?? {};
   }
 
+  /** Creates the connection and checks it; the options win over `.native(...)`. */
   protected async open(): Promise<Connection> {
-    const connection = snowflake.createConnection(this._options);
+    const connection = snowflake.createConnection(this._connectionOptions());
     await connection.connectAsync();
     try {
       await this._execute(connection, 'SELECT 1');
@@ -177,17 +204,14 @@ export class SnowflakeDatabase extends ColumnarDatabase<Connection> {
     sqlText: string,
     binds?: Binds,
   ): Promise<{ rows: unknown[]; updated: number | undefined }> {
+    const timeoutMs = this.queryTimeoutMs;
     return new Promise((resolve, reject) => {
       native.execute({
         sqlText,
         ...(binds === undefined ? {} : { binds }),
-        ...(this._timeoutMs === undefined
+        ...(timeoutMs === undefined
           ? {}
-          : {
-              parameters: {
-                STATEMENT_TIMEOUT_IN_SECONDS: Math.ceil(this._timeoutMs / 1000),
-              },
-            }),
+          : { parameters: { STATEMENT_TIMEOUT_IN_SECONDS: Math.ceil(timeoutMs / 1000) } }),
         complete: (e, statement, rows) => {
           if (e !== undefined) {
             reject(e);
@@ -197,6 +221,29 @@ export class SnowflakeDatabase extends ColumnarDatabase<Connection> {
         },
       });
     });
+  }
+
+  /** The connection options of snowflake-sdk: `.native(...)`, then the options over them. */
+  private _connectionOptions(): ConnectionOptions {
+    const { account, user, password, warehouse, database, schema, role, authenticator } =
+      this.resolved();
+    const library = this._library as Partial<ConnectionOptions>;
+    for (const key of OWN_KEYS) {
+      if (library[key] !== undefined) {
+        log.warn(`${key} of .native(...) is overridden by the options`, { database: this.name });
+      }
+    }
+    return {
+      ...this._library,
+      account,
+      ...(user === undefined ? {} : { username: user }),
+      ...(password === undefined ? {} : { password }),
+      ...(warehouse === undefined ? {} : { warehouse }),
+      ...(database === undefined ? {} : { database }),
+      ...(schema === undefined ? {} : { schema }),
+      ...(role === undefined ? {} : { role }),
+      ...(authenticator === undefined ? {} : { authenticator }),
+    };
   }
 
   /** Closes a connection. */

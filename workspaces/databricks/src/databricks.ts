@@ -1,7 +1,8 @@
 import { DBSQLClient } from '@databricks/sql';
+import { logger } from '@leyyo/core';
 import {
   ColumnarAuthenticationError,
-  ColumnarDatabase,
+  ColumnarBase,
   ColumnarQueryError,
   ColumnarQuotaError,
   ColumnarSetup,
@@ -10,8 +11,13 @@ import {
   type ColumnarParams,
   type ColumnarResult,
   type ColumnarRow,
-  type ColumnarSetupOptions,
+  type ColumnarSettings,
 } from '@leyyo/columnar';
+import {
+  ColumnarDatabricksConfig,
+  type ColumnarDatabricksConf,
+  type ColumnarDatabricksOptions,
+} from './config/databricks.config.ts';
 
 /** The connection options of `@databricks/sql`: `host`, `path` and the authentication. */
 export type DatabricksConnectionOptions = Parameters<DBSQLClient['connect']>[0];
@@ -26,30 +32,33 @@ type ParameterValue = NonNullable<
   ? V
   : never;
 
-/** The options of `.databricks(...)`. */
-export interface DatabricksOptions {
-  /** Where the SQL warehouse or cluster is and how to log in (`host`, `path`, `token`, ...). */
-  readonly connection: DatabricksConnectionOptions;
-  /** The catalog of the session; the workspace's default when missing. */
-  readonly catalog?: string;
-  /** The schema of the session; the catalog's default when missing. */
-  readonly schema?: string;
-  /** Spark configuration of the session (`TIMEZONE`, ...). */
-  readonly configuration?: Readonly<Record<string, string>>;
-}
+/** The keys of the connection options that the options of the connection set. */
+const OWN_KEYS = ['host', 'path', 'token'] as const;
 
-/** Options a Databricks setup collects, by setup method. */
-export interface DatabricksSetupOptions extends ColumnarSetupOptions {
-  readonly databricks?: DatabricksOptions;
-}
+/** `Omit` for each member of a union, so every way to log in stays its own. */
+type OmitEach<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 
-/** The setup of `DatabricksDatabase`: `.columnar(...)`, `.databricks(...)`, `.attach()`. */
-export class DatabricksSetup extends ColumnarSetup<DatabricksDatabase, DatabricksSetupOptions> {
-  /** Where the warehouse is, how to log in, and the catalog and schema of the session; required. */
-  databricks(options: DatabricksOptions): this {
-    return this.set('databricks', options);
-  }
-}
+/**
+ * The library's own options of `.native(...)`: the connection options of `@databricks/sql`
+ * (another way to log in, e.g. `{ authType: 'databricks-oauth', ... }`, a proxy, TLS, retries).
+ * The host, the path and the token are the options'.
+ */
+export type ColumnarDatabricksNative = Partial<
+  OmitEach<DatabricksConnectionOptions, (typeof OWN_KEYS)[number]>
+>;
+
+/**
+ * The setup of `ColumnarDatabricks`: `.configure(...)`, `.native(...)` with the connection options
+ * of `@databricks/sql`, `.attach()`.
+ */
+export class ColumnarDatabricksSetup extends ColumnarSetup<
+  ColumnarDatabricks,
+  ColumnarDatabricksOptions,
+  ColumnarDatabricksConf,
+  ColumnarDatabricksNative
+> {}
+
+const log = logger.named('leyyo.columnar.databricks');
 
 /** Single SQLSTATE codes; they win over the classes of their two-letter class. */
 const SQL_STATES: Readonly<Record<string, ColumnarErrorClass>> = {
@@ -108,36 +117,46 @@ const SQL_STATE = /^[0-9A-Z]{5}$/;
 
 /**
  * A Databricks SQL warehouse or cluster:
- * `DatabricksDatabase.create('lake').databricks({ connection: { host, path, token } }).attach()`.
- * The connection holds one session. Parameters are `:name` (an object) or `?` (an array). A DML
- * statement on a Delta table tells `affected`. `insert` writes multi-row `INSERT`s.
+ * `ColumnarDatabricks.create().configure(COLUMNAR_DATABRICKS_CONFIG).attach()` reads
+ * `COLUMNAR_DATABRICKS_*`, `.configure({ host, path, token })` takes the options. The connection
+ * holds one session. Parameters are `:name` (an object) or `?` (an array). A DML statement on a
+ * Delta table tells `affected`. `insert` writes multi-row `INSERT`s.
  */
-export class DatabricksDatabase extends ColumnarDatabase<DatabricksSession> {
-  private readonly _options: DatabricksOptions;
-  private readonly _timeoutMs: number | undefined;
+export class ColumnarDatabricks extends ColumnarBase<
+  DatabricksSession,
+  ColumnarDatabricksOptions,
+  ColumnarDatabricksConf
+> {
+  private readonly _library: ColumnarDatabricksNative;
   private _client: DBSQLClient | undefined;
 
-  /** The setup of a Databricks database. */
-  static create(name?: string): DatabricksSetup {
-    return new DatabricksSetup(name, (o, n) => new DatabricksDatabase(n, o), ['databricks']);
+  /** The setup of a Databricks connection. */
+  static create(name?: string): ColumnarDatabricksSetup {
+    return new ColumnarDatabricksSetup(
+      name,
+      (settings, n, library) => new ColumnarDatabricks(n, settings, library),
+      ColumnarDatabricksConfig,
+    );
   }
 
-  protected constructor(name: string | undefined, options: Readonly<DatabricksSetupOptions>) {
-    super('databricks', name);
-    // attach() checks that .databricks(...) was called.
-    this._options = options.databricks ?? { connection: { host: '', path: '', token: '' } };
-    this._timeoutMs = options.columnar?.queryTimeoutMs;
+  protected constructor(
+    name: string,
+    settings: ColumnarSettings<ColumnarDatabricksOptions, ColumnarDatabricksConf>,
+    library: ColumnarDatabricksNative | undefined,
+  ) {
+    super('databricks', name, settings, library);
+    this._library = library ?? {};
   }
 
+  /** Connects, opens the session and checks it; the options win over `.native(...)`. */
   protected async open(): Promise<DatabricksSession> {
-    const { connection, catalog, schema, configuration } = this._options;
+    const { catalog, schema, configuration } = this.resolved();
+    const timeoutMs = this.queryTimeoutMs;
     const client = new DBSQLClient({ logger: silent });
     try {
-      await client.connect(connection);
+      await client.connect(this._connectionOptions());
       const timeout =
-        this._timeoutMs === undefined
-          ? {}
-          : { STATEMENT_TIMEOUT: String(Math.ceil(this._timeoutMs / 1000)) };
+        timeoutMs === undefined ? {} : { STATEMENT_TIMEOUT: String(Math.ceil(timeoutMs / 1000)) };
       const session = await client.openSession({
         ...(catalog === undefined ? {} : { initialCatalog: catalog }),
         ...(schema === undefined ? {} : { initialSchema: schema }),
@@ -246,15 +265,46 @@ export class DatabricksDatabase extends ColumnarDatabase<DatabricksSession> {
         : Array.isArray(params)
           ? { ordinalParameters: params as ParameterValue[] }
           : { namedParameters: params as Record<string, ParameterValue> };
+    const timeoutMs = this.queryTimeoutMs;
     const operation = await native.executeStatement(sql, {
       ...parameters,
-      ...(this._timeoutMs === undefined ? {} : { queryTimeout: Math.ceil(this._timeoutMs / 1000) }),
+      ...(timeoutMs === undefined ? {} : { queryTimeout: Math.ceil(timeoutMs / 1000) }),
     });
     try {
       return (await operation.fetchAll()) as Record<string, unknown>[];
     } finally {
       await operation.close().catch(() => undefined);
     }
+  }
+
+  /**
+   * The connection options of `@databricks/sql`: `.native(...)`, then the host, the path and the
+   * token of the options over them. A token logs in with it, whatever `authType` `.native(...)`
+   * gives.
+   */
+  private _connectionOptions(): DatabricksConnectionOptions {
+    const { host, path, token } = this.resolved();
+    const library = this._library as Record<string, unknown>;
+    for (const key of OWN_KEYS) {
+      if (library[key] !== undefined) {
+        log.warn(`${key} of .native(...) is overridden by the options`, { database: this.name });
+      }
+    }
+    if (token === undefined) {
+      return { ...this._library, host, path } as DatabricksConnectionOptions;
+    }
+    if (library['authType'] !== undefined && library['authType'] !== 'access-token') {
+      log.warn('authType of .native(...) is overridden by the token of the options', {
+        database: this.name,
+      });
+    }
+    return {
+      ...this._library,
+      host,
+      path,
+      authType: 'access-token',
+      token,
+    };
   }
 
   /** The SQLSTATE of an error: its own, or that of the operation's status. */

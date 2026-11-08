@@ -37,23 +37,85 @@ the `pg` of `@leyyo/sql-postgres` (a peer dependency, so the process keeps one `
 the Redshift Data API (`@aws-sdk/client-redshift-data`, re-exported as `redshiftData`).
 
 ```ts
-import { RedshiftDatabase } from '@leyyo/columnar-redshift';
+import { COLUMNAR_REDSHIFT_CONFIG, ColumnarRedshift } from '@leyyo/columnar-redshift';
+
+ColumnarRedshift.create().configure(COLUMNAR_REDSHIFT_CONFIG).attach(); // COLUMNAR_REDSHIFT_*
 
 // A cluster or a serverless endpoint, with a pg pool; the port is 5439 when missing.
-const rs = RedshiftDatabase.create('rs')
-  .redshift({ host, database, user, password, ssl: true, max: 10 })
+const rs = ColumnarRedshift.create('rs')
+  .configure({ host, database, user, password, ssl: true })
+  .native({ pool: { max: 10 } }) // pg's own pool options; optional
   .attach();
 await rs.execute('SELECT * FROM orders WHERE id = $1', [7]);
 
 // The Data API: no connection to keep, IAM credentials, statements awaited by polling.
-const rsData = RedshiftDatabase.create('rs-data')
-  .dataApi({ workgroupName: 'analytics', database: 'dev', client: { region: 'eu-west-1' } })
+const rsData = ColumnarRedshift.create('rs-data')
+  .configure({ mode: 'data-api', workgroupName: 'analytics', database: 'dev', region: 'eu-west-1' })
+  .native({ dataApi: { maxAttempts: 5 } }) // the AWS client's own options; optional
   .attach();
 await rsData.execute('SELECT * FROM orders WHERE id = :id', { id: 7 });
 ```
 
-`mode` is `cluster` or `data-api`; `native` is pg's `Pool` or the `RedshiftDataClient`. Exactly
-one of `.redshift(...)` and `.dataApi(...)`; the Data API needs exactly one of `workgroupName`
-and `clusterIdentifier`. On the Data API parameter values are sent as text and are never null
-(write `NULL` into the statement). `insert` writes multi-row `INSERT`s; a missing column gets its
-default. `queryTimeoutMs` is pg's `statement_timeout`, or cancels the Data API statement.
+`mode` (`ColumnarRedshiftMode`) is `cluster` (the default) or `data-api`. Both modes need
+`database`. A cluster connection takes `host`, `port`, `user`, `password` and `ssl`; a Data API
+connection exactly one of `workgroupName` and `clusterIdentifier` (checked when it opens), with
+`secretArn` or `dbUser`, `region`, `endpoint` and `pollIntervalMs`. `queryTimeoutMs` serves both.
+The config reads them from `COLUMNAR_REDSHIFT_*` (`COLUMNAR_REDSHIFT_RS_*` for the connection
+named `rs`); `region` falls back to `AWS_REGION` and `endpoint` to `AWS_ENDPOINT_URL_REDSHIFT_DATA`
+and `AWS_ENDPOINT_URL`. Redshift is no PostgreSQL server, so pg's `PG*` variables are not read
+as aliases. `.native(...)` takes pg's pool options under `pool` (an `ssl` object with the CA is
+kept when `ssl` is true) and the AWS client's under `dataApi` (`credentials`, retries); where they
+set what the options set, the options win and a warning is logged.
+
+`native` is pg's `Pool` or the `RedshiftDataClient`. On the Data API parameter values are sent as
+text and are never null (write `NULL` into the statement). `insert` writes multi-row `INSERT`s; a
+missing column gets its default. `queryTimeoutMs` is pg's `statement_timeout`, or cancels the
+Data API statement.
+
+<!-- lists:start -->
+
+## Environment variables
+
+| Key                                    | Type                                                      | Default    | Secret | Aliases                                              |
+| -------------------------------------- | --------------------------------------------------------- | ---------- | ------ | ---------------------------------------------------- |
+| `COLUMNAR_REDSHIFT_MODE`               | leyyo.columnar.redshift.ColumnarRedshiftMode \| undefined | (optional) |        |                                                      |
+| `COLUMNAR_REDSHIFT_DATABASE`           | text                                                      | (required) |        |                                                      |
+| `COLUMNAR_REDSHIFT_HOST`               | text \| undefined                                         | (optional) |        |                                                      |
+| `COLUMNAR_REDSHIFT_PORT`               | integer \| undefined                                      | (optional) |        |                                                      |
+| `COLUMNAR_REDSHIFT_USER`               | text \| undefined                                         | (optional) |        |                                                      |
+| `COLUMNAR_REDSHIFT_PASSWORD`           | text \| undefined                                         | (optional) | secret |                                                      |
+| `COLUMNAR_REDSHIFT_SSL`                | boolean \| undefined                                      | (optional) |        |                                                      |
+| `COLUMNAR_REDSHIFT_WORKGROUP_NAME`     | text \| undefined                                         | (optional) |        |                                                      |
+| `COLUMNAR_REDSHIFT_CLUSTER_IDENTIFIER` | text \| undefined                                         | (optional) |        |                                                      |
+| `COLUMNAR_REDSHIFT_SECRET_ARN`         | text \| undefined                                         | (optional) |        |                                                      |
+| `COLUMNAR_REDSHIFT_DB_USER`            | text \| undefined                                         | (optional) |        |                                                      |
+| `COLUMNAR_REDSHIFT_REGION`             | text \| undefined                                         | (optional) |        | `AWS_REGION`                                         |
+| `COLUMNAR_REDSHIFT_ENDPOINT`           | text \| undefined                                         | (optional) |        | `AWS_ENDPOINT_URL_REDSHIFT_DATA`, `AWS_ENDPOINT_URL` |
+| `COLUMNAR_REDSHIFT_POLL_INTERVAL_MS`   | integer \| undefined                                      | (optional) |        |                                                      |
+| `COLUMNAR_REDSHIFT_QUERY_TIMEOUT_MS`   | integer \| undefined                                      | (optional) |        |                                                      |
+
+Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
+
+## Errors
+
+The package defines no error classes.
+
+## Developer error codes
+
+The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
+
+| Code                                        | Message                                                                                     |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `leyyo.columnar.redshift.data-target`       | The Redshift Data API needs exactly one of workgroupName and clusterIdentifier              |
+| `leyyo.columnar.redshift.missing-host`      | A Redshift connection in cluster mode needs the host of its cluster                         |
+| `leyyo.columnar.redshift.named-params`      | Redshift over the PostgreSQL protocol takes positional parameters ($1, $2, ...) as an array |
+| `leyyo.columnar.redshift.null-param`        | The Redshift Data API takes no null parameter; write NULL into the statement                |
+| `leyyo.columnar.redshift.positional-params` | The Redshift Data API takes named parameters (:name) as an object                           |
+
+## Literals
+
+| Type                   | List                        | Values                |
+| ---------------------- | --------------------------- | --------------------- |
+| `ColumnarRedshiftMode` | `ColumnarRedshiftModeItems` | `cluster`, `data-api` |
+
+<!-- lists:end -->

@@ -1,10 +1,10 @@
 import { builtin, registry } from '@leyyo/core';
-import type { ColumnarDatabase } from './database.ts';
-import { columnars, type ColumnarDatabaseClass } from './pool.ts';
+import type { ColumnarBase } from './base.ts';
+import { columnars, type ColumnarBaseClass } from './pool.ts';
 
 /** What `@InjectColumnar` was given. */
 interface InjectColumnarOptions {
-  readonly cls?: ColumnarDatabaseClass<ColumnarDatabase>;
+  readonly cls?: ColumnarBaseClass<ColumnarBase>;
   readonly name?: string;
 }
 
@@ -15,8 +15,7 @@ const injectColumnarDef = builtin('leyyo.columnar.InjectColumnar', () =>
     category: 'di',
     tags: ['columnar'],
     replace: ({ cls, name }) => ({
-      get: (): ColumnarDatabase =>
-        cls === undefined ? columnars.get(name) : columnars.get(cls, name),
+      get: (): ColumnarBase => (cls === undefined ? columnars.get(name) : columnars.get(cls, name)),
     }),
   }),
 );
@@ -29,13 +28,13 @@ type ColumnarAccessorDecorator<T> = <This>(
 
 /**
  * Injects a columnar connection of the pool, read on every access, so the order of setup and
- * bootstrap does not matter: `@InjectColumnar('events') accessor db!: ColumnarDatabase`, typed with
- * `@InjectColumnar(ClickhouseDatabase, 'events') accessor ch!: ClickhouseDatabase`. Without a name it is
- * `default`; a missing connection, or one of another class, throws on access.
+ * bootstrap does not matter: `@InjectColumnar('events') accessor db!: ColumnarBase`, typed with
+ * `@InjectColumnar(ColumnarClickhouse, 'events') accessor ch!: ColumnarClickhouse`. Without a name it is
+ * `main`; a missing connection, or one of another class, throws on access.
  */
 export const InjectColumnar = injectColumnarDef.factory(
-  <D extends ColumnarDatabase = ColumnarDatabase>(
-    clsOrName?: ColumnarDatabaseClass<D> | string,
+  <D extends ColumnarBase = ColumnarBase>(
+    clsOrName?: ColumnarBaseClass<D> | string,
     name?: string,
   ): ColumnarAccessorDecorator<D> => {
     const options: InjectColumnarOptions =

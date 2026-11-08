@@ -1,3 +1,4 @@
+import { DeveloperError, logger } from '@leyyo/core';
 import {
   ClickHouseError,
   ClickHouseLogLevel,
@@ -6,10 +7,9 @@ import {
   type ClickHouseClientConfigOptions,
   type ClickHouseSettings,
 } from '@clickhouse/client';
-import { DeveloperError, logger } from '@leyyo/core';
 import {
   ColumnarAuthenticationError,
-  ColumnarDatabase,
+  ColumnarBase,
   ColumnarQueryError,
   ColumnarQuotaError,
   ColumnarSetup,
@@ -18,25 +18,38 @@ import {
   type ColumnarParams,
   type ColumnarResult,
   type ColumnarRow,
-  type ColumnarSetupOptions,
+  type ColumnarSettings,
 } from '@leyyo/columnar';
+import {
+  ColumnarClickhouseConfig,
+  type ColumnarClickhouseOptions,
+} from './config/clickhouse.config.ts';
 
-/** Options a ClickHouse setup collects, by setup method. */
-export interface ClickhouseSetupOptions extends ColumnarSetupOptions {
-  readonly clickhouse?: ClickHouseClientConfigOptions;
-}
+/**
+ * The library's own options of `.native(...)`: `@clickhouse/client`'s config options (TLS,
+ * compression, `clickhouse_settings`, keep-alive, headers, ...). The URL, the credentials and the
+ * database are the options'.
+ */
+export type ColumnarClickhouseNative = Omit<
+  ClickHouseClientConfigOptions,
+  'url' | 'username' | 'password' | 'database'
+>;
 
-/** The setup of `ClickhouseDatabase`: `.columnar(...)`, `.clickhouse(...)`, `.attach()`. */
-export class ClickhouseSetup extends ColumnarSetup<ClickhouseDatabase, ClickhouseSetupOptions> {
-  /**
-   * The options of the ClickHouse client (`url`, `username`, `password`, `database`,
-   * `clickhouse_settings`, ...); required. Where `.columnar(...)` sets the same thing,
-   * `.columnar(...)` wins and a warning is logged at attach.
-   */
-  clickhouse(options: ClickHouseClientConfigOptions): this {
-    return this.set('clickhouse', options);
-  }
-}
+/**
+ * The setup of `ColumnarClickhouse`: `.configure(...)`, `.native(...)` with the config options of
+ * `@clickhouse/client`, `.attach()`.
+ */
+export class ColumnarClickhouseSetup extends ColumnarSetup<
+  ColumnarClickhouse,
+  ColumnarClickhouseOptions,
+  ColumnarClickhouseOptions,
+  ColumnarClickhouseNative
+> {}
+
+const log = logger.named('leyyo.columnar.clickhouse');
+
+/** The keys of the client's options that the options of the connection set. */
+const OWN_KEYS = ['url', 'username', 'password', 'database'] as const;
 
 /**
  * The error codes of ClickHouse (`ErrorCodes.cpp`) and their classes. By code, not by type: the
@@ -108,25 +121,35 @@ const LEADING_COMMENTS = /^(?:\s+|--[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)*/;
 
 /**
  * A ClickHouse database over its HTTP interface:
- * `ClickhouseDatabase.create('events').clickhouse({ url, username, password }).attach()`.
+ * `ColumnarClickhouse.create().configure(COLUMNAR_CLICKHOUSE_CONFIG).attach()` reads
+ * `COLUMNAR_CLICKHOUSE_*`, `.configure({ url, user, password, database })` takes the options.
  * Parameters are named and typed in the statement, `{name:Type}`, and given as an object.
  * Selects come back as `JSONEachRow`; `insert` sends the rows as `JSONEachRow` too.
  */
-export class ClickhouseDatabase extends ColumnarDatabase<ClickHouseClient> {
-  private readonly _config: ClickHouseClientConfigOptions;
+export class ColumnarClickhouse extends ColumnarBase<ClickHouseClient, ColumnarClickhouseOptions> {
+  private readonly _library: ColumnarClickhouseNative;
 
   /** The setup of a ClickHouse database. */
-  static create(name?: string): ClickhouseSetup {
-    return new ClickhouseSetup(name, (o, n) => new ClickhouseDatabase(n, o), ['clickhouse']);
+  static create(name?: string): ColumnarClickhouseSetup {
+    return new ColumnarClickhouseSetup(
+      name,
+      (settings, n, library) => new ColumnarClickhouse(n, settings, library),
+      ColumnarClickhouseConfig,
+    );
   }
 
-  protected constructor(name: string | undefined, options: Readonly<ClickhouseSetupOptions>) {
-    super('clickhouse', name);
-    this._config = this._configOf(options);
+  protected constructor(
+    name: string,
+    settings: ColumnarSettings<ColumnarClickhouseOptions, ColumnarClickhouseOptions>,
+    library: ColumnarClickhouseNative | undefined,
+  ) {
+    super('clickhouse', name, settings, library);
+    this._library = library ?? {};
   }
 
+  /** Creates the client and checks the credentials; the options win over `.native(...)`. */
   protected async open(): Promise<ClickHouseClient> {
-    const client = createClient(this._config);
+    const client = createClient(this._clientConfig());
     try {
       // A query, not a ping: the ping endpoint answers without checking the credentials.
       await client.command({ query: 'SELECT 1' });
@@ -189,12 +212,18 @@ export class ClickhouseDatabase extends ColumnarDatabase<ClickHouseClient> {
   }
 
   /**
-   * The client config: `.clickhouse(...)` with the defaults of the driver under it and the options
-   * of `.columnar(...)` over it. By default 64-bit integers come back as strings, so no digit is
-   * lost, and the client logs nothing: its errors reach the caller, mapped.
+   * The client config: `.native(...)` with the defaults of the driver under it and the options
+   * over it. By default 64-bit integers come back as strings, so no digit is lost, and the client
+   * logs nothing: its errors reach the caller, mapped.
    */
-  private _configOf(options: Readonly<ClickhouseSetupOptions>): ClickHouseClientConfigOptions {
-    const own = options.clickhouse ?? {};
+  private _clientConfig(): ClickHouseClientConfigOptions {
+    const { url, user, password, database, queryTimeoutMs } = this.resolved();
+    const own = this._library;
+    for (const key of OWN_KEYS) {
+      if ((own as ClickHouseClientConfigOptions)[key] !== undefined) {
+        log.warn(`${key} of .native(...) is overridden by the options`, { database: this.name });
+      }
+    }
     const settings = {
       output_format_json_quote_64bit_integers: 1,
       ...own.clickhouse_settings,
@@ -202,22 +231,32 @@ export class ClickhouseDatabase extends ColumnarDatabase<ClickHouseClient> {
     const config: ClickHouseClientConfigOptions = {
       log: { level: ClickHouseLogLevel.OFF },
       ...own,
+      url,
+      ...(user === undefined ? {} : { username: user }),
+      ...(password === undefined ? {} : { password }),
+      ...(database === undefined ? {} : { database }),
       clickhouse_settings: settings,
     };
-    const timeoutMs = options.columnar?.queryTimeoutMs;
-    if (timeoutMs === undefined) {
+    if (queryTimeoutMs === undefined) {
       return config;
     }
-    if (own.request_timeout !== undefined || settings.max_execution_time !== undefined) {
-      logger.named(this).warn('Timeouts of .clickhouse(...) are overridden by .columnar(...)', {
+    if (own.request_timeout !== undefined) {
+      log.warn('request_timeout of .native(...) is overridden by the options', {
         database: this.name,
-        options: ['request_timeout', 'clickhouse_settings.max_execution_time'],
       });
+    }
+    if (settings.max_execution_time !== undefined) {
+      log.warn(
+        'clickhouse_settings.max_execution_time of .native(...) is overridden by the options',
+        {
+          database: this.name,
+        },
+      );
     }
     return {
       ...config,
-      request_timeout: timeoutMs,
-      clickhouse_settings: { ...settings, max_execution_time: Math.ceil(timeoutMs / 1000) },
+      request_timeout: queryTimeoutMs,
+      clickhouse_settings: { ...settings, max_execution_time: Math.ceil(queryTimeoutMs / 1000) },
     };
   }
 

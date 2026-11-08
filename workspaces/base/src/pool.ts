@@ -1,11 +1,11 @@
 import { DeveloperError } from '@leyyo/core';
-import type { ColumnarDatabase } from './database.ts';
+import { COLUMNAR_DEFAULT_NAME, type ColumnarBase } from './base.ts';
 
 /**
  * A class of columnar connections, abstract ones included. Only its prototype and name are needed, so
  * classes with a protected constructor (every driver) fit too.
  */
-export interface ColumnarDatabaseClass<D extends ColumnarDatabase> {
+export interface ColumnarBaseClass<D extends ColumnarBase> {
   /** The prototype every connection of the class has. */
   readonly prototype: D;
   /** The class name, for messages. */
@@ -15,39 +15,39 @@ export interface ColumnarDatabaseClass<D extends ColumnarDatabase> {
 /** The columnar connections of the process, by name. */
 export interface ColumnarPool {
   /**
-   * The connection of the name (`default` when none is given).
+   * The connection of the name (`main` when none is given).
    * @throws {DeveloperError} `leyyo.columnar.not-found` when there is none.
    */
-  get(name?: string): ColumnarDatabase;
+  get(name?: string): ColumnarBase;
   /**
-   * The connection of the name, typed by its class (`default` when no name is given).
+   * The connection of the name, typed by its class (`main` when no name is given).
    * @throws {DeveloperError} `leyyo.columnar.not-found` when there is none, `leyyo.columnar.wrong-class`
    * when it is of another class.
    */
-  get<D extends ColumnarDatabase>(cls: ColumnarDatabaseClass<D>, name?: string): D;
+  get<D extends ColumnarBase>(cls: ColumnarBaseClass<D>, name?: string): D;
   /** The connection of the name, or `undefined`. */
-  find(name?: string): ColumnarDatabase | undefined;
+  find(name?: string): ColumnarBase | undefined;
   /** Every connection, in the order they were attached. */
-  list(): ColumnarDatabase[];
+  list(): ColumnarBase[];
   /** Only for tests: forgets every connection and setup without closing them. */
   $testReset(): void;
 }
 
 /** The pool with the methods the package uses itself; not exported from the package. */
 export class ColumnarPoolImpl implements ColumnarPool {
-  private readonly _databases = new Map<string, ColumnarDatabase>();
+  private readonly _databases = new Map<string, ColumnarBase>();
   private readonly _pending = new Set<object>();
 
   /** The connection of the name. */
-  get(name?: string): ColumnarDatabase;
+  get(name?: string): ColumnarBase;
   /** The connection of the name, typed by its class. */
-  get<D extends ColumnarDatabase>(cls: ColumnarDatabaseClass<D>, name?: string): D;
-  get<D extends ColumnarDatabase>(
-    clsOrName?: string | ColumnarDatabaseClass<D>,
+  get<D extends ColumnarBase>(cls: ColumnarBaseClass<D>, name?: string): D;
+  get<D extends ColumnarBase>(
+    clsOrName?: string | ColumnarBaseClass<D>,
     name?: string,
-  ): ColumnarDatabase | D {
+  ): ColumnarBase | D {
     const cls = typeof clsOrName === 'string' ? undefined : clsOrName;
-    const given = (typeof clsOrName === 'string' ? clsOrName : name) ?? 'default';
+    const given = (typeof clsOrName === 'string' ? clsOrName : name) ?? COLUMNAR_DEFAULT_NAME;
     const found = this._databases.get(given);
     if (found === undefined) {
       throw new DeveloperError('leyyo.columnar.not-found', 'No columnar connection of this name', {
@@ -64,11 +64,11 @@ export class ColumnarPoolImpl implements ColumnarPool {
     return found;
   }
 
-  find(name = 'default'): ColumnarDatabase | undefined {
+  find(name = COLUMNAR_DEFAULT_NAME): ColumnarBase | undefined {
     return this._databases.get(name);
   }
 
-  list(): ColumnarDatabase[] {
+  list(): ColumnarBase[] {
     return [...this._databases.values()];
   }
 
@@ -82,11 +82,16 @@ export class ColumnarPoolImpl implements ColumnarPool {
     this._pending.add(setup);
   }
 
+  /** Forgets a setup that was built outside the pool (`ColumnarSetup.$leyyo.build()`). */
+  untrack(setup: object): void {
+    this._pending.delete(setup);
+  }
+
   /**
    * Adds an attached connection.
    * @throws {DeveloperError} `leyyo.columnar.duplicate-name`.
    */
-  add(setup: object, database: ColumnarDatabase): void {
+  add(setup: object, database: ColumnarBase): void {
     this._pending.delete(setup);
     if (this._databases.has(database.name)) {
       throw new DeveloperError(
