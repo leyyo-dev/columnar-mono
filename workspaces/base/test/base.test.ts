@@ -109,7 +109,7 @@ describe('[3.3] host', () => {
     expect(native.isClosed).toBe(true);
   });
 
-  it('[3.3.2] a setup never attached stops the bootstrap', async () => {
+  it('[3.3.2] a setup left without attach() and its options stops the bootstrap', async () => {
     FakeDatabase.create('lost');
     await expect(new ColumnarHost().connect()).rejects.toThrow(DeveloperError);
   });

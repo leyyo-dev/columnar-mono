@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/columnar-druid",
-  "version": "4.1.8",
+  "version": "4.1.9",
   "description": "The Apache Druid driver of the Leyyo columnar base, over its SQL API through @leyyo/http",
   "keywords": [
     "leyyo",
@@ -55,13 +55,13 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^4.1.92",
+    "@leyyo/core": "^4.1.108",
     "@leyyo/columnar": "^4.1.0",
     "@leyyo/http": "^4.1.17",
     "@leyyo/common-http": "^4.1.92"
   },
   "devDependencies": {
-    "@leyyo/core": "^4.1.92",
+    "@leyyo/core": "^4.1.108",
     "@leyyo/columnar": "*",
     "@leyyo/http": "^4.1.17",
     "@leyyo/common-http": "^4.1.92",

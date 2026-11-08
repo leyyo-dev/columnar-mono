@@ -73,6 +73,12 @@ export class ColumnarSetup<
     this._name = name ?? COLUMNAR_DEFAULT_NAME;
     this._create = create;
     this._own = own;
+    attachGuard.check({
+      kind: 'columnar connection',
+      name: this._name,
+      owner: '@leyyo/columnar',
+      skipCreator: true,
+    });
     databasePool.track(this);
   }
 
