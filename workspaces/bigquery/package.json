@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/columnar-bigquery",
-  "version": "4.1.9",
+  "version": "4.1.10",
   "description": "The BigQuery driver of the Leyyo columnar base, on @google-cloud/bigquery",
   "keywords": [
     "leyyo",

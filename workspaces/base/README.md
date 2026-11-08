@@ -100,7 +100,7 @@ skipped then. `.hook(...)` is the one setup method that may be called several ti
 adds a hook:
 
 ```ts
-ColumnarClickhouse.create('reports').configure(ColumnarClickhouseConfig).hook(auditHook).attach();
+ColumnarClickhouse.named('reports').configure(ColumnarClickhouseConfig).hook(auditHook);
 ```
 
 A hook runs after the work and is never awaited by it; a failing hook is logged and dropped, so it
@@ -132,7 +132,7 @@ shared suite runs against it on every test run.
 ```ts
 import { ColumnarDuckdb } from '@leyyo/columnar-duckdb';
 
-ColumnarDuckdb.create('events').configure({ file: ':memory:' }).attach();
+ColumnarDuckdb.named('events').configure({ file: ':memory:' });
 ```
 
 Its SQL is DuckDB's, not that of the production database: a test that needs the dialect of

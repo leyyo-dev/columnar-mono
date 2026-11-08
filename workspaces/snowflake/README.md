@@ -38,7 +38,7 @@ here (`snowflake`) and never install it themselves.
 ```ts
 import { COLUMNAR_SNOWFLAKE_CONFIG, ColumnarSnowflake } from '@leyyo/columnar-snowflake';
 
-ColumnarSnowflake.create().configure(COLUMNAR_SNOWFLAKE_CONFIG).attach(); // COLUMNAR_SNOWFLAKE_*
+ColumnarSnowflake.configure(COLUMNAR_SNOWFLAKE_CONFIG); // COLUMNAR_SNOWFLAKE_*
 const dwh = ColumnarSnowflake.create('dwh')
   .configure({
     account,

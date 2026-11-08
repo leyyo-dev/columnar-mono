@@ -39,7 +39,7 @@ themselves.
 ```ts
 import { COLUMNAR_DUCKDB_CONFIG, ColumnarDuckdb } from '@leyyo/columnar-duckdb';
 
-ColumnarDuckdb.create().configure(COLUMNAR_DUCKDB_CONFIG).attach(); // COLUMNAR_DUCKDB_*
+ColumnarDuckdb.configure(COLUMNAR_DUCKDB_CONFIG); // COLUMNAR_DUCKDB_*
 const scratch = ColumnarDuckdb.create('scratch')
   .configure({ file: './data/scratch.duckdb', queryTimeoutMs: 10_000 }) // `:memory:` in memory
   .native({ threads: '4', memory_limit: '1GB' }) // the configuration of DuckDB; optional

@@ -38,7 +38,7 @@ library from here (`databricks`) and never install it themselves.
 ```ts
 import { COLUMNAR_DATABRICKS_CONFIG, ColumnarDatabricks } from '@leyyo/columnar-databricks';
 
-ColumnarDatabricks.create().configure(COLUMNAR_DATABRICKS_CONFIG).attach(); // COLUMNAR_DATABRICKS_*
+ColumnarDatabricks.configure(COLUMNAR_DATABRICKS_CONFIG); // COLUMNAR_DATABRICKS_*
 const lake = ColumnarDatabricks.create('lake')
   .configure({
     host: 'dbc-1234.cloud.databricks.com',

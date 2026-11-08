@@ -40,7 +40,7 @@ client from here (`bigquery`) and never install it themselves.
 ```ts
 import { COLUMNAR_BIGQUERY_CONFIG, ColumnarBigquery } from '@leyyo/columnar-bigquery';
 
-ColumnarBigquery.create().configure(COLUMNAR_BIGQUERY_CONFIG).attach(); // COLUMNAR_BIGQUERY_*
+ColumnarBigquery.configure(COLUMNAR_BIGQUERY_CONFIG); // COLUMNAR_BIGQUERY_*
 const dwh = ColumnarBigquery.create('dwh')
   .configure({ projectId: 'acme-dwh', location: 'EU', dataset: 'sales', queryTimeoutMs: 60_000 })
   .native({ keyFilename: '/secrets/dwh.json' }) // the client's own options; ADC without them

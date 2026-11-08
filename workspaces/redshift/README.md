@@ -39,7 +39,7 @@ the Redshift Data API (`@aws-sdk/client-redshift-data`, re-exported as `redshift
 ```ts
 import { COLUMNAR_REDSHIFT_CONFIG, ColumnarRedshift } from '@leyyo/columnar-redshift';
 
-ColumnarRedshift.create().configure(COLUMNAR_REDSHIFT_CONFIG).attach(); // COLUMNAR_REDSHIFT_*
+ColumnarRedshift.configure(COLUMNAR_REDSHIFT_CONFIG); // COLUMNAR_REDSHIFT_*
 
 // A cluster or a serverless endpoint, with a pg pool; the port is 5439 when missing.
 const rs = ColumnarRedshift.create('rs')

@@ -38,7 +38,7 @@ the client from here (`clickhouse`) and never install it themselves.
 ```ts
 import { COLUMNAR_CLICKHOUSE_CONFIG, ColumnarClickhouse } from '@leyyo/columnar-clickhouse';
 
-ColumnarClickhouse.create().configure(COLUMNAR_CLICKHOUSE_CONFIG).attach(); // COLUMNAR_CLICKHOUSE_*
+ColumnarClickhouse.configure(COLUMNAR_CLICKHOUSE_CONFIG); // COLUMNAR_CLICKHOUSE_*
 const events = ColumnarClickhouse.create('events')
   .configure({
     url: 'https://ch.example:8443',
