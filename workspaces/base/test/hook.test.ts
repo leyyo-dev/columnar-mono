@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import type { HookTransport, SourceClosed, SourceOpened } from '@leyyo/core';
+import { sourceHooks, type HookTransport, type SourceClosed, type SourceOpened } from '@leyyo/core';
 import { columnars, type ColumnarOptions } from '@leyyo/columnar';
 import { FakeDatabase } from './fake.ts';
 
@@ -20,6 +20,7 @@ function fakeTransport(sent: { channel: string; data: object }[]): HookTransport
 
 afterEach(() => {
   columnars.$testReset();
+  sourceHooks.$testReset();
 });
 
 describe('[7.1] hooks (docs/hooks.md)', () => {
@@ -99,5 +100,69 @@ describe('[7.1] hooks (docs/hooks.md)', () => {
     await db.connect();
     await settle();
     expect(opened).toHaveLength(0);
+  });
+
+  it('[7.1.5] a connection with its own hook sends only to it, not to the area', async () => {
+    const own: string[] = [];
+    const area: string[] = [];
+    columnars.hook({ opened: (e) => void area.push(e.name) });
+    const db = FakeDatabase.create('events')
+      .configure({})
+      .hook({ opened: (e) => void own.push(e.name), closed: (e) => void own.push(`-${e.name}`) })
+      .attach();
+    await db.connect();
+    await db.close();
+    await settle();
+    expect(own).toEqual(['events', '-events']);
+    expect(area).toEqual([]);
+  });
+
+  it('[7.1.6] another connection without its own hook still sends to the area', async () => {
+    const own: string[] = [];
+    const area: string[] = [];
+    columnars.hook({ opened: (e) => void area.push(e.name) });
+    const events = FakeDatabase.create('events')
+      .configure({})
+      .hook({ opened: (e) => void own.push(e.name) })
+      .attach();
+    const reports = FakeDatabase.create('reports').configure({}).attach();
+    await events.connect();
+    await reports.connect();
+    await settle();
+    expect(own).toEqual(['events']);
+    expect(area).toEqual(['reports']);
+  });
+
+  it('[7.1.7] an area hook with override takes the events of a connection with its own hook', async () => {
+    const own: string[] = [];
+    const area: string[] = [];
+    const sent: { channel: string; data: object }[] = [];
+    columnars.hook({ opened: (e) => void area.push(e.name) }, { override: true });
+    const db = FakeDatabase.create('events')
+      .configure({})
+      .hook({ opened: (e) => void own.push(e.name) })
+      .hook(fakeTransport(sent))
+      .attach();
+    await db.connect();
+    await settle();
+    expect(area).toEqual(['events']);
+    expect(own).toEqual([]);
+    expect(sent).toEqual([]);
+  });
+
+  it('[7.1.8] a hook of every data source reaches a columnar connection', async () => {
+    const opened: SourceOpened[] = [];
+    sourceHooks.hook({ opened: (e) => void opened.push(e) });
+    const db = FakeDatabase.create('events').configure({}).attach();
+    await db.connect();
+    await settle();
+    expect(opened).toHaveLength(1);
+    expect(opened[0]).toMatchObject({ area: 'columnar', tech: 'fake', name: 'events' });
+  });
+
+  it('[7.1.9] .hook(...) after .attach() is refused', () => {
+    const setup = FakeDatabase.create('events').configure({});
+    setup.attach();
+    expect(() => setup.hook({})).toThrow(/already attached/);
   });
 });

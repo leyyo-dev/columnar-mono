@@ -1,4 +1,4 @@
-import { DeveloperError, logger } from '@leyyo/core';
+import { DeveloperError, logger, type HookSet } from '@leyyo/core';
 import {
   ColumnarAuthenticationError,
   ColumnarBase,
@@ -11,6 +11,7 @@ import {
   type ColumnarResult,
   type ColumnarRow,
   type ColumnarSettings,
+  type ColumnarHook,
 } from '@leyyo/columnar';
 import snowflake, {
   type Bind,
@@ -101,7 +102,7 @@ export class ColumnarSnowflake extends ColumnarBase<Connection, ColumnarSnowflak
   static create(name?: string): ColumnarSnowflakeSetup {
     return new ColumnarSnowflakeSetup(
       name,
-      (settings, n, library) => new ColumnarSnowflake(n, settings, library),
+      (settings, n, library, hooks) => new ColumnarSnowflake(n, settings, library, hooks),
       ColumnarSnowflakeConfig,
     );
   }
@@ -110,8 +111,9 @@ export class ColumnarSnowflake extends ColumnarBase<Connection, ColumnarSnowflak
     name: string,
     settings: ColumnarSettings<ColumnarSnowflakeOptions, ColumnarSnowflakeOptions>,
     library: ColumnarSnowflakeNative | undefined,
+    hooks: HookSet<ColumnarHook> | undefined,
   ) {
-    super('snowflake', name, settings, library);
+    super('snowflake', name, settings, library, hooks);
     this._library = library ?? {};
   }
 

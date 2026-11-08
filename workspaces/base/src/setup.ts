@@ -1,21 +1,29 @@
 import {
   attachGuard,
   DeveloperError,
+  HookSet,
   sourceSettings,
   type ConfigClass,
   type ConfigRef,
+  type HookTransport,
+  type TransportHookOptions,
 } from '@leyyo/core';
 import { COLUMNAR_DEFAULT_NAME, type ColumnarBase, type ColumnarSettings } from './base.ts';
+import type { ColumnarHook } from './hooks.ts';
 import { columnars, type ColumnarPoolImpl } from './pool.ts';
 
 // The pool with the methods the package uses itself.
 const databasePool = columnars as ColumnarPoolImpl;
 
-/** Creates a columnar connection from where its settings come from, its name and `.native(...)`. */
+/**
+ * Creates a columnar connection from where its settings come from, its name, `.native(...)` and
+ * its own hooks (`.hook(...)`), which the driver passes on to `ColumnarBase`.
+ */
 export type ColumnarFactory<D extends ColumnarBase, O extends object, C extends object, L> = (
   settings: ColumnarSettings<O, C>,
   name: string,
   native: L | undefined,
+  hooks: HookSet<ColumnarHook> | undefined,
 ) => D;
 
 /**
@@ -33,9 +41,10 @@ export interface ColumnarSetupLeyyo<D extends ColumnarBase> {
 }
 
 /**
- * The setup of a columnar connection: `.configure(...)` (required), `.native(...)` (optional), `.attach()`.
- * Each method is called at most once; a setup is attached once, and one never attached stops the
- * start. `L` is the type of the library's own options.
+ * The setup of a columnar connection: `.configure(...)` (required), `.native(...)` (optional),
+ * `.hook(...)` (optional), `.attach()`. Each method but `.hook(...)` is called at most once; a
+ * setup is attached once, and one never attached stops the start. `L` is the type of the library's
+ * own options.
  */
 export class ColumnarSetup<
   D extends ColumnarBase,
@@ -48,6 +57,7 @@ export class ColumnarSetup<
   private readonly _own: ConfigClass<C> | undefined;
   private _given: { readonly value: O | ConfigRef<C> } | undefined;
   private _native: { readonly value: L } | undefined;
+  private _hooks: HookSet<ColumnarHook> | undefined;
   private _isUsed = false;
   private _leyyo: ColumnarSetupLeyyo<D> | undefined;
 
@@ -89,6 +99,24 @@ export class ColumnarSetup<
     this._assertOpen();
     this._assertOnce(this._native, 'native');
     this._native = { value: options };
+    return this;
+  }
+
+  /**
+   * Attaches a hook of this connection only (`docs/hooks.md` of leyyo/common-mono, section 1.1):
+   * a `ColumnarHook`, or a transport whose `send` takes `columnar.opened` and `columnar.closed`.
+   * The only setup method that may be called several times; each call adds a hook. A connection
+   * with hooks of its own sends its events only to them, not to the defaults (`sourceHooks.hook`
+   * of `@leyyo/core`, `columnars.hook`), unless a default was attached with `override`. Only the
+   * application attaches.
+   * @throws {DeveloperError} `leyyo.columnar.attached`, `leyyo.core.pool.attach-in-construction`,
+   * `leyyo.core.pool.attach-from-package`.
+   */
+  hook(value: ColumnarHook | HookTransport, options?: TransportHookOptions): this {
+    this._assertOpen();
+    const hooks = this._hooks ?? new HookSet<ColumnarHook>('columnar', '@leyyo/columnar');
+    hooks.add(value, options);
+    this._hooks = hooks;
     return this;
   }
 
@@ -143,7 +171,7 @@ export class ColumnarSetup<
       { area: 'columnar', name: this._name },
       COLUMNAR_DEFAULT_NAME,
     );
-    return this._create(settings, this._name, this._native?.value);
+    return this._create(settings, this._name, this._native?.value, this._hooks);
   }
 
   private _assertOnce(value: unknown, method: string): void {

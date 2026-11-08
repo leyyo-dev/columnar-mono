@@ -1,4 +1,4 @@
-import { DeveloperError, type HookTransport, type TransportHookOptions } from '@leyyo/core';
+import { DeveloperError, type HookAddOptions, type HookTransport, testResets } from '@leyyo/core';
 import { COLUMNAR_DEFAULT_NAME, type ColumnarBase } from './base.ts';
 import { columnarHooks, type ColumnarHook } from './hooks.ts';
 
@@ -34,11 +34,13 @@ export interface ColumnarPool {
    * Attaches a hook (`docs/hooks.md` of leyyo/common-mono): a `ColumnarHook`, or a transport whose
    * `send` takes `columnar.opened` and `columnar.closed`. Every hook gets every event; secrets of
    * the driver's config go out as digests made with `options.digestKey`, else they are left out.
-   * Only the application attaches.
+   * It reaches every connection without hooks of its own (`.hook(...)` of its setup); with
+   * `options.override` also those, and their own hooks are skipped then. Only the application
+   * attaches.
    * @throws {DeveloperError} `leyyo.core.pool.attach-in-construction`,
    * `leyyo.core.pool.attach-from-package`.
    */
-  hook(hook: ColumnarHook | HookTransport, options?: TransportHookOptions): void;
+  hook(hook: ColumnarHook | HookTransport, options?: HookAddOptions): void;
   /** Only for tests: forgets every connection, setup and hook without closing them. */
   $testReset(): void;
 }
@@ -82,7 +84,7 @@ export class ColumnarPoolImpl implements ColumnarPool {
     return [...this._databases.values()];
   }
 
-  hook(hook: ColumnarHook | HookTransport, options?: TransportHookOptions): void {
+  hook(hook: ColumnarHook | HookTransport, options?: HookAddOptions): void {
     columnarHooks.add(hook, options);
   }
 
@@ -135,3 +137,8 @@ export class ColumnarPoolImpl implements ColumnarPool {
 
 /** The columnar connections of the process: `columnars.get('reports')`. */
 export const columnars: ColumnarPool = new ColumnarPoolImpl();
+
+// Back to the start in a test: testResets.$testRun() of @leyyo/core.
+testResets.register('leyyo.columnar.columnars', () => {
+  columnars.$testReset();
+});

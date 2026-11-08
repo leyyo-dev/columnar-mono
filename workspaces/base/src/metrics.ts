@@ -1,3 +1,5 @@
+import { testResets } from '@leyyo/core';
+
 /** A counter of `@leyyo/app-infra`, as far as the columnar base uses it. */
 interface MetricCounter {
   inc(labels: Readonly<Record<string, string>>, value?: number): void;
@@ -84,3 +86,8 @@ class ColumnarMetricsImpl implements ColumnarMetrics {
 
 /** The metrics of the columnar connections of the process. */
 export const columnarMetrics: ColumnarMetrics = new ColumnarMetricsImpl();
+
+// Back to the start in a test: testResets.$testRun() of @leyyo/core.
+testResets.register('leyyo.columnar.metrics', () => {
+  columnarMetrics.$testReset();
+});

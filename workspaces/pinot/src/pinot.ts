@@ -1,4 +1,4 @@
-import { BaseError } from '@leyyo/core';
+import { BaseError, type HookSet } from '@leyyo/core';
 import {
   ColumnarAuthenticationError,
   ColumnarBase,
@@ -10,6 +10,7 @@ import {
   type ColumnarErrorClass,
   type ColumnarResult,
   type ColumnarSettings,
+  type ColumnarHook,
 } from '@leyyo/columnar';
 import { HttpClient, HttpClientNetworkError, HttpClientTimeoutError } from '@leyyo/http';
 import {
@@ -81,7 +82,7 @@ export class ColumnarPinot extends ColumnarBase<
   static create(name?: string): ColumnarPinotSetup {
     return new ColumnarPinotSetup(
       name,
-      (settings, n) => new ColumnarPinot(n, settings),
+      (settings, n, _library, hooks) => new ColumnarPinot(n, settings, hooks),
       ColumnarPinotConfig,
     );
   }
@@ -89,8 +90,9 @@ export class ColumnarPinot extends ColumnarBase<
   protected constructor(
     name: string,
     settings: ColumnarSettings<ColumnarPinotOptions, ColumnarPinotConf>,
+    hooks: HookSet<ColumnarHook> | undefined,
   ) {
-    super('pinot', name, settings);
+    super('pinot', name, settings, undefined, hooks);
   }
 
   protected async open(): Promise<HttpClient> {

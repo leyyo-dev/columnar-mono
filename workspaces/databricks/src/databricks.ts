@@ -1,5 +1,5 @@
 import { DBSQLClient } from '@databricks/sql';
-import { logger } from '@leyyo/core';
+import { logger, type HookSet } from '@leyyo/core';
 import {
   ColumnarAuthenticationError,
   ColumnarBase,
@@ -12,6 +12,7 @@ import {
   type ColumnarResult,
   type ColumnarRow,
   type ColumnarSettings,
+  type ColumnarHook,
 } from '@leyyo/columnar';
 import {
   ColumnarDatabricksConfig,
@@ -134,7 +135,7 @@ export class ColumnarDatabricks extends ColumnarBase<
   static create(name?: string): ColumnarDatabricksSetup {
     return new ColumnarDatabricksSetup(
       name,
-      (settings, n, library) => new ColumnarDatabricks(n, settings, library),
+      (settings, n, library, hooks) => new ColumnarDatabricks(n, settings, library, hooks),
       ColumnarDatabricksConfig,
     );
   }
@@ -143,8 +144,9 @@ export class ColumnarDatabricks extends ColumnarBase<
     name: string,
     settings: ColumnarSettings<ColumnarDatabricksOptions, ColumnarDatabricksConf>,
     library: ColumnarDatabricksNative | undefined,
+    hooks: HookSet<ColumnarHook> | undefined,
   ) {
-    super('databricks', name, settings, library);
+    super('databricks', name, settings, library, hooks);
     this._library = library ?? {};
   }
 

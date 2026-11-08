@@ -1,4 +1,4 @@
-import { logger } from '@leyyo/core';
+import { logger, type HookSet } from '@leyyo/core';
 import {
   DuckDBInstance,
   ResultReturnType,
@@ -18,6 +18,7 @@ import {
   type ColumnarResult,
   type ColumnarRow,
   type ColumnarSettings,
+  type ColumnarHook,
 } from '@leyyo/columnar';
 import { ColumnarDuckdbConfig, type ColumnarDuckdbOptions } from './config/duckdb.config.ts';
 
@@ -77,7 +78,7 @@ export class ColumnarDuckdb extends ColumnarBase<DuckDBConnection, ColumnarDuckd
   static create(name?: string): ColumnarDuckdbSetup {
     return new ColumnarDuckdbSetup(
       name,
-      (settings, n, library) => new ColumnarDuckdb(n, settings, library),
+      (settings, n, library, hooks) => new ColumnarDuckdb(n, settings, library, hooks),
       ColumnarDuckdbConfig,
     );
   }
@@ -86,8 +87,9 @@ export class ColumnarDuckdb extends ColumnarBase<DuckDBConnection, ColumnarDuckd
     name: string,
     settings: ColumnarSettings<ColumnarDuckdbOptions, ColumnarDuckdbOptions>,
     library: ColumnarDuckdbNative | undefined,
+    hooks: HookSet<ColumnarHook> | undefined,
   ) {
-    super('duckdb', name, settings, library);
+    super('duckdb', name, settings, library, hooks);
     this._library = library ?? {};
   }
 

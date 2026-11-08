@@ -1,3 +1,4 @@
+import type { HookSet } from '@leyyo/core';
 import {
   ColumnarBase,
   ColumnarQueryError,
@@ -9,6 +10,7 @@ import {
   type ColumnarRow,
   type ColumnarOptions,
   type ColumnarSettings,
+  type ColumnarHook,
 } from '@leyyo/columnar';
 
 /** A fake native client: what was run, and what the next call gives or throws. */
@@ -54,7 +56,7 @@ export class FakeDatabase extends ColumnarBase<FakeClient> {
   static create(name?: string): FakeSetup {
     return new FakeSetup(
       name,
-      (settings, n, library) => new FakeDatabase(n, settings, library),
+      (settings, n, library, hooks) => new FakeDatabase(n, settings, library, hooks),
       undefined,
     );
   }
@@ -63,8 +65,9 @@ export class FakeDatabase extends ColumnarBase<FakeClient> {
     name: string,
     settings: ColumnarSettings<ColumnarOptions, ColumnarOptions>,
     library: FakeNative | undefined,
+    hooks: HookSet<ColumnarHook> | undefined,
   ) {
-    super('fake', name, settings, library);
+    super('fake', name, settings, library, hooks);
     this.hasParams = library?.hasParams ?? true;
     this.hasInsert = library?.hasInsert ?? true;
   }
@@ -131,7 +134,7 @@ export class OtherDatabase extends FakeDatabase {
   static override create(name?: string): FakeSetup {
     return new FakeSetup(
       name,
-      (settings, n, library) => new OtherDatabase(n, settings, library),
+      (settings, n, library, hooks) => new OtherDatabase(n, settings, library, hooks),
       undefined,
     );
   }

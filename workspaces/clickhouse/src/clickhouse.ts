@@ -1,4 +1,4 @@
-import { DeveloperError, logger } from '@leyyo/core';
+import { DeveloperError, logger, type HookSet } from '@leyyo/core';
 import {
   ClickHouseError,
   ClickHouseLogLevel,
@@ -19,6 +19,7 @@ import {
   type ColumnarResult,
   type ColumnarRow,
   type ColumnarSettings,
+  type ColumnarHook,
 } from '@leyyo/columnar';
 import {
   ColumnarClickhouseConfig,
@@ -133,7 +134,7 @@ export class ColumnarClickhouse extends ColumnarBase<ClickHouseClient, ColumnarC
   static create(name?: string): ColumnarClickhouseSetup {
     return new ColumnarClickhouseSetup(
       name,
-      (settings, n, library) => new ColumnarClickhouse(n, settings, library),
+      (settings, n, library, hooks) => new ColumnarClickhouse(n, settings, library, hooks),
       ColumnarClickhouseConfig,
     );
   }
@@ -142,8 +143,9 @@ export class ColumnarClickhouse extends ColumnarBase<ClickHouseClient, ColumnarC
     name: string,
     settings: ColumnarSettings<ColumnarClickhouseOptions, ColumnarClickhouseOptions>,
     library: ColumnarClickhouseNative | undefined,
+    hooks: HookSet<ColumnarHook> | undefined,
   ) {
-    super('clickhouse', name, settings, library);
+    super('clickhouse', name, settings, library, hooks);
     this._library = library ?? {};
   }
 

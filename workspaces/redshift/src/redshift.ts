@@ -8,7 +8,7 @@ import {
   type RedshiftDataClientConfig,
   type SqlParameter,
 } from '@aws-sdk/client-redshift-data';
-import { DeveloperError, logger, type BaseError } from '@leyyo/core';
+import { DeveloperError, logger, type BaseError, type HookSet } from '@leyyo/core';
 import {
   ColumnarAuthenticationError,
   ColumnarBase,
@@ -22,6 +22,7 @@ import {
   type ColumnarResult,
   type ColumnarRow,
   type ColumnarSettings,
+  type ColumnarHook,
 } from '@leyyo/columnar';
 import { pg } from '@leyyo/sql-postgres';
 import type { ColumnarRedshiftMode } from './columnar-redshift-mode.ts';
@@ -165,7 +166,7 @@ export class ColumnarRedshift extends ColumnarBase<RedshiftNative, ColumnarRedsh
   static create(name?: string): ColumnarRedshiftSetup {
     return new ColumnarRedshiftSetup(
       name,
-      (settings, n, library) => new ColumnarRedshift(n, settings, library),
+      (settings, n, library, hooks) => new ColumnarRedshift(n, settings, library, hooks),
       ColumnarRedshiftConfig,
     );
   }
@@ -174,8 +175,9 @@ export class ColumnarRedshift extends ColumnarBase<RedshiftNative, ColumnarRedsh
     name: string,
     settings: ColumnarSettings<ColumnarRedshiftOptions, ColumnarRedshiftOptions>,
     library: ColumnarRedshiftNative | undefined,
+    hooks: HookSet<ColumnarHook> | undefined,
   ) {
-    super('redshift', name, settings, library);
+    super('redshift', name, settings, library, hooks);
     this._library = library ?? {};
   }
 

@@ -1,4 +1,4 @@
-import { DeveloperError, logger } from '@leyyo/core';
+import { DeveloperError, logger, type HookSet } from '@leyyo/core';
 import { BigQuery, type BigQueryOptions, type Query } from '@google-cloud/bigquery';
 import {
   ColumnarAuthenticationError,
@@ -12,6 +12,7 @@ import {
   type ColumnarResult,
   type ColumnarRow,
   type ColumnarSettings,
+  type ColumnarHook,
 } from '@leyyo/columnar';
 import { ColumnarBigqueryConfig, type ColumnarBigqueryOptions } from './config/bigquery.config.ts';
 
@@ -104,7 +105,7 @@ export class ColumnarBigquery extends ColumnarBase<BigQuery, ColumnarBigqueryOpt
   static create(name?: string): ColumnarBigquerySetup {
     return new ColumnarBigquerySetup(
       name,
-      (settings, n, library) => new ColumnarBigquery(n, settings, library),
+      (settings, n, library, hooks) => new ColumnarBigquery(n, settings, library, hooks),
       ColumnarBigqueryConfig,
     );
   }
@@ -113,8 +114,9 @@ export class ColumnarBigquery extends ColumnarBase<BigQuery, ColumnarBigqueryOpt
     name: string,
     settings: ColumnarSettings<ColumnarBigqueryOptions, ColumnarBigqueryOptions>,
     library: ColumnarBigqueryNative | undefined,
+    hooks: HookSet<ColumnarHook> | undefined,
   ) {
-    super('bigquery', name, settings, library);
+    super('bigquery', name, settings, library, hooks);
     this._library = library ?? {};
   }
 

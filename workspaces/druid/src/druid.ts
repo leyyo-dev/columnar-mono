@@ -1,4 +1,4 @@
-import { BaseError, DeveloperError } from '@leyyo/core';
+import { BaseError, DeveloperError, type HookSet } from '@leyyo/core';
 import {
   ColumnarAuthenticationError,
   ColumnarBase,
@@ -11,6 +11,7 @@ import {
   type ColumnarParams,
   type ColumnarResult,
   type ColumnarSettings,
+  type ColumnarHook,
 } from '@leyyo/columnar';
 import { HttpClient, HttpClientNetworkError, HttpClientTimeoutError } from '@leyyo/http';
 import {
@@ -74,7 +75,7 @@ export class ColumnarDruid extends ColumnarBase<
   static create(name?: string): ColumnarDruidSetup {
     return new ColumnarDruidSetup(
       name,
-      (settings, n) => new ColumnarDruid(n, settings),
+      (settings, n, _library, hooks) => new ColumnarDruid(n, settings, hooks),
       ColumnarDruidConfig,
     );
   }
@@ -82,8 +83,9 @@ export class ColumnarDruid extends ColumnarBase<
   protected constructor(
     name: string,
     settings: ColumnarSettings<ColumnarDruidOptions, ColumnarDruidConf>,
+    hooks: HookSet<ColumnarHook> | undefined,
   ) {
-    super('druid', name, settings);
+    super('druid', name, settings, undefined, hooks);
   }
 
   protected async open(): Promise<HttpClient> {

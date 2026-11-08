@@ -3,6 +3,7 @@ import {
   DeveloperError,
   sourceHookTool,
   sourceSettings,
+  type HookSet,
   type SourceSettings,
 } from '@leyyo/core';
 import {
@@ -13,7 +14,7 @@ import {
   ColumnarUnavailableError,
   type ColumnarErrorClass,
 } from './errors.ts';
-import { columnarHooks } from './hooks.ts';
+import { columnarHooks, type ColumnarHook } from './hooks.ts';
 import { columnarMetrics, type ColumnarOperation } from './metrics.ts';
 
 /**
@@ -85,6 +86,8 @@ export abstract class ColumnarBase<
   readonly tech: string;
   private readonly _columnarSettings: ColumnarSettings<O, C>;
   private readonly _columnarLibrary: unknown;
+  /** The connection's own hooks, from `.hook(...)` of its setup. */
+  private readonly _columnarHooks: HookSet<ColumnarHook> | undefined;
   private _columnarResolved: O | undefined;
   private _columnarLeyyo: ColumnarBaseLeyyo<O> | undefined;
   private _native: N | undefined;
@@ -92,7 +95,8 @@ export abstract class ColumnarBase<
   private _columnarOpenedAt = 0;
 
   /**
-   * Takes the driver, the name, where the settings come from and what `.native(...)` gave.
+   * Takes the driver, the name, where the settings come from, what `.native(...)` gave and the
+   * hooks `.hook(...)` gave.
    * @throws {DeveloperError} `leyyo.columnar.invalid-name`.
    */
   protected constructor(
@@ -100,6 +104,7 @@ export abstract class ColumnarBase<
     name: string | undefined,
     settings: ColumnarSettings<O, C>,
     library?: unknown,
+    hooks?: HookSet<ColumnarHook>,
   ) {
     const given = name ?? COLUMNAR_DEFAULT_NAME;
     if (!NAME.test(given)) {
@@ -113,6 +118,7 @@ export abstract class ColumnarBase<
     this.name = given;
     this._columnarSettings = settings;
     this._columnarLibrary = library;
+    this._columnarHooks = hooks;
   }
 
   /**
@@ -208,6 +214,7 @@ export abstract class ColumnarBase<
       settings: this._columnarSettings,
       options: this.resolved(),
       library: this._columnarLibrary,
+      own: this._columnarHooks,
     });
   }
 
@@ -231,6 +238,7 @@ export abstract class ColumnarBase<
         tech: this.tech,
         name: this.name,
         openedAt: this._columnarOpenedAt,
+        own: this._columnarHooks,
       });
     }
   }
