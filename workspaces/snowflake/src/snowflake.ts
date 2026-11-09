@@ -143,7 +143,11 @@ export class ColumnarSnowflake extends ColumnarBase<Connection, ColumnarSnowflak
       throw new DeveloperError(
         'leyyo.columnar.snowflake.named-params',
         'Snowflake takes positional parameters (? or :1) as an array',
-        { database: this.name },
+        {
+          database: this.name,
+          hint: 'Snowflake binds parameters by position (? or :1, :2, ...); it has no named placeholders.',
+          fix: "Write the placeholders as ? (or :1, :2) and pass an array in their order: execute('SELECT * FROM events WHERE kind = ?', [kind]).",
+        },
       );
     }
     const { rows, updated } = await this._execute(native, sql, params as Binds | undefined);

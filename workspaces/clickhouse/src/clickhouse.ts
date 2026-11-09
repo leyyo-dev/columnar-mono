@@ -175,7 +175,11 @@ export class ColumnarClickhouse extends ColumnarBase<ClickHouseClient, ColumnarC
       throw new DeveloperError(
         'leyyo.columnar.clickhouse.positional-params',
         'ClickHouse takes named parameters ({name:Type}) as an object',
-        { database: this.name },
+        {
+          database: this.name,
+          hint: 'ClickHouse binds parameters by name and type ({name:Type}); it has no positional placeholders.',
+          fix: "Write the placeholders as {name:Type} and pass an object: execute('SELECT * FROM events WHERE day = {day:Date}', { day }).",
+        },
       );
     }
     const queryParams = params as Record<string, unknown> | undefined;

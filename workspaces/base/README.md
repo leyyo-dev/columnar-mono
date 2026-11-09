@@ -168,7 +168,6 @@ The codes of the `DeveloperError`s the package throws: a mistake in the code or 
 | `leyyo.columnar.missing-options` | A columnar setup needs .configure(...) before .attach()                         |
 | `leyyo.columnar.no-insert`       | This columnar database loads rows only through its own ingestion                |
 | `leyyo.columnar.no-params`       | This columnar database takes no parameters; write the values into the statement |
-| `leyyo.columnar.not-attached`    | A columnar setup was created but never attached                                 |
 | `leyyo.columnar.not-found`       | No columnar connection of this name                                             |
 | `leyyo.columnar.not-open`        | The native client exists once the connection is open                            |
 | `leyyo.columnar.repeated-option` | .${method}() can be called once on a columnar setup                             |

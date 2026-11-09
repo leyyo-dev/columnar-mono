@@ -64,13 +64,21 @@ export class ColumnarPoolImpl implements ColumnarPool {
     if (found === undefined) {
       throw new DeveloperError('leyyo.columnar.not-found', 'No columnar connection of this name', {
         name: given,
+        hint: 'columnars.get(...) finds only the connections of the setups created in the process; the default name is main.',
+        fix: `Create the setup before reading it, e.g. ColumnarClickhouse.named('${given}').configure(...), or ask for the name of a setup that exists.\nUse columnars.find('${given}') when the connection is optional.`,
       });
     }
     if (cls !== undefined && !Object.prototype.isPrototypeOf.call(cls.prototype, found)) {
       throw new DeveloperError(
         'leyyo.columnar.wrong-class',
         'The columnar connection of this name is of another class',
-        { name: given, expected: cls.name, actual: found.constructor.name },
+        {
+          name: given,
+          expected: cls.name,
+          actual: found.constructor.name,
+          hint: 'columnars.get(Class, name) checks that the connection of the name is of that class (or a subclass).',
+          fix: `Ask for the class the "${given}" connection was created with, columnars.get(${found.constructor.name}, '${given}'), or for the name of a ${cls.name} connection.\nUse columnars.get('${given}') when the base API is enough.`,
+        },
       );
     }
     return found;
@@ -114,7 +122,11 @@ export class ColumnarPoolImpl implements ColumnarPool {
       throw new DeveloperError(
         'leyyo.columnar.duplicate-name',
         'A columnar connection of this name is already attached',
-        { name: database.name },
+        {
+          name: database.name,
+          hint: 'A connection name is unique in the process; columnars.get(name) and @InjectColumnar(name) find one connection by it.',
+          fix: `Give each setup its own name, e.g. ColumnarClickhouse.named('${database.name}') once and ColumnarClickhouse.named('other-name') for the second connection.`,
+        },
       );
     }
     this._databases.set(database.name, database);

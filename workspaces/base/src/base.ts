@@ -132,7 +132,11 @@ export abstract class ColumnarBase<
       throw new DeveloperError(
         'leyyo.columnar.invalid-name',
         'A columnar connection name is kebab-case',
-        { name: given },
+        {
+          name: given,
+          hint: 'A connection name is part of config keys (COLUMNAR_{DRIVER}_{NAME}_*), labels and lookups; kebab-case keeps it one form everywhere.',
+          fix: "Give the setup a kebab-case name, e.g. ColumnarClickhouse.named('events-archive').",
+        },
       );
     }
     this.tech = tech;
@@ -198,7 +202,11 @@ export abstract class ColumnarBase<
       throw new DeveloperError(
         'leyyo.columnar.not-open',
         'The native client exists once the connection is open',
-        { database: this.name },
+        {
+          database: this.name,
+          hint: 'The library client is created when ColumnarHost opens the connection at bootstrap; before that there is none.',
+          fix: `Read .native of the "${this.name}" connection in a method that runs after bootstrap (a request handler, an @OnBootstrap of your own), never in a constructor or at import time.\nCheck .isConnected first when it may run earlier.`,
+        },
       );
     }
     return this._native;
@@ -310,7 +318,12 @@ export abstract class ColumnarBase<
       throw new DeveloperError(
         'leyyo.columnar.no-insert',
         'This columnar database loads rows only through its own ingestion',
-        { database: this.name, tech: this.tech },
+        {
+          database: this.name,
+          tech: this.tech,
+          hint: `${this.tech} has no insert statement over its query API; it loads rows through its own ingestion (hasInsert is false).`,
+          fix: `Load the rows of the "${this.name}" connection through the database's ingestion (a batch or streaming ingestion task), and use execute(...) only to query them.\nCheck .hasInsert in code that runs on several databases.`,
+        },
       );
     }
     const native = this._openNative('insert');
@@ -334,7 +347,12 @@ export abstract class ColumnarBase<
       throw new DeveloperError(
         'leyyo.columnar.no-params',
         'This columnar database takes no parameters; write the values into the statement',
-        { database: this.name, tech: this.tech },
+        {
+          database: this.name,
+          tech: this.tech,
+          hint: `${this.tech} has no bound parameters in its query API (hasParams is false), so a statement cannot carry them.`,
+          fix: `Call execute(sql) without params on the "${this.name}" connection and write the values into the statement, quoted and escaped by your code.\nCheck .hasParams in code that runs on several databases.`,
+        },
       );
     }
     const native = this._openNative(op);

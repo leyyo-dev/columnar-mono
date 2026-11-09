@@ -169,7 +169,12 @@ export class ColumnarBigquery extends ColumnarBase<BigQuery, ColumnarBigqueryOpt
       throw new DeveloperError(
         'leyyo.columnar.bigquery.table-name',
         'A BigQuery table is `dataset.table` or `project.dataset.table`, or `table` with a default dataset',
-        { database: this.name, table },
+        {
+          database: this.name,
+          table,
+          hint: 'BigQuery loads rows into a table of a dataset; a table name without one needs the default dataset of the connection.',
+          fix: `Name the table as dataset.table or project.dataset.table in insert(...) on the "${this.name}" connection.\nOr set the default dataset: .configure({ ..., dataset: 'analytics' }) or COLUMNAR_BIGQUERY_DATASET.`,
+        },
       );
     }
     const [tableId = '', datasetId = '', projectId] = parts.reverse();

@@ -129,7 +129,11 @@ export class ColumnarDruid extends ColumnarBase<
       throw new DeveloperError(
         'leyyo.columnar.druid.named-params',
         'Druid takes positional parameters (?) as an array',
-        { database: this.name },
+        {
+          database: this.name,
+          hint: 'Druid SQL binds parameters by position (?); it has no named placeholders.',
+          fix: "Write the placeholders as ? and pass an array in their order: execute('SELECT * FROM events WHERE kind = ? AND __time > ?', [kind, since]).",
+        },
       );
     }
     const queryTimeoutMs = this.queryTimeoutMs;
@@ -190,7 +194,12 @@ export class ColumnarDruid extends ColumnarBase<
     throw new DeveloperError(
       'leyyo.columnar.druid.param-type',
       'A Druid parameter is a string, a number, a bigint, a boolean or a Date',
-      { database: this.name, type: value === null ? 'null' : typeof value },
+      {
+        database: this.name,
+        type: value === null ? 'null' : typeof value,
+        hint: 'Each Druid parameter is sent with an SQL type (VARCHAR, BIGINT, DOUBLE, BOOLEAN, TIMESTAMP), known only for these JavaScript types.',
+        fix: 'Pass a string, a number, a bigint, a boolean or a Date; turn other values into one of them first (JSON.stringify(value), String(value)).\nFor NULL, write it into the statement instead of passing it.',
+      },
     );
   }
 
