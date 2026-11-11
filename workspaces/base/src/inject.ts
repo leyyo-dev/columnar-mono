@@ -1,4 +1,4 @@
-import { builtin, registry } from '@leyyo/core';
+import { builtin, connections, registry } from '@leyyo/core';
 import type { ColumnarBase } from './base.ts';
 import { columnars, type ColumnarBaseClass } from './pool.ts';
 
@@ -15,7 +15,12 @@ const injectColumnarDef = builtin('leyyo.columnar.InjectColumnar', () =>
     category: 'di',
     tags: ['columnar'],
     replace: ({ cls, name }) => ({
-      get: (): ColumnarBase => (cls === undefined ? columnars.get(name) : columnars.get(cls, name)),
+      get(this: object): ColumnarBase {
+        const database = cls === undefined ? columnars.get(name) : columnars.get(cls, name);
+        // The class that injects it uses it (`usedBy` of /infra/ready).
+        connections.find('columnar', database.name)?.use(this.constructor.name);
+        return database;
+      },
     }),
   }),
 );

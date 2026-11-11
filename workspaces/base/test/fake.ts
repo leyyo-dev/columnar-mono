@@ -4,6 +4,7 @@ import {
   ColumnarQueryError,
   ColumnarQuotaError,
   ColumnarSetup,
+  ColumnarUnavailableError,
   type ColumnarErrorClass,
   type ColumnarParams,
   type ColumnarResult,
@@ -23,9 +24,9 @@ export interface FakeClient {
 
 /** An error of the fake library, with the kind the fake maps it by. */
 export class FakeLibraryError extends Error {
-  readonly kind: 'query' | 'quota' | 'other';
+  readonly kind: 'query' | 'quota' | 'unavailable' | 'other';
 
-  constructor(kind: 'query' | 'quota' | 'other', message = '') {
+  constructor(kind: 'query' | 'quota' | 'unavailable' | 'other', message = '') {
     super(message);
     this.kind = kind;
   }
@@ -115,7 +116,9 @@ export class FakeDatabase extends ColumnarBase<FakeClient> {
       ? ColumnarQueryError
       : e.kind === 'quota'
         ? ColumnarQuotaError
-        : undefined;
+        : e.kind === 'unavailable'
+          ? ColumnarUnavailableError
+          : undefined;
   }
 
   /** Gives or throws what the test set for the next call. */

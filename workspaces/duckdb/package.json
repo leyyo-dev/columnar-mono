@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/columnar-duckdb",
-  "version": "4.1.12",
+  "version": "4.1.13",
   "description": "The DuckDB driver of the Leyyo columnar base, on @duckdb/node-api",
   "keywords": [
     "leyyo",
@@ -55,11 +55,11 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^4.1.127",
+    "@leyyo/core": "^4.1.188",
     "@leyyo/columnar": "^4.1.0"
   },
   "devDependencies": {
-    "@leyyo/core": "^4.1.127",
+    "@leyyo/core": "^4.1.188",
     "@leyyo/columnar": "*"
   },
   "dependencies": {

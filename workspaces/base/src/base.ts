@@ -1,5 +1,6 @@
 import {
   BaseError,
+  connections,
   DeveloperError,
   sourceHookTool,
   sourceSettings,
@@ -368,12 +369,20 @@ export abstract class ColumnarBase<
    * The labels are the connection and the operation, never the statement or its values.
    */
   private async _measureOperation<T>(op: ColumnarOperation, work: () => Promise<T>): Promise<T> {
+    // The state of an optional connection: down, its operations fail at once (not the ping, which
+    // tells whether it is back, nor the open of the host).
+    const connection = op === 'connect' ? undefined : connections.find('columnar', this.name);
+    if (op !== 'ping') {
+      connection?.assertUp();
+    }
     const startedAt = performance.now();
     try {
       const result = await work();
       columnarMetrics.measured(this.name, op, 'ok', (performance.now() - startedAt) / 1000);
+      connection?.report();
       return result;
     } catch (e) {
+      connection?.report(e);
       columnarMetrics.measured(this.name, op, 'error', (performance.now() - startedAt) / 1000);
       throw e;
     }
