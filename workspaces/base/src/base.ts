@@ -2,6 +2,7 @@ import {
   BaseError,
   connections,
   DeveloperError,
+  logger,
   sourceHookTool,
   sourceSettings,
   type HookSet,
@@ -29,7 +30,11 @@ export type ColumnarRow = Readonly<Record<string, unknown>>;
 
 /** What `execute` gives back, the same for every driver. */
 export interface ColumnarResult<R = Record<string, unknown>> {
-  /** The rows as the library gives them; empty for a statement that returns none. */
+  /**
+   * The rows as the library gives them; empty for a statement that returns none. Every driver
+   * gives 64-bit and wider integers (`BIGINT`, `INT64`, `HUGEINT`, `Int64`) as strings, never as
+   * `bigint` or as a number that loses digits, so a row is plain JSON; narrower ones are numbers.
+   */
   readonly rows: R[];
   /** The rows inserted, updated or deleted, only where the database tells it. */
   readonly affected?: number;
@@ -62,6 +67,24 @@ export interface ColumnarBaseLeyyo<O> {
 }
 
 const NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
+
+const log = logger.named('leyyo.columnar');
+
+/** Error codes of Node.js sockets that could not connect or broke. */
+const NETWORK_CODES: ReadonlySet<string> = new Set([
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'ENOTFOUND',
+  'EHOSTUNREACH',
+  'ETIMEDOUT',
+  'EPIPE',
+]);
+
+/** Statements that only read, run again on a new session when theirs is lost. */
+const READ_STATEMENT = /^(?:\(\s*)*(?:SELECT|SHOW|DESCRIBE|DESC|EXPLAIN)\b/i;
+
+/** Comments in front of a statement: `-- ...` lines and `/* ... *\/` blocks. */
+const LEADING_COMMENTS = /^(?:\s+|--[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)*/;
 
 /** The error classes of the package; an error of them is never mapped again. */
 const OWN_ERRORS: readonly ColumnarErrorClass[] = [
@@ -113,6 +136,8 @@ export abstract class ColumnarBase<
   private _columnarResolved: O | undefined;
   private _columnarLeyyo: ColumnarBaseLeyyo<O> | undefined;
   private _native: N | undefined;
+  /** The open in flight, so a second `connect` shares it and `close` waits for it. */
+  private _connecting: Promise<void> | undefined;
   /** When the connection opened, epoch milliseconds, for the `closed` hook. */
   private _columnarOpenedAt = 0;
 
@@ -180,6 +205,25 @@ export abstract class ColumnarBase<
     return values as unknown as O;
   }
 
+  /** Whether `code` is an error code of a Node.js socket that could not connect or broke. */
+  protected isNetworkCode(code: unknown): boolean {
+    return typeof code === 'string' && NETWORK_CODES.has(code);
+  }
+
+  /**
+   * Warns once for each of `keys` that `.native(...)` sets too: the options win over it
+   * (`dsr.4.3`). `path` names a nested part in the warning (`pool.`).
+   */
+  protected warnOverridden(library: object, keys: readonly string[], path = ''): void {
+    for (const key of keys) {
+      if ((library as Record<string, unknown>)[key] !== undefined) {
+        log.warn(`${path}${key} of .native(...) is overridden by the options`, {
+          database: this.name,
+        });
+      }
+    }
+  }
+
   /** How long a statement may run, from the options; no limit when missing. */
   protected get queryTimeoutMs(): number | undefined {
     return this.resolved().queryTimeoutMs;
@@ -193,6 +237,14 @@ export abstract class ColumnarBase<
    * ingestion (Druid, Pinot) sets `false`.
    */
   readonly hasInsert: boolean = true;
+
+  /**
+   * The table names `insert` takes: one to three dotted parts (`table`, `schema.table`,
+   * `catalog.schema.table`), each `[A-Za-z_][A-Za-z0-9_$]*`. Drivers put the name into a statement,
+   * so nothing else is allowed; a driver that passes the parts to an API of its own may widen it.
+   */
+  protected readonly tableNamePattern: RegExp =
+    /^[A-Za-z_][A-Za-z0-9_$]*(?:\.[A-Za-z_][A-Za-z0-9_$]*){0,2}$/;
 
   /**
    * The client of the driver's library, for what Leyyo does not offer.
@@ -226,8 +278,24 @@ export abstract class ColumnarBase<
     if (this._native !== undefined) {
       return;
     }
+    if (this._connecting !== undefined) {
+      return this._connecting;
+    }
     // A missing or wrong config is the config's error, never one of the database.
     this.resolved();
+    const connecting = this._open();
+    this._connecting = connecting;
+    try {
+      await connecting;
+    } finally {
+      if (this._connecting === connecting) {
+        this._connecting = undefined;
+      }
+    }
+  }
+
+  /** Opens the client, then reports it to the hooks; `connect` keeps it in flight. */
+  private async _open(): Promise<void> {
     await this._measureOperation('connect', async () => {
       try {
         this._native = await this.open();
@@ -249,10 +317,15 @@ export abstract class ColumnarBase<
   }
 
   /**
-   * Closes the connection; the lifecycle calls it at shutdown. Does nothing when it is closed.
+   * Closes the connection; the lifecycle calls it at shutdown. Does nothing when it is closed. An
+   * open still in flight is waited for and its client closed, so none is left behind.
    * @throws {ColumnarDatabaseError} and the other error classes, mapped from the library's error.
    */
   async close(): Promise<void> {
+    if (this._connecting !== undefined) {
+      // Its failure belongs to the caller of `connect`; there is nothing to close then.
+      await this._connecting.catch(() => undefined);
+    }
     const native = this._native;
     if (native === undefined) {
       return;
@@ -293,7 +366,8 @@ export abstract class ColumnarBase<
    * @throws {ColumnarUnavailableError} when the connection is not open, and the other error
    * classes, mapped from the library's error.
    * @throws {DeveloperError} `leyyo.columnar.no-insert` when the database loads rows only through
-   * its own ingestion.
+   * its own ingestion, `leyyo.columnar.invalid-table` for a table name that does not match
+   * `tableNamePattern`.
    */
   insert(table: string, rows: readonly ColumnarRow[]): Promise<void> {
     return this._measureOperation('insert', () => this._insertRows(table, rows));
@@ -327,6 +401,19 @@ export abstract class ColumnarBase<
         },
       );
     }
+    if (!this.tableNamePattern.test(table)) {
+      throw new DeveloperError(
+        'leyyo.columnar.invalid-table',
+        'A table name of insert is not a plain, optionally dotted, identifier',
+        {
+          database: this.name,
+          tech: this.tech,
+          table,
+          hint: 'insert(...) puts the table name into a statement of the database; a name with other characters (quotes, spaces, semicolons) could change that statement.',
+          fix: `Pass the table as table, schema.table or catalog.schema.table, each part [A-Za-z_][A-Za-z0-9_$]*, without quotes: insert('analytics.events', rows) on the "${this.name}" connection.\nNever build the table name from user input.`,
+        },
+      );
+    }
     const native = this._openNative('insert');
     if (rows.length === 0) {
       return;
@@ -334,6 +421,10 @@ export abstract class ColumnarBase<
     try {
       await this.append(native, table, rows);
     } catch (e) {
+      if (this.isSessionLost(e)) {
+        // A new session for the next call; an insert is never run twice.
+        await this._renewSession(native, 'insert');
+      }
       throw this.mapError(e, 'insert');
     }
   }
@@ -360,8 +451,58 @@ export abstract class ColumnarBase<
     try {
       return await this.run<R>(native, sql, params);
     } catch (e) {
-      throw this.mapError(e, op);
+      if (!this.isSessionLost(e)) {
+        throw this.mapError(e, op);
+      }
+      const renewed = await this._renewSession(native, op);
+      // Only a read runs again: a write may have been applied before the session was lost.
+      if (renewed === undefined || !READ_STATEMENT.test(sql.replace(LEADING_COMMENTS, ''))) {
+        throw this.mapError(e, op);
+      }
+      try {
+        return await this.run<R>(renewed, sql, params);
+      } catch (again) {
+        throw this.mapError(again, op);
+      }
     }
+  }
+
+  /**
+   * Opens a new client in place of one whose session is lost, once for every call that saw it
+   * lost; `connect` and `close` wait for it like for an open. When the new one cannot open, the
+   * lost client stays, so the next call tries again.
+   * @returns the client to use, `undefined` when there is none (closed, or the renewal failed).
+   */
+  private async _renewSession(lost: N, op: ColumnarOperation): Promise<N | undefined> {
+    if (this._native === lost) {
+      this._native = undefined;
+      const renewing = (async (): Promise<void> => {
+        await this.shut(lost).catch(() => undefined);
+        try {
+          this._native = await this.open();
+        } catch (e) {
+          this._native = lost;
+          log.warn('A lost session of a columnar connection could not be renewed', {
+            database: this.name,
+            op,
+            error: this.mapError(e, op),
+          });
+        }
+      })();
+      this._connecting = renewing;
+      try {
+        await renewing;
+      } finally {
+        if (this._connecting === renewing) {
+          this._connecting = undefined;
+        }
+      }
+      return this._native === lost ? undefined : this._native;
+    }
+    if (this._connecting !== undefined) {
+      await this._connecting.catch(() => undefined);
+    }
+    return this._native;
   }
 
   /**
@@ -419,6 +560,14 @@ export abstract class ColumnarBase<
   protected abstract append(native: N, table: string, rows: readonly ColumnarRow[]): Promise<void>;
   /** The error class of a library error; `undefined` for `ColumnarDatabaseError`. */
   protected abstract errorClassOf(e: unknown): ColumnarErrorClass | undefined;
+
+  /**
+   * Whether an error of the library says the session of the client is gone (expired, ended by the
+   * server), so only a new client helps; never by default. For such an error the base opens a new
+   * client once and runs the statement again when it reads (`SELECT`, `SHOW`, `DESCRIBE`,
+   * `EXPLAIN`); a write or an insert fails with the mapped error, the next call uses the new one.
+   */
+  protected readonly isSessionLost: (e: unknown) => boolean = () => false;
 
   /**
    * The native client of an open connection.

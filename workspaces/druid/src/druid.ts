@@ -6,6 +6,7 @@ import {
   ColumnarQueryError,
   ColumnarQuotaError,
   ColumnarSetup,
+  ColumnarTimeoutError,
   ColumnarUnavailableError,
   type ColumnarErrorClass,
   type ColumnarParams,
@@ -41,8 +42,8 @@ const CATEGORIES: Readonly<Record<string, ColumnarErrorClass>> = {
   UNAUTHORIZED: ColumnarAuthenticationError,
   FORBIDDEN: ColumnarAuthenticationError,
   CAPACITY_EXCEEDED: ColumnarQuotaError,
-  TIMEOUT: ColumnarUnavailableError,
-  CANCELED: ColumnarUnavailableError,
+  TIMEOUT: ColumnarTimeoutError,
+  CANCELED: ColumnarTimeoutError,
 };
 
 /** HTTP statuses of the SQL API, when its answer has no category. */
@@ -54,7 +55,7 @@ const STATUSES: Readonly<Record<number, ColumnarErrorClass>> = {
   429: ColumnarQuotaError,
   502: ColumnarUnavailableError,
   503: ColumnarUnavailableError,
-  504: ColumnarUnavailableError,
+  504: ColumnarTimeoutError,
 };
 
 /**
@@ -158,7 +159,10 @@ export class ColumnarDruid extends ColumnarBase<
   }
 
   protected errorClassOf(e: unknown): ColumnarErrorClass | undefined {
-    if (e instanceof HttpClientTimeoutError || e instanceof HttpClientNetworkError) {
+    if (e instanceof HttpClientTimeoutError) {
+      return ColumnarTimeoutError;
+    }
+    if (e instanceof HttpClientNetworkError) {
       return ColumnarUnavailableError;
     }
     if (!(e instanceof BaseError)) {

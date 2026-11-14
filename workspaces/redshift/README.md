@@ -70,7 +70,8 @@ set what the options set, the options win and a warning is logged.
 `native` is pg's `Pool` or the `RedshiftDataClient`. On the Data API parameter values are sent as
 text and are never null (write `NULL` into the statement). `insert` writes multi-row `INSERT`s; a
 missing column gets its default. `queryTimeoutMs` is pg's `statement_timeout`, or cancels the
-Data API statement.
+Data API statement. The Data API is polled until a deadline in any case: `queryTimeoutMs`, or 5
+minutes without it; the check of `connect` waits at most 30 seconds.
 
 <!-- lists:start -->
 

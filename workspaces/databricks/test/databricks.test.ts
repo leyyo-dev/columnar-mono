@@ -5,6 +5,7 @@ import {
   ColumnarDatabaseError,
   ColumnarQueryError,
   ColumnarQuotaError,
+  ColumnarTimeoutError,
   ColumnarUnavailableError,
   columnars,
   type ColumnarParams,
@@ -65,6 +66,7 @@ interface Internals {
   _connectionOptions(): DatabricksConnectionOptions;
   run(native: unknown, sql: string, params?: ColumnarParams): Promise<ColumnarResult>;
   append(native: unknown, table: string, rows: readonly ColumnarRow[]): Promise<void>;
+  isSessionLost: (e: unknown) => boolean;
 }
 
 const OPTIONS: ColumnarDatabricksOptions = { host: 'x', path: '/p', token: 't' };
@@ -85,7 +87,7 @@ describe('[3.1] Databricks without a server', () => {
       [error({ sqlState: '42601' }), ColumnarQueryError],
       [error({ sqlState: '42501' }), ColumnarAuthenticationError],
       [error({ errorCode: 'ERROR', response: { sqlState: '22012' } }), ColumnarQueryError],
-      [error({ errorCode: 'TIMEOUT' }), ColumnarUnavailableError],
+      [error({ errorCode: 'TIMEOUT' }), ColumnarTimeoutError],
       [error({ name: 'AuthenticationError' }), ColumnarAuthenticationError],
       [error({ name: 'RetryError' }), ColumnarUnavailableError],
       [error({ statusCode: 403 }), ColumnarAuthenticationError],
@@ -124,7 +126,7 @@ describe('[3.1] Databricks without a server', () => {
     await internals(db).append(native, 'events', [{ id: 1, kind: 'a' }, { id: 2 }]);
     expect(native.statements).toEqual([
       {
-        sql: 'INSERT INTO events (`id`, `kind`) VALUES (:p0, :p1), (:p2, DEFAULT)',
+        sql: 'INSERT INTO `events` (`id`, `kind`) VALUES (:p0, :p1), (:p2, DEFAULT)',
         options: { namedParameters: { p0: 1, p1: 'a', p2: 2 } },
       },
     ]);
@@ -153,6 +155,26 @@ describe('[3.1] Databricks without a server', () => {
       authType: 'databricks-oauth',
       oauthClientId: 'id',
     });
+  });
+
+  it('[3.1.5] insert quotes each part of the table', async () => {
+    const db = ColumnarDatabricks.create().configure(OPTIONS).attach();
+    const native = new FakeSession();
+    await internals(db).append(native, 'main.analytics.events', [{ id: 1 }]);
+    await internals(db).append(native, 'x` (id) SELECT 1 --', [{ id: 1 }]);
+    expect(native.statements.map((i) => i.sql)).toEqual([
+      'INSERT INTO `main`.`analytics`.`events` (`id`) VALUES (:p0)',
+      'INSERT INTO `x`` (id) SELECT 1 --` (`id`) VALUES (:p0)',
+    ]);
+  });
+
+  it('[3.1.6] a session that expired is told apart from other errors, so it is renewed', () => {
+    const db = ColumnarDatabricks.create().configure(OPTIONS).attach();
+    const lost = internals(db).isSessionLost;
+    expect(lost(new Error('The session was closed or has expired'))).toBe(true);
+    expect(lost(new Error('Invalid SessionHandle: SessionHandle [0a1b]'))).toBe(true);
+    expect(lost(new Error('Table not found'))).toBe(false);
+    expect(lost(undefined)).toBe(false);
   });
 });
 

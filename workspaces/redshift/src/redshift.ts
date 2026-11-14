@@ -16,6 +16,7 @@ import {
   ColumnarQueryError,
   ColumnarQuotaError,
   ColumnarSetup,
+  ColumnarTimeoutError,
   ColumnarUnavailableError,
   type ColumnarErrorClass,
   type ColumnarParams,
@@ -72,7 +73,7 @@ const log = logger.named('leyyo.columnar.redshift');
 /** Single SQLSTATE codes; they win over the classes of their two-letter class. */
 const SQL_STATES: Readonly<Record<string, ColumnarErrorClass>> = {
   '42501': ColumnarAuthenticationError,
-  '57014': ColumnarUnavailableError,
+  '57014': ColumnarTimeoutError,
   '57P01': ColumnarUnavailableError,
   '57P02': ColumnarUnavailableError,
   '57P03': ColumnarUnavailableError,
@@ -94,7 +95,7 @@ const SQL_STATE = /^[0-9A-Z]{5}$/;
 const AWS_ERRORS: Readonly<Record<string, ColumnarErrorClass>> = {
   ValidationException: ColumnarQueryError,
   ResourceNotFoundException: ColumnarQueryError,
-  QueryTimeoutException: ColumnarUnavailableError,
+  QueryTimeoutException: ColumnarTimeoutError,
   ActiveStatementsExceededException: ColumnarQuotaError,
   ActiveSessionsExceededException: ColumnarQuotaError,
   ThrottlingException: ColumnarQuotaError,
@@ -107,29 +108,20 @@ const AWS_ERRORS: Readonly<Record<string, ColumnarErrorClass>> = {
   ExecuteStatementException: ColumnarUnavailableError,
   InternalServerException: ColumnarUnavailableError,
   ServiceUnavailableException: ColumnarUnavailableError,
-  TimeoutError: ColumnarUnavailableError,
+  TimeoutError: ColumnarTimeoutError,
 };
 
 /** Messages of a failed statement of the Data API, which has no code. */
 const STATEMENT_MESSAGES: readonly [RegExp, ColumnarErrorClass][] = [
   [/permission denied|not authorized|password authentication failed/i, ColumnarAuthenticationError],
   [/out of memory|disk full|too many/i, ColumnarQuotaError],
-  [/cancel|timeout|timed out|terminat/i, ColumnarUnavailableError],
+  [/cancel|timeout|timed out/i, ColumnarTimeoutError],
+  [/terminat/i, ColumnarUnavailableError],
   [
     /syntax error|does not exist|invalid input|cannot be cast|violates|mismatch|invalid digit/i,
     ColumnarQueryError,
   ],
 ];
-
-/** Error codes of Node.js sockets. */
-const NETWORK_CODES = new Set([
-  'ECONNREFUSED',
-  'ECONNRESET',
-  'ENOTFOUND',
-  'EHOSTUNREACH',
-  'ETIMEDOUT',
-  'EPIPE',
-]);
 
 /** Messages of pg for a connection that broke or could not be made. */
 const CONNECTION_MESSAGES = [
@@ -144,6 +136,11 @@ const MAX_PARAMS = { cluster: 30_000, 'data-api': 1_000 } as const;
 
 const DEFAULT_PORT = 5439;
 const MAX_POLL_MS = 1000;
+/**
+ * How long a Data API statement may run when `queryTimeoutMs` is not set, and how long the check of
+ * `open` may take: polling never goes on without an end.
+ */
+const DATA_TIMEOUT_MS = { statement: 300_000, connect: 30_000 } as const;
 
 /** A statement of the Data API that failed, for the error's cause. */
 interface StatementFailure {
@@ -258,6 +255,17 @@ export class ColumnarRedshift extends ColumnarBase<RedshiftNative, ColumnarRedsh
     return this._runPool<R>(native, sql, params as readonly unknown[] | undefined);
   }
 
+  /**
+   * A table name quoted part by part, lowercased as Redshift folds an unquoted name, so it means
+   * the same table and nothing in it can change the statement.
+   */
+  private _tableOf(table: string): string {
+    return table
+      .split('.')
+      .map((p) => `"${p.toLowerCase().replaceAll('"', '""')}"`)
+      .join('.');
+  }
+
   protected async append(
     native: RedshiftNative,
     table: string,
@@ -281,7 +289,7 @@ export class ColumnarRedshift extends ColumnarBase<RedshiftNative, ColumnarRedsh
         );
         await this._runData(
           native,
-          `INSERT INTO ${table} (${names}) VALUES ${values.join(', ')}`,
+          `INSERT INTO ${this._tableOf(table)} (${names}) VALUES ${values.join(', ')}`,
           parameters,
           'insert',
         );
@@ -293,7 +301,10 @@ export class ColumnarRedshift extends ColumnarBase<RedshiftNative, ColumnarRedsh
             return `$${String(binds.length)}`;
           }),
         );
-        await native.query(`INSERT INTO ${table} (${names}) VALUES ${values.join(', ')}`, binds);
+        await native.query(
+          `INSERT INTO ${this._tableOf(table)} (${names}) VALUES ${values.join(', ')}`,
+          binds,
+        );
       }
     }
   }
@@ -311,7 +322,7 @@ export class ColumnarRedshift extends ColumnarBase<RedshiftNative, ColumnarRedsh
     if (code !== undefined && SQL_STATE.test(code)) {
       return SQL_STATES[code] ?? SQL_STATE_CLASSES[code.slice(0, 2)];
     }
-    if (code !== undefined && NETWORK_CODES.has(code)) {
+    if (this.isNetworkCode(code)) {
       return ColumnarUnavailableError;
     }
     if (e instanceof Error && CONNECTION_MESSAGES.some((i) => i.test(e.message))) {
@@ -343,7 +354,10 @@ export class ColumnarRedshift extends ColumnarBase<RedshiftNative, ColumnarRedsh
     op: string,
   ): Promise<ColumnarResult<R>> {
     const data = this.resolved();
-    const timeoutMs = this.queryTimeoutMs;
+    const timeoutMs =
+      op === 'connect'
+        ? Math.min(this.queryTimeoutMs ?? DATA_TIMEOUT_MS.connect, DATA_TIMEOUT_MS.connect)
+        : (this.queryTimeoutMs ?? DATA_TIMEOUT_MS.statement);
     const { Id: id } = await native.send(
       new ExecuteStatementCommand({
         Sql: sql,
@@ -379,7 +393,7 @@ export class ColumnarRedshift extends ColumnarBase<RedshiftNative, ColumnarRedsh
         case undefined:
           break;
       }
-      if (timeoutMs !== undefined && Date.now() - started > timeoutMs) {
+      if (Date.now() - started > timeoutMs) {
         await native.send(new CancelStatementCommand({ Id: id })).catch(() => undefined);
         throw this._failure({ status: 'TIMEOUT', message: 'statement timed out' }, op);
       }
@@ -481,7 +495,7 @@ export class ColumnarRedshift extends ColumnarBase<RedshiftNative, ColumnarRedsh
   private _failure(failure: StatementFailure, op: string): BaseError {
     const cls =
       failure.status === 'TIMEOUT'
-        ? ColumnarUnavailableError
+        ? ColumnarTimeoutError
         : (STATEMENT_MESSAGES.find(([i]) => i.test(failure.message))?.[1] ?? ColumnarDatabaseError);
     return cls.from(failure, { database: this.name, op });
   }
@@ -502,7 +516,7 @@ export class ColumnarRedshift extends ColumnarBase<RedshiftNative, ColumnarRedsh
       );
     }
     const library = this._library.pool ?? {};
-    this._warnOwn(library, POOL_KEYS, 'pool');
+    this.warnOverridden(library, POOL_KEYS, 'pool.');
     const timeoutMs = this.queryTimeoutMs;
     if (ssl !== undefined && library.ssl !== undefined && typeof library.ssl !== 'object') {
       log.warn('pool.ssl of .native(...) is overridden by the options', { database: this.name });
@@ -546,22 +560,11 @@ export class ColumnarRedshift extends ColumnarBase<RedshiftNative, ColumnarRedsh
       );
     }
     const library = this._library.dataApi ?? {};
-    this._warnOwn(library, DATA_KEYS, 'dataApi');
+    this.warnOverridden(library, DATA_KEYS, 'dataApi.');
     return {
       ...library,
       ...(region === undefined ? {} : { region }),
       ...(endpoint === undefined ? {} : { endpoint }),
     };
-  }
-
-  /** Warns for every key of `.native(...)` that the options set. */
-  private _warnOwn(library: object, keys: readonly string[], part: string): void {
-    for (const key of keys) {
-      if ((library as Record<string, unknown>)[key] !== undefined) {
-        log.warn(`${part}.${key} of .native(...) is overridden by the options`, {
-          database: this.name,
-        });
-      }
-    }
   }
 }

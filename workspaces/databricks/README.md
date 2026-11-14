@@ -63,7 +63,9 @@ session only the options give. Without a token, `.native(...)` gives the authent
 (`{ authType: 'databricks-oauth', ... }`); with one, the connection logs in with the token. Where
 `.native(...)` sets what the options set, the options win and a warning is logged.
 
-A connection holds one session; `native` is that session. Parameters are `:name` (an object) or
+A connection holds one session; `native` is that session. When the server lets it expire, the
+connection opens a new one and runs a read again on it (a write fails once); read `native` again
+after such an error. Parameters are `:name` (an object) or
 `?` (an array). A DML statement on a Delta table tells `affected`. `insert` writes multi-row
 `INSERT`s; a missing column gets its default. `queryTimeoutMs` is the session's
 `STATEMENT_TIMEOUT` (SQL warehouses) and the statement's `queryTimeout` (clusters). The library

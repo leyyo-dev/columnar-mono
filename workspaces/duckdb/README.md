@@ -56,8 +56,13 @@ from the config they are `COLUMNAR_DUCKDB_FILE`, `COLUMNAR_DUCKDB_IS_READ_ONLY` 
 `memory_limit`, ...); `access_mode` from `isReadOnly` wins over it.
 
 Parameters are `?` or `$1` (an array) or `$name` (an object). `insert` goes through DuckDB's
-appender: the columns come from the table, a missing one gets its default. `native` is the
-`DuckDBConnection`; a statement longer than `queryTimeoutMs` is interrupted.
+appender: the columns come from the table, a missing one gets its default, and a key that is no
+column of the table is `ColumnarQueryError` (nothing is loaded). `BIGINT`, `HUGEINT` and the other
+integers wider than 53 bits come back as strings, so a result is plain JSON and no digit is lost.
+`native` is the `DuckDBConnection`. With `queryTimeoutMs` each statement runs on a connection of
+its own, interrupted when it takes longer, so the interrupt never stops another caller's statement;
+the state of a connection (`SET`, a temporary table) does not carry from one such statement to the
+next.
 
 <!-- lists:start -->
 

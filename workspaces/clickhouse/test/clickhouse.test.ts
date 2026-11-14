@@ -13,6 +13,7 @@ import {
   ColumnarDatabaseError,
   ColumnarQueryError,
   ColumnarQuotaError,
+  ColumnarTimeoutError,
   ColumnarUnavailableError,
   columnars,
 } from '@leyyo/columnar';
@@ -107,7 +108,8 @@ describe('[4.1] ClickHouse without a server', () => {
       ['497', ColumnarAuthenticationError],
       ['202', ColumnarQuotaError],
       ['241', ColumnarQuotaError],
-      ['159', ColumnarUnavailableError],
+      ['159', ColumnarTimeoutError],
+      ['394', ColumnarTimeoutError],
       ['49', ColumnarDatabaseError],
     ];
     for (const [code, cls] of cases) {
@@ -128,6 +130,26 @@ describe('[4.1] ClickHouse without a server', () => {
       .attach();
     await expect(db.connect()).rejects.toThrow(ColumnarUnavailableError);
     expect(db.isConnected).toBe(false);
+  });
+
+  it('[4.1.4] insert quotes each part of the table it gives the client', async () => {
+    const db = ColumnarClickhouse.create().configure({ url: 'http://localhost:8123' }).attach();
+    const tables: string[] = [];
+    const native = {
+      insert: (params: { table: string }): Promise<void> => {
+        tables.push(params.table);
+        return Promise.resolve();
+      },
+    };
+    const append = (table: string): Promise<void> =>
+      (
+        db as unknown as {
+          append(n: unknown, t: string, rows: readonly Record<string, unknown>[]): Promise<void>;
+        }
+      ).append(native, table, [{ id: 1 }]);
+    await append('analytics.events');
+    await append('x` SELECT 1 \\`');
+    expect(tables).toEqual(['`analytics`.`events`', '`x\\` SELECT 1 \\\\\\``']);
   });
 });
 

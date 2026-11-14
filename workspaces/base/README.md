@@ -65,9 +65,22 @@ class EventService {
 | `mapError(e, op?)`                                    | turns an error of `native` into the classes below                 |
 | `columnars.get(name?)`, `columnars.get(Class, name?)` | the connection of a name, typed by its class                      |
 
-`execute` gives `affected` only where the database tells it. Errors:
-`ColumnarUnavailableError` and `ColumnarAuthenticationError` (503), `ColumnarQuotaError` (429),
-`ColumnarQueryError` and `ColumnarDatabaseError` for anything else. The original error is the
+`insert` takes the table as `table`, `schema.table` or `catalog.schema.table`, each part
+`[A-Za-z_][A-Za-z0-9_$]*` without quotes; any other name is the developer error
+`leyyo.columnar.invalid-table`, before anything is sent. The driver quotes each part in its
+dialect, folded the way the database folds an unquoted name (lowercase on Redshift, uppercase on
+Snowflake), so it names the same table. BigQuery, which takes the parts through its API, also
+takes project ids with dashes.
+
+`execute` gives `affected` only where the database tells it, and 64-bit and wider integers as
+strings in every driver, so a result is plain JSON. A driver whose session can expire (Snowflake,
+Databricks) opens a new one when it is lost and runs a read (`SELECT`, `SHOW`, `DESCRIBE`,
+`EXPLAIN`) again on it; a write or an insert fails and the next call uses the new session.
+`close` waits for an open still in flight and closes its client. Errors:
+`ColumnarUnavailableError` (503), `ColumnarTimeoutError` and `ColumnarQuotaError` (504: a
+statement that did not finish in time, a limit of the database), `ColumnarAuthenticationError`
+(500: refused credentials or rights, a problem of the setup), `ColumnarQueryError` and
+`ColumnarDatabaseError` for anything else. The original error is the
 cause.
 
 `@leyyo/columnar/testing` has `columnarSuite`, the tests every driver passes.
@@ -118,8 +131,8 @@ ColumnarClickhouse.named('reports').configure(REPORTS_CONFIG).optional();
 
 When it cannot open, it is logged once as down (`connections` of `@leyyo/core`) and tried again
 in the background; its operations fail at once with `ColumnarUnavailableError` until it is back,
-logged once too. An operation that fails with `ColumnarUnavailableError` (or another subclass of
-`ServiceUnavailableError`) marks it down the same way. Its health check shows `required: false`,
+logged once too. An operation that fails with `ColumnarUnavailableError` marks it down the same
+way; no other class does (a timeout, a limit or a refused right fails only that statement). Its health check shows `required: false`,
 and `usedBy` lists the classes that inject it (`@InjectColumnar`).
 
 ## Health and metrics
@@ -165,10 +178,11 @@ The error classes the package defines.
 
 | Error                         | Extends                   | Message                                                                            |
 | ----------------------------- | ------------------------- | ---------------------------------------------------------------------------------- |
-| `ColumnarAuthenticationError` | `ServiceUnavailableError` | Columnar database {{database}} refused the credentials ({{op}})                    |
+| `ColumnarAuthenticationError` | `BaseError`               | Columnar database {{database}} refused the credentials or a right ({{op}})         |
 | `ColumnarDatabaseError`       | `BaseError`               | Columnar database {{database}} failed ({{op}})                                     |
 | `ColumnarQueryError`          | `BaseError`               | Columnar database {{database}} could not run the statement ({{op}})                |
-| `ColumnarQuotaError`          | `TooManyRequestsError`    | Columnar database {{database}} refused the statement: a limit was reached ({{op}}) |
+| `ColumnarQuotaError`          | `GatewayTimeoutError`     | Columnar database {{database}} refused the statement: a limit was reached ({{op}}) |
+| `ColumnarTimeoutError`        | `GatewayTimeoutError`     | Columnar database {{database}} did not finish the statement in time ({{op}})       |
 | `ColumnarUnavailableError`    | `ServiceUnavailableError` | Columnar database {{database}} is unavailable ({{op}})                             |
 
 ## Developer error codes

@@ -6,6 +6,7 @@ import {
   ColumnarQueryError,
   ColumnarQuotaError,
   ColumnarSetup,
+  ColumnarTimeoutError,
   ColumnarUnavailableError,
   type ColumnarErrorClass,
   type ColumnarParams,
@@ -64,7 +65,7 @@ const log = logger.named('leyyo.columnar.databricks');
 /** Single SQLSTATE codes; they win over the classes of their two-letter class. */
 const SQL_STATES: Readonly<Record<string, ColumnarErrorClass>> = {
   '42501': ColumnarAuthenticationError,
-  '57014': ColumnarUnavailableError,
+  '57014': ColumnarTimeoutError,
 };
 
 /** SQLSTATE classes, the first two characters of the code. */
@@ -85,25 +86,15 @@ const STATUSES: Readonly<Record<number, ColumnarErrorClass>> = {
   429: ColumnarQuotaError,
   502: ColumnarUnavailableError,
   503: ColumnarUnavailableError,
-  504: ColumnarUnavailableError,
+  504: ColumnarTimeoutError,
 };
 
 /** States of an operation that stopped (`OperationStateError.errorCode`). */
 const OPERATION_STATES: Readonly<Record<string, ColumnarErrorClass>> = {
-  CANCELED: ColumnarUnavailableError,
+  CANCELED: ColumnarTimeoutError,
   CLOSED: ColumnarUnavailableError,
-  TIMEOUT: ColumnarUnavailableError,
+  TIMEOUT: ColumnarTimeoutError,
 };
-
-/** Error codes of Node.js sockets. */
-const NETWORK_CODES = new Set([
-  'ECONNREFUSED',
-  'ECONNRESET',
-  'ENOTFOUND',
-  'EHOSTUNREACH',
-  'ETIMEDOUT',
-  'EPIPE',
-]);
 
 /** The most parameters of one statement of `insert`. */
 const MAX_PARAMS = 1000;
@@ -116,11 +107,14 @@ const silent = { log: (): void => undefined };
 
 const SQL_STATE = /^[0-9A-Z]{5}$/;
 
+/** Messages of a session that is gone, of the driver and of the server. */
+const SESSION_LOST = /session was closed or has expired|invalid sessionhandle/i;
+
 /**
  * A Databricks SQL warehouse or cluster:
  * `ColumnarDatabricks.create().configure(COLUMNAR_DATABRICKS_CONFIG).attach()` reads
  * `COLUMNAR_DATABRICKS_*`, `.configure({ host, path, token })` takes the options. The connection
- * holds one session. Parameters are `:name` (an object) or `?` (an array). A DML statement on a
+ * holds one session, opened again when the server lets it expire. Parameters are `:name` (an object) or `?` (an array). A DML statement on a
  * Delta table tells `affected`. `insert` writes multi-row `INSERT`s.
  */
 export class ColumnarDatabricks extends ColumnarBase<
@@ -196,6 +190,17 @@ export class ColumnarDatabricks extends ColumnarBase<
     return { rows: rows as R[] };
   }
 
+  /**
+   * A table name quoted part by part (Databricks names are not case-sensitive, quoted or not), so
+   * nothing in it can change the statement.
+   */
+  private _tableOf(table: string): string {
+    return table
+      .split('.')
+      .map((p) => `\`${p.replaceAll('`', '``')}\``)
+      .join('.');
+  }
+
   protected async append(
     native: DatabricksSession,
     table: string,
@@ -219,7 +224,7 @@ export class ColumnarDatabricks extends ColumnarBase<
       });
       await this._run(
         native,
-        `INSERT INTO ${table} (${names}) VALUES ${values.join(', ')}`,
+        `INSERT INTO ${this._tableOf(table)} (${names}) VALUES ${values.join(', ')}`,
         params,
       );
     }
@@ -249,11 +254,22 @@ export class ColumnarDatabricks extends ColumnarBase<
     if ('statusCode' in e && typeof e.statusCode === 'number') {
       return STATUSES[e.statusCode];
     }
-    if ('code' in e && typeof e.code === 'string' && NETWORK_CODES.has(e.code)) {
+    if ('code' in e && this.isNetworkCode(e.code)) {
       return ColumnarUnavailableError;
     }
     return undefined;
   }
+
+  /**
+   * The session is gone: the driver's own check (`The session was closed or has expired`) or the
+   * server's invalid handle (`Invalid SessionHandle`), when it expired on the server.
+   */
+  protected override readonly isSessionLost = (e: unknown): boolean =>
+    typeof e === 'object' &&
+    e !== null &&
+    'message' in e &&
+    typeof e.message === 'string' &&
+    SESSION_LOST.test(e.message);
 
   /** Runs one statement and reads all of its rows. */
   private async _run(
@@ -287,11 +303,7 @@ export class ColumnarDatabricks extends ColumnarBase<
   private _connectionOptions(): DatabricksConnectionOptions {
     const { host, path, token } = this.resolved();
     const library = this._library as Record<string, unknown>;
-    for (const key of OWN_KEYS) {
-      if (library[key] !== undefined) {
-        log.warn(`${key} of .native(...) is overridden by the options`, { database: this.name });
-      }
-    }
+    this.warnOverridden(library, OWN_KEYS);
     if (token === undefined) {
       return { ...this._library, host, path } as DatabricksConnectionOptions;
     }

@@ -64,7 +64,9 @@ set, the options win and a warning is logged.
 Parameters are positional (`?` or `:1`, an array); DML statements tell `affected`. `insert` binds
 every row to one `INSERT`, which the SDK sends through a stage when there are many; a missing
 column binds NULL. `queryTimeoutMs` is `STATEMENT_TIMEOUT_IN_SECONDS` of every statement.
-`native` is the SDK's `Connection`. The SDK writes no log file of its own (`logLevel: 'OFF'`);
+`native` is the SDK's `Connection`. Its session is kept alive with the SDK's heartbeat
+(`clientSessionKeepAlive`, on unless `.native(...)` turns it off); a session that is lost anyway
+is opened again and a read runs again on it (a write fails once). The SDK writes no log file of its own (`logLevel: 'OFF'`);
 `snowflake.configure(...)` turns it on again.
 
 <!-- lists:start -->

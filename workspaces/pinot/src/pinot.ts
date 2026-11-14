@@ -6,6 +6,7 @@ import {
   ColumnarQueryError,
   ColumnarQuotaError,
   ColumnarSetup,
+  ColumnarTimeoutError,
   ColumnarUnavailableError,
   type ColumnarErrorClass,
   type ColumnarResult,
@@ -44,12 +45,12 @@ const CODES: Readonly<Record<number, ColumnarErrorClass>> = {
   720: ColumnarQueryError, // QUERY_PLANNING
   180: ColumnarAuthenticationError, // ACCESS_DENIED
   429: ColumnarQuotaError, // TOO_MANY_REQUESTS
-  240: ColumnarUnavailableError, // QUERY_SCHEDULING_TIMEOUT
-  250: ColumnarUnavailableError, // EXECUTION_TIMEOUT
-  400: ColumnarUnavailableError, // BROKER_TIMEOUT
+  240: ColumnarTimeoutError, // QUERY_SCHEDULING_TIMEOUT
+  250: ColumnarTimeoutError, // EXECUTION_TIMEOUT
+  400: ColumnarTimeoutError, // BROKER_TIMEOUT
   410: ColumnarUnavailableError, // BROKER_RESOURCE_MISSING
   427: ColumnarUnavailableError, // SERVER_NOT_RESPONDING
-  503: ColumnarUnavailableError, // QUERY_CANCELLATION
+  503: ColumnarTimeoutError, // QUERY_CANCELLATION
 };
 
 /** HTTP statuses of the broker. */
@@ -60,7 +61,7 @@ const STATUSES: Readonly<Record<number, ColumnarErrorClass>> = {
   429: ColumnarQuotaError,
   502: ColumnarUnavailableError,
   503: ColumnarUnavailableError,
-  504: ColumnarUnavailableError,
+  504: ColumnarTimeoutError,
 };
 
 /**
@@ -137,7 +138,10 @@ export class ColumnarPinot extends ColumnarBase<
   }
 
   protected errorClassOf(e: unknown): ColumnarErrorClass | undefined {
-    if (e instanceof HttpClientTimeoutError || e instanceof HttpClientNetworkError) {
+    if (e instanceof HttpClientTimeoutError) {
+      return ColumnarTimeoutError;
+    }
+    if (e instanceof HttpClientNetworkError) {
       return ColumnarUnavailableError;
     }
     if (!(e instanceof BaseError)) {

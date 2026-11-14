@@ -1,63 +1,25 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { config, DeveloperError, envSource, provider, type ProviderFactory } from '@leyyo/core';
+import { config, DeveloperError, envSource, provider } from '@leyyo/core';
 import {
   ColumnarAuthenticationError,
   ColumnarDatabaseError,
   ColumnarQueryError,
   ColumnarQuotaError,
+  ColumnarTimeoutError,
   ColumnarUnavailableError,
   columnars,
 } from '@leyyo/columnar';
-import {
-  HttpClientProvider,
-  HttpClientSetup,
-  type HttpClientReply,
-  type HttpClientRequest,
-  type HttpClientSetupOptions,
-} from '@leyyo/http';
 import { AxiosProvider } from '@leyyo/http-axios';
 import { COLUMNAR_PINOT_CONFIG, ColumnarPinot } from '@leyyo/columnar-pinot';
+import { FakeProvider } from '../../druid/test/fake-provider.ts';
 
 // The server tests run against a broker when COLUMNAR_PINOT_URL is set (http://host:8099), with _USER
 // and _PASSWORD as the cluster needs; skipped otherwise. Pinot has no CREATE TABLE, so the shared suite does not apply.
 const url = process.env['COLUMNAR_PINOT_URL'];
 const env = (key: string): string | undefined => process.env[`COLUMNAR_PINOT_${key}`];
 
-/** Answers what the test gives it, and keeps the requests. */
-class FakeProvider extends HttpClientProvider<undefined> {
-  readonly native = undefined;
-  readonly sent: HttpClientRequest[] = [];
-  readonly replies: { status: number; body: unknown }[] = [];
-
-  static create(): HttpClientSetup<FakeProvider> {
-    const factory: ProviderFactory<FakeProvider, HttpClientSetupOptions> = (o, n) =>
-      new FakeProvider(n, o);
-    return new HttpClientSetup(undefined, factory);
-  }
-
-  protected constructor(name: string | undefined, options: Readonly<HttpClientSetupOptions>) {
-    super('fake', name, options.client);
-  }
-
-  send(request: HttpClientRequest): Promise<HttpClientReply> {
-    this.sent.push(request);
-    const reply = this.replies.shift() ?? {
-      status: 200,
-      body: { resultTable: { dataSchema: { columnNames: ['1'] }, rows: [[1]] } },
-    };
-    return Promise.resolve({
-      status: reply.status,
-      headers: { 'content-type': 'application/json' },
-      body: new TextEncoder().encode(JSON.stringify(reply.body)),
-    });
-  }
-
-  /** The JSON body of a request that was sent. */
-  bodyOf(index: number): unknown {
-    const body = this.sent[index]?.body;
-    return body === undefined ? undefined : JSON.parse(new TextDecoder().decode(body));
-  }
-}
+/** The answer of `SELECT 1`, which the fake gives when the test gave none. */
+const SELECT_ONE = { resultTable: { dataSchema: { columnNames: ['1'] }, rows: [[1]] } };
 
 afterEach(() => {
   columnars.$testReset();
@@ -82,7 +44,7 @@ describe.skipIf(url === undefined)('[2.1] Pinot server', () => {
 
 describe('[3.1] Pinot without a server', () => {
   it('[3.1.1] posts the statement and the query options; turns the table into rows', async () => {
-    const fake = FakeProvider.create().client({ timeoutMs: 1000 }).attach();
+    const fake = FakeProvider.create(SELECT_ONE).client({ timeoutMs: 1000 }).attach();
     const db = ColumnarPinot.create()
       .configure({
         url: 'http://pinot:8099',
@@ -112,14 +74,14 @@ describe('[3.1] Pinot without a server', () => {
       ],
     });
     expect(fake.sent[1]?.url).toBe('http://pinot:8099/query/sql');
-    expect(fake.bodyOf(1)).toEqual({
+    expect(fake.requestBodyOf(1)).toEqual({
       sql: 'SELECT id, name FROM t',
       queryOptions: 'useMultistageEngine=true;timeoutMs=5000',
     });
   });
 
   it('[3.1.2] maps the exceptions of an answer by code, then the HTTP status', async () => {
-    const fake = FakeProvider.create().client({ timeoutMs: 1000 }).attach();
+    const fake = FakeProvider.create(SELECT_ONE).client({ timeoutMs: 1000 }).attach();
     const db = ColumnarPinot.create().configure({ url: 'http://pinot:8099' }).attach();
     await db.connect();
     const failed = (errorCode: number): { status: number; body: unknown } => ({
@@ -132,7 +94,7 @@ describe('[3.1] Pinot without a server', () => {
       [failed(710), ColumnarQueryError],
       [failed(180), ColumnarAuthenticationError],
       [failed(429), ColumnarQuotaError],
-      [failed(250), ColumnarUnavailableError],
+      [failed(250), ColumnarTimeoutError],
       [failed(200), ColumnarDatabaseError],
       [{ status: 403, body: {} }, ColumnarAuthenticationError],
       [{ status: 503, body: {} }, ColumnarUnavailableError],
@@ -149,7 +111,7 @@ describe('[3.1] Pinot without a server', () => {
   });
 
   it('[3.1.3] parameters and insert are refused', async () => {
-    FakeProvider.create().client({ timeoutMs: 1000 }).attach();
+    FakeProvider.create(SELECT_ONE).client({ timeoutMs: 1000 }).attach();
     const db = ColumnarPinot.create().configure({ url: 'http://pinot:8099' }).attach();
     await db.connect();
     await expect(db.execute('SELECT 1', [1])).rejects.toThrow(DeveloperError);
@@ -157,7 +119,7 @@ describe('[3.1] Pinot without a server', () => {
   });
 
   it('[3.1.4] sends Basic auth when it is given; Basic auth and a token together are refused', async () => {
-    const fake = FakeProvider.create().client({ timeoutMs: 1000 }).attach();
+    const fake = FakeProvider.create(SELECT_ONE).client({ timeoutMs: 1000 }).attach();
     const db = ColumnarPinot.create()
       .configure({ url: 'http://pinot:8099', basicAuth: { user: 'admin', password: 'secret' } })
       .attach();
@@ -177,7 +139,7 @@ describe('[3.1] Pinot without a server', () => {
   });
 
   it('[3.1.5] the user and the password of the options go as Basic auth', async () => {
-    const fake = FakeProvider.create().client({ timeoutMs: 1000 }).attach();
+    const fake = FakeProvider.create(SELECT_ONE).client({ timeoutMs: 1000 }).attach();
     const db = ColumnarPinot.create()
       .configure({ url: 'http://pinot:8099', user: 'ada', password: 'secret' })
       .attach();

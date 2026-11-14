@@ -110,6 +110,29 @@ describe('[3.1] BigQuery without a server', () => {
     await expect(append({}, 'events', [{ id: 1 }])).rejects.toThrow(DeveloperError);
     await expect(append({}, 'a.b.c.d', [{ id: 1 }])).rejects.toThrow(DeveloperError);
   });
+
+  it('[3.1.4] INT64 values come back as strings, also above 2^53', async () => {
+    const db = ColumnarBigquery.create().configure({}).attach();
+    const schema = {
+      fields: [
+        { name: 'id', type: 'INT64' },
+        { name: 'name', type: 'STRING' },
+      ],
+    };
+    const raw = [{ f: [{ v: '9007199254740993' }, { v: 'a' }] }];
+    const job = {
+      getQueryResults: (options: Parameters<typeof bigquery.BigQuery.mergeSchemaWithRows_>[2]) =>
+        Promise.resolve([bigquery.BigQuery.mergeSchemaWithRows_(schema, raw, options), null, {}]),
+    };
+    const native = { projectId: 'p', createQueryJob: () => Promise.resolve([job]) };
+    const result = await (
+      db as unknown as {
+        run(n: unknown, sql: string): Promise<{ rows: unknown[] }>;
+      }
+    ).run(native, 'SELECT id, name FROM t');
+    expect(result.rows).toEqual([{ id: '9007199254740993', name: 'a' }]);
+    expect(JSON.stringify(result.rows)).toBe('[{"id":"9007199254740993","name":"a"}]');
+  });
 });
 
 describe('[3.2] config', () => {

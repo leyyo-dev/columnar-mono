@@ -1,5 +1,7 @@
 import type { HookSet } from '@leyyo/core';
 import {
+  ColumnarAuthenticationError,
+  ColumnarTimeoutError,
   ColumnarBase,
   ColumnarQueryError,
   ColumnarQuotaError,
@@ -22,14 +24,23 @@ export interface FakeClient {
   isClosed: boolean;
 }
 
-/** An error of the fake library, with the kind the fake maps it by. */
-export class FakeLibraryError extends Error {
-  readonly kind: 'query' | 'quota' | 'unavailable' | 'other';
+/** The kinds of error the fake library throws; the fake driver maps them. */
+export type FakeKind = 'query' | 'quota' | 'unavailable' | 'session' | 'auth' | 'timeout' | 'other';
 
-  constructor(kind: 'query' | 'quota' | 'unavailable' | 'other', message = '') {
-    super(message);
-    this.kind = kind;
-  }
+/** An error of the fake library, with the kind the fake maps it by: a native error, like a library's. */
+export type FakeLibraryError = Error & {
+  readonly name: 'FakeLibraryError';
+  readonly kind: FakeKind;
+};
+
+/** Creates an error of the fake library. */
+export function fakeLibraryError(kind: FakeKind, message = ''): FakeLibraryError {
+  return Object.assign(new Error(message), { name: 'FakeLibraryError' as const, kind });
+}
+
+/** Whether `e` is an error of the fake library; matched by its name, like a library's class. */
+function isFakeLibraryError(e: unknown): e is FakeLibraryError {
+  return e instanceof Error && e.name === 'FakeLibraryError';
 }
 
 /** What `.native(...)` gives the fake driver. */
@@ -50,6 +61,10 @@ export class FakeSetup extends ColumnarSetup<
 export class FakeDatabase extends ColumnarBase<FakeClient> {
   /** When set, `open` fails with it. */
   failOpen: Error | undefined;
+  /** When set, `open` waits for it before it gives the client. */
+  openGate: Promise<void> | undefined;
+  /** Every client `open` gave. */
+  readonly opened: FakeClient[] = [];
   /** The options the setup collected. */
   override readonly hasParams: boolean;
   override readonly hasInsert: boolean;
@@ -78,11 +93,14 @@ export class FakeDatabase extends ColumnarBase<FakeClient> {
     return this.resolved();
   }
 
-  protected open(): Promise<FakeClient> {
+  protected async open(): Promise<FakeClient> {
+    await this.openGate;
     if (this.failOpen !== undefined) {
-      return Promise.reject(this.failOpen);
+      throw this.failOpen;
     }
-    return Promise.resolve({ calls: [], inserts: [], isClosed: false });
+    const client: FakeClient = { calls: [], inserts: [], isClosed: false };
+    this.opened.push(client);
+    return client;
   }
 
   protected shut(native: FakeClient): Promise<void> {
@@ -109,17 +127,24 @@ export class FakeDatabase extends ColumnarBase<FakeClient> {
   }
 
   protected errorClassOf(e: unknown): ColumnarErrorClass | undefined {
-    if (!(e instanceof FakeLibraryError)) {
+    if (!isFakeLibraryError(e)) {
       return undefined;
     }
     return e.kind === 'query'
       ? ColumnarQueryError
       : e.kind === 'quota'
         ? ColumnarQuotaError
-        : e.kind === 'unavailable'
+        : e.kind === 'unavailable' || e.kind === 'session'
           ? ColumnarUnavailableError
-          : undefined;
+          : e.kind === 'auth'
+            ? ColumnarAuthenticationError
+            : e.kind === 'timeout'
+              ? ColumnarTimeoutError
+              : undefined;
   }
+
+  protected override readonly isSessionLost = (e: unknown): boolean =>
+    isFakeLibraryError(e) && e.kind === 'session';
 
   /** Gives or throws what the test set for the next call. */
   private _next(native: FakeClient, fallback: unknown): Promise<unknown> {

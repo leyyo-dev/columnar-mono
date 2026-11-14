@@ -4,6 +4,7 @@ import {
   ColumnarDatabaseError,
   ColumnarQueryError,
   ColumnarQuotaError,
+  ColumnarTimeoutError,
   ColumnarUnavailableError,
 } from '@leyyo/columnar';
 import en from '../src/assets/i18n/en.json' with { type: 'json' };
@@ -19,6 +20,7 @@ describe('[2.1] en texts', () => {
       ColumnarDatabaseError,
       ColumnarQueryError,
       ColumnarQuotaError,
+      ColumnarTimeoutError,
       ColumnarUnavailableError,
     ];
     for (const cls of classes) {

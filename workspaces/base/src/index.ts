@@ -15,6 +15,7 @@ export {
   ColumnarDatabaseError,
   ColumnarQueryError,
   ColumnarQuotaError,
+  ColumnarTimeoutError,
   ColumnarUnavailableError,
   type ColumnarErrorClass,
 } from './errors.ts';

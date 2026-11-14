@@ -1,15 +1,18 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { config, connections, Injectable } from '@leyyo/core';
 import '@leyyo/app-infra';
 import { health } from '@leyyo/app-infra';
 import {
+  ColumnarAuthenticationError,
   ColumnarHost,
+  ColumnarQuotaError,
+  ColumnarTimeoutError,
   ColumnarUnavailableError,
   columnars,
   InjectColumnar,
   type ColumnarBase,
 } from '@leyyo/columnar';
-import { FakeDatabase, FakeLibraryError } from './fake.ts';
+import { FakeDatabase, fakeLibraryError, type FakeLibraryError } from './fake.ts';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -42,7 +45,7 @@ describe('[5.1] health checks', () => {
     vi.useFakeTimers();
     config.load({ sources: [{ name: 'test', keys: () => [], get: () => undefined }] });
     const reports = FakeDatabase.create('reports').configure({}).optional().attach();
-    reports.failOpen = new FakeLibraryError('unavailable', 'refused');
+    reports.failOpen = fakeLibraryError('unavailable', 'refused');
     const host = new ColumnarHost();
     await host.connect();
     expect((await health.check()).components['columnar-reports']).toMatchObject({
@@ -61,7 +64,7 @@ describe('[5.1] health checks', () => {
   it('[5.1.4] a required connection that cannot open stops the start', async () => {
     config.load({ sources: [{ name: 'test', keys: () => [], get: () => undefined }] });
     const main = FakeDatabase.create('main').configure({}).attach();
-    main.failOpen = new FakeLibraryError('unavailable', 'refused');
+    main.failOpen = fakeLibraryError('unavailable', 'refused');
     await expect(new ColumnarHost().connect()).rejects.toBeInstanceOf(ColumnarUnavailableError);
   });
 
@@ -80,5 +83,27 @@ describe('[5.1] health checks', () => {
       usedBy: ['EventRepo'],
     });
     await host.close();
+  });
+
+  it('[5.1.6] refused credentials, a timeout or a limit fail that statement only; the connection stays up', async () => {
+    config.load({ sources: [{ name: 'test', keys: () => [], get: () => undefined }] });
+    const cache = FakeDatabase.create('cache').configure({}).optional().attach();
+    const host = new ColumnarHost();
+    await host.connect();
+    onTestFinished(() => host.close());
+    const cases: [FakeLibraryError, unknown, number | undefined][] = [
+      [fakeLibraryError('auth', 'permission denied'), ColumnarAuthenticationError, undefined],
+      [fakeLibraryError('timeout', 'statement timed out'), ColumnarTimeoutError, 504],
+      [fakeLibraryError('quota', 'too many queries'), ColumnarQuotaError, 504],
+    ];
+    for (const [error, cls, status] of cases) {
+      cache.native.next = error;
+      const failure = await cache.execute('SELECT 1').catch((e: unknown) => e);
+      expect(failure, error.message).toBeInstanceOf(cls);
+      expect(failure, error.message).not.toBeInstanceOf(ColumnarUnavailableError);
+      expect((failure as ColumnarTimeoutError).params['$status'], error.message).toBe(status);
+      expect(connections.find('columnar', 'cache')?.isUp, error.message).toBe(true);
+    }
+    await cache.execute('SELECT 1');
   });
 });

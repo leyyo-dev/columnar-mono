@@ -1,0 +1,52 @@
+import type { ProviderFactory } from '@leyyo/core';
+import {
+  HttpClientProvider,
+  HttpClientSetup,
+  type HttpClientReply,
+  type HttpClientRequest,
+  type HttpClientSetupOptions,
+} from '@leyyo/http';
+
+/**
+ * An HTTP client provider that answers what the test gives it and keeps the requests; the tests
+ * of the HTTP drivers (Druid, Pinot) share it.
+ */
+export class FakeProvider extends HttpClientProvider<undefined> {
+  readonly native = undefined;
+  /** The requests that were sent, a streamed body read whole. */
+  readonly sent: (HttpClientRequest & { readonly body?: Uint8Array })[] = [];
+  readonly replies: { status: number; body: unknown }[] = [];
+  private readonly _defaultBody: unknown;
+
+  /** The setup of the fake; `defaultBody` answers (200) when the test gave no reply. */
+  static create(defaultBody: unknown): HttpClientSetup<FakeProvider> {
+    const factory: ProviderFactory<FakeProvider, HttpClientSetupOptions> = (o, n) =>
+      new FakeProvider(n, o, defaultBody);
+    return new HttpClientSetup(undefined, factory);
+  }
+
+  protected constructor(
+    name: string | undefined,
+    options: Readonly<HttpClientSetupOptions>,
+    defaultBody: unknown,
+  ) {
+    super('fake', name, options.client);
+    this._defaultBody = defaultBody;
+  }
+
+  async send(request: HttpClientRequest): Promise<HttpClientReply> {
+    this.sent.push(await this.wholeBody(request));
+    const reply = this.replies.shift() ?? { status: 200, body: this._defaultBody };
+    return {
+      status: reply.status,
+      headers: { 'content-type': 'application/json' },
+      body: new TextEncoder().encode(JSON.stringify(reply.body)),
+    };
+  }
+
+  /** The JSON body of a request that was sent. */
+  requestBodyOf(index: number): unknown {
+    const body = this.sent[index]?.body;
+    return body === undefined ? undefined : JSON.parse(new TextDecoder().decode(body));
+  }
+}

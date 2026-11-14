@@ -6,6 +6,7 @@ import {
   ColumnarQueryError,
   ColumnarQuotaError,
   ColumnarSetup,
+  ColumnarTimeoutError,
   ColumnarUnavailableError,
   type ColumnarErrorClass,
   type ColumnarParams,
@@ -61,8 +62,8 @@ const REASONS: Readonly<Record<string, ColumnarErrorClass>> = {
   jobBackendError: ColumnarUnavailableError,
   jobInternalError: ColumnarUnavailableError,
   tableUnavailable: ColumnarUnavailableError,
-  timeout: ColumnarUnavailableError,
-  stopped: ColumnarUnavailableError,
+  timeout: ColumnarTimeoutError,
+  stopped: ColumnarTimeoutError,
 };
 
 /** HTTP statuses of the API, when an error has no reason. */
@@ -75,18 +76,8 @@ const STATUSES: Readonly<Record<number, ColumnarErrorClass>> = {
   500: ColumnarUnavailableError,
   502: ColumnarUnavailableError,
   503: ColumnarUnavailableError,
-  504: ColumnarUnavailableError,
+  504: ColumnarTimeoutError,
 };
-
-/** Error codes of Node.js sockets. */
-const NETWORK_CODES = new Set([
-  'ECONNREFUSED',
-  'ECONNRESET',
-  'ENOTFOUND',
-  'EHOSTUNREACH',
-  'ETIMEDOUT',
-  'EPIPE',
-]);
 
 /** Messages of the auth library when no credentials are found or they are refused. */
 const AUTH_MESSAGES = [/could not load the default credentials/i, /invalid_grant/i];
@@ -155,6 +146,12 @@ export class ColumnarBigquery extends ColumnarBase<BigQuery, ColumnarBigqueryOpt
     });
   }
 
+  /**
+   * BigQuery takes the parts of the name through its API, never in a statement: any dotted parts (a
+   * project id has dashes), with backticks around them or not; `append` checks how many there are.
+   */
+  protected override readonly tableNamePattern: RegExp = /^[^.]+(?:\.[^.]+)*$/;
+
   protected async append(
     native: BigQuery,
     table: string,
@@ -199,7 +196,7 @@ export class ColumnarBigquery extends ColumnarBase<BigQuery, ColumnarBigqueryOpt
       if (typeof e.code === 'number') {
         return STATUSES[e.code];
       }
-      if (typeof e.code === 'string' && NETWORK_CODES.has(e.code)) {
+      if (this.isNetworkCode(e.code)) {
         return ColumnarUnavailableError;
       }
     }
@@ -220,7 +217,10 @@ export class ColumnarBigquery extends ColumnarBase<BigQuery, ColumnarBigqueryOpt
         : { defaultDataset: { projectId: native.projectId, datasetId: dataset } }),
       ...(queryTimeoutMs === undefined ? {} : { jobTimeoutMs: queryTimeoutMs }),
     });
-    const [rows, , response] = await job.getQueryResults();
+    // INT64 comes back as a string, as in every driver: a number above 2^53 would lose digits.
+    const [rows, , response] = await job.getQueryResults({
+      wrapIntegers: { integerTypeCastFunction: (value: string): string => value },
+    });
     const affected = response?.numDmlAffectedRows;
     return affected === undefined
       ? { rows: rows as R[] }

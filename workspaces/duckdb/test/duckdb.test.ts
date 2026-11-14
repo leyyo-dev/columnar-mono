@@ -1,6 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { DeveloperError } from '@leyyo/core';
 import { config, envSource } from '@leyyo/core';
-import { ColumnarQueryError, ColumnarUnavailableError, columnars } from '@leyyo/columnar';
+import {
+  ColumnarQueryError,
+  ColumnarTimeoutError,
+  ColumnarUnavailableError,
+  columnars,
+} from '@leyyo/columnar';
 import { columnarSuite } from '@leyyo/columnar/testing';
 import { COLUMNAR_DUCKDB_CONFIG, ColumnarDuckdb } from '@leyyo/columnar-duckdb';
 
@@ -58,7 +64,7 @@ describe('[3.1] DuckDB', () => {
       .attach();
     await db.connect();
     await expect(db.execute('SELECT count(*) FROM range(10000000000) a')).rejects.toThrow(
-      ColumnarUnavailableError,
+      ColumnarTimeoutError,
     );
     await db.close();
   });
@@ -69,6 +75,72 @@ describe('[3.1] DuckDB', () => {
       .attach();
     await expect(db.connect()).rejects.toThrow(ColumnarUnavailableError);
     expect(db.isConnected).toBe(false);
+  });
+
+  it('[3.1.6] a table name with SQL in it is refused and changes nothing', async () => {
+    const db = ColumnarDuckdb.create('hostile').configure({ file: ':memory:' }).attach();
+    await db.connect();
+    await db.execute('CREATE TABLE t (id INTEGER)');
+    const error = await db.insert('t LIMIT 0; DROP TABLE t; --', [{ id: 1 }]).then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    expect((error as DeveloperError).code).toBe('leyyo.columnar.invalid-table');
+    await db.insert('T', [{ id: 1 }]);
+    expect((await db.execute('SELECT * FROM t')).rows).toEqual([{ id: 1 }]);
+    await db.close();
+  });
+
+  it('[3.1.7] 64-bit and larger integers come back as strings, also in lists and structs', async () => {
+    const db = ColumnarDuckdb.create('wide').configure({ file: ':memory:' }).attach();
+    await db.connect();
+    const { rows } = await db.execute(
+      "SELECT 9007199254740993::BIGINT AS big, 170141183460469231731687303715884105727::HUGEINT AS huge, 1::INTEGER AS small, [2::BIGINT] AS list, {'n': 3::BIGINT} AS struct",
+    );
+    expect(rows).toEqual([
+      {
+        big: '9007199254740993',
+        huge: '170141183460469231731687303715884105727',
+        small: 1,
+        list: ['2'],
+        struct: { n: '3' },
+      },
+    ]);
+    expect(() => JSON.stringify(rows)).not.toThrow();
+    await db.close();
+  });
+
+  it('[3.1.8] insert refuses a key that is no column of the table and loads nothing', async () => {
+    const db = ColumnarDuckdb.create('keys').configure({ file: ':memory:' }).attach();
+    await db.connect();
+    await db.execute('CREATE TABLE t (id INTEGER)');
+    const error = await db.insert('t', [{ id: 1 }, { id: 2, idd: 3 }]).then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    expect(error).toBeInstanceOf(ColumnarQueryError);
+    expect((error as ColumnarQueryError).params).toMatchObject({ table: 't', columns: ['idd'] });
+    expect((await db.execute('SELECT * FROM t')).rows).toEqual([]);
+    await db.close();
+  });
+
+  it('[3.1.9] a statement that times out stops only itself, not one running beside it', async () => {
+    const db = ColumnarDuckdb.create('beside')
+      .configure({ file: ':memory:', queryTimeoutMs: 300 })
+      .attach();
+    await db.connect();
+    const settled: string[] = [];
+    const slow = db.execute('SELECT count(*) FROM range(10000000000) a').finally(() => {
+      settled.push('slow');
+    });
+    const quick = db.execute('SELECT 42 AS answer').finally(() => {
+      settled.push('quick');
+    });
+    await expect(slow).rejects.toThrow(ColumnarTimeoutError);
+    expect((await quick).rows).toEqual([{ answer: 42 }]);
+    // The quick one did not wait for the slow one, so neither could stop the other.
+    expect(settled).toEqual(['quick', 'slow']);
+    await db.close();
   });
 });
 

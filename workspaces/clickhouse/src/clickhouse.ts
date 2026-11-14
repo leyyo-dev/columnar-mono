@@ -13,6 +13,7 @@ import {
   ColumnarQueryError,
   ColumnarQuotaError,
   ColumnarSetup,
+  ColumnarTimeoutError,
   ColumnarUnavailableError,
   type ColumnarErrorClass,
   type ColumnarParams,
@@ -93,23 +94,13 @@ const CODES: Readonly<Record<string, ColumnarErrorClass>> = {
   '396': ColumnarQuotaError, // TOO_MANY_ROWS_OR_BYTES
   '252': ColumnarQuotaError, // TOO_MANY_PARTS
   '160': ColumnarQuotaError, // TOO_SLOW
-  '159': ColumnarUnavailableError, // TIMEOUT_EXCEEDED
+  '159': ColumnarTimeoutError, // TIMEOUT_EXCEEDED
   '209': ColumnarUnavailableError, // SOCKET_TIMEOUT
   '210': ColumnarUnavailableError, // NETWORK_ERROR
   '279': ColumnarUnavailableError, // ALL_CONNECTION_TRIES_FAILED
-  '394': ColumnarUnavailableError, // QUERY_WAS_CANCELLED
+  '394': ColumnarTimeoutError, // QUERY_WAS_CANCELLED
   '236': ColumnarUnavailableError, // ABORTED
 };
-
-/** Error codes of Node.js sockets. */
-const NETWORK_CODES = new Set([
-  'ECONNREFUSED',
-  'ECONNRESET',
-  'ENOTFOUND',
-  'EHOSTUNREACH',
-  'ETIMEDOUT',
-  'EPIPE',
-]);
 
 /** Messages of the client for a request that timed out or broke. */
 const CONNECTION_MESSAGES = [/^timeout error/i, /socket hang up/i];
@@ -200,7 +191,12 @@ export class ColumnarClickhouse extends ColumnarBase<ClickHouseClient, ColumnarC
     table: string,
     rows: readonly ColumnarRow[],
   ): Promise<void> {
-    await native.insert({ table, values: [...rows], format: 'JSONEachRow' });
+    // The client puts the table into `INSERT INTO <table>` as it is: each part is quoted here.
+    const quoted = table
+      .split('.')
+      .map((p) => `\`${p.replaceAll('\\', '\\\\').replaceAll('`', '\\`')}\``)
+      .join('.');
+    await native.insert({ table: quoted, values: [...rows], format: 'JSONEachRow' });
   }
 
   protected errorClassOf(e: unknown): ColumnarErrorClass | undefined {
@@ -208,7 +204,7 @@ export class ColumnarClickhouse extends ColumnarBase<ClickHouseClient, ColumnarC
       return CODES[e.code];
     }
     const code = this._codeOf(e);
-    if (code !== undefined && NETWORK_CODES.has(code)) {
+    if (this.isNetworkCode(code)) {
       return ColumnarUnavailableError;
     }
     if (e instanceof Error && CONNECTION_MESSAGES.some((i) => i.test(e.message))) {
@@ -225,11 +221,7 @@ export class ColumnarClickhouse extends ColumnarBase<ClickHouseClient, ColumnarC
   private _clientConfig(): ClickHouseClientConfigOptions {
     const { url, user, password, database, queryTimeoutMs } = this.resolved();
     const own = this._library;
-    for (const key of OWN_KEYS) {
-      if ((own as ClickHouseClientConfigOptions)[key] !== undefined) {
-        log.warn(`${key} of .native(...) is overridden by the options`, { database: this.name });
-      }
-    }
+    this.warnOverridden(own, OWN_KEYS);
     const settings = {
       output_format_json_quote_64bit_integers: 1,
       ...own.clickhouse_settings,

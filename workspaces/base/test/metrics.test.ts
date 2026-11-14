@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { config } from '@leyyo/core';
 import { MetricsService } from '@leyyo/app-infra';
 import { columnarMetrics, columnars } from '@leyyo/columnar';
-import { FakeDatabase, FakeLibraryError } from './fake.ts';
+import { FakeDatabase, fakeLibraryError } from './fake.ts';
 
 afterEach(() => {
   columnarMetrics.$testReset();
@@ -19,7 +19,7 @@ describe('[6.1] metrics', () => {
     const db = FakeDatabase.create('main').configure({}).attach();
     await db.connect();
     await db.execute('SELECT id FROM t WHERE id = ?', [7]);
-    db.native.next = new FakeLibraryError('query', 'no such table');
+    db.native.next = fakeLibraryError('query', 'no such table');
     await expect(db.execute('SELECT * FROM missing')).rejects.toThrow();
     await db.insert('events', [{ id: 1 }]);
     await db.ping();

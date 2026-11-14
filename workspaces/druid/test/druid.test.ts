@@ -1,60 +1,25 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { config, DeveloperError, envSource, provider, type ProviderFactory } from '@leyyo/core';
+import { config, DeveloperError, envSource, provider } from '@leyyo/core';
 import {
   ColumnarAuthenticationError,
   ColumnarDatabaseError,
   ColumnarQueryError,
   ColumnarQuotaError,
+  ColumnarTimeoutError,
   ColumnarUnavailableError,
   columnars,
 } from '@leyyo/columnar';
-import {
-  HttpClientProvider,
-  HttpClientSetup,
-  type HttpClientReply,
-  type HttpClientRequest,
-  type HttpClientSetupOptions,
-} from '@leyyo/http';
 import { AxiosProvider } from '@leyyo/http-axios';
 import { COLUMNAR_DRUID_CONFIG, ColumnarDruid } from '@leyyo/columnar-druid';
+import { FakeProvider } from './fake-provider.ts';
 
 // The server tests run against a router when COLUMNAR_DRUID_URL is set (http://host:8888), with _USER
 // and _PASSWORD as the cluster needs; skipped otherwise. Druid has no CREATE TABLE, so the shared suite does not apply.
 const url = process.env['COLUMNAR_DRUID_URL'];
 const env = (key: string): string | undefined => process.env[`COLUMNAR_DRUID_${key}`];
 
-/** Answers what the test gives it, and keeps the requests. */
-class FakeProvider extends HttpClientProvider<undefined> {
-  readonly native = undefined;
-  readonly sent: HttpClientRequest[] = [];
-  readonly replies: { status: number; body: unknown }[] = [];
-
-  static create(): HttpClientSetup<FakeProvider> {
-    const factory: ProviderFactory<FakeProvider, HttpClientSetupOptions> = (o, n) =>
-      new FakeProvider(n, o);
-    return new HttpClientSetup(undefined, factory);
-  }
-
-  protected constructor(name: string | undefined, options: Readonly<HttpClientSetupOptions>) {
-    super('fake', name, options.client);
-  }
-
-  send(request: HttpClientRequest): Promise<HttpClientReply> {
-    this.sent.push(request);
-    const reply = this.replies.shift() ?? { status: 200, body: [{ EXPR$0: 1 }] };
-    return Promise.resolve({
-      status: reply.status,
-      headers: { 'content-type': 'application/json' },
-      body: new TextEncoder().encode(JSON.stringify(reply.body)),
-    });
-  }
-
-  /** The JSON body of a request that was sent. */
-  bodyOf(index: number): unknown {
-    const body = this.sent[index]?.body;
-    return body === undefined ? undefined : JSON.parse(new TextDecoder().decode(body));
-  }
-}
+/** The answer of `SELECT 1`, which the fake gives when the test gave none. */
+const SELECT_ONE = [{ EXPR$0: 1 }];
 
 afterEach(() => {
   columnars.$testReset();
@@ -79,7 +44,7 @@ describe.skipIf(url === undefined)('[2.1] Druid server', () => {
 
 describe('[3.1] Druid without a server', () => {
   it('[3.1.1] posts the statement, typed parameters and the context', async () => {
-    const fake = FakeProvider.create().client({ timeoutMs: 1000 }).attach();
+    const fake = FakeProvider.create(SELECT_ONE).client({ timeoutMs: 1000 }).attach();
     const db = ColumnarDruid.create()
       .configure({ url: 'http://druid:8888', context: { priority: 10 }, queryTimeoutMs: 5000 })
       .attach();
@@ -94,7 +59,7 @@ describe('[3.1] Druid without a server', () => {
     ]);
     expect(result).toEqual({ rows: [{ id: 1, name: 'a' }] });
     expect(fake.sent[1]?.url).toBe('http://druid:8888/druid/v2/sql');
-    expect(fake.bodyOf(1)).toEqual({
+    expect(fake.requestBodyOf(1)).toEqual({
       query: 'SELECT id, name FROM t WHERE id = ? AND f > ?',
       resultFormat: 'object',
       parameters: [
@@ -112,14 +77,14 @@ describe('[3.1] Druid without a server', () => {
   });
 
   it('[3.1.2] maps the error categories of Druid, then the HTTP status', async () => {
-    const fake = FakeProvider.create().client({ timeoutMs: 1000 }).attach();
+    const fake = FakeProvider.create(SELECT_ONE).client({ timeoutMs: 1000 }).attach();
     const db = ColumnarDruid.create().configure({ url: 'http://druid:8888' }).attach();
     await db.connect();
     const cases: [number, unknown, unknown][] = [
       [400, { category: 'INVALID_INPUT', errorMessage: 'Unknown table' }, ColumnarQueryError],
       [429, { category: 'CAPACITY_EXCEEDED' }, ColumnarQuotaError],
-      [504, { category: 'TIMEOUT' }, ColumnarUnavailableError],
-      [500, { category: 'CANCELED' }, ColumnarUnavailableError],
+      [504, { category: 'TIMEOUT' }, ColumnarTimeoutError],
+      [500, { category: 'CANCELED' }, ColumnarTimeoutError],
       [403, { category: 'FORBIDDEN' }, ColumnarAuthenticationError],
       [401, {}, ColumnarAuthenticationError],
       [503, {}, ColumnarUnavailableError],
@@ -132,7 +97,7 @@ describe('[3.1] Druid without a server', () => {
   });
 
   it('[3.1.3] named parameters, other values and insert are refused', async () => {
-    FakeProvider.create().client({ timeoutMs: 1000 }).attach();
+    FakeProvider.create(SELECT_ONE).client({ timeoutMs: 1000 }).attach();
     const db = ColumnarDruid.create().configure({ url: 'http://druid:8888' }).attach();
     await db.connect();
     await expect(db.execute('SELECT 1', { a: 1 })).rejects.toThrow(DeveloperError);
@@ -141,7 +106,7 @@ describe('[3.1] Druid without a server', () => {
   });
 
   it('[3.1.4] sends Basic auth when it is given; Basic auth and a token together are refused', async () => {
-    const fake = FakeProvider.create().client({ timeoutMs: 1000 }).attach();
+    const fake = FakeProvider.create(SELECT_ONE).client({ timeoutMs: 1000 }).attach();
     const db = ColumnarDruid.create()
       .configure({ url: 'http://druid:8888', basicAuth: { user: 'admin', password: 'secret' } })
       .attach();
@@ -161,7 +126,7 @@ describe('[3.1] Druid without a server', () => {
   });
 
   it('[3.1.5] the user and the password of the options go as Basic auth', async () => {
-    const fake = FakeProvider.create().client({ timeoutMs: 1000 }).attach();
+    const fake = FakeProvider.create(SELECT_ONE).client({ timeoutMs: 1000 }).attach();
     const db = ColumnarDruid.create()
       .configure({ url: 'http://druid:8888', user: 'ada', password: 'secret' })
       .attach();

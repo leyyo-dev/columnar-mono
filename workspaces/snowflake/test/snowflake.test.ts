@@ -5,6 +5,7 @@ import {
   ColumnarDatabaseError,
   ColumnarQueryError,
   ColumnarQuotaError,
+  ColumnarTimeoutError,
   ColumnarUnavailableError,
   columnars,
   type ColumnarParams,
@@ -66,6 +67,7 @@ interface Internals {
   _connectionOptions(): ConnectionOptions;
   run(native: unknown, sql: string, params?: ColumnarParams): Promise<ColumnarResult>;
   append(native: unknown, table: string, rows: readonly ColumnarRow[]): Promise<void>;
+  isSessionLost: (e: unknown) => boolean;
 }
 
 describe('[3.1] Snowflake without a server', () => {
@@ -85,7 +87,7 @@ describe('[3.1] Snowflake without a server', () => {
       [error({ code: '100038', sqlState: '22018' }), ColumnarQueryError],
       [error({ code: '003001', sqlState: '42501' }), ColumnarAuthenticationError],
       [error({ code: 390100, sqlState: '08004' }), ColumnarAuthenticationError],
-      [error({ code: '000630', sqlState: '57014' }), ColumnarUnavailableError],
+      [error({ code: '000630', sqlState: '57014' }), ColumnarTimeoutError],
       [error({ code: '000606', sqlState: '57P03' }), ColumnarUnavailableError],
       [error({ code: 401001 }), ColumnarUnavailableError],
       [error({ code: 409008 }), ColumnarQueryError],
@@ -126,7 +128,7 @@ describe('[3.1] Snowflake without a server', () => {
     await internals(db).append(native, 'events', [{ id: 1, kind: 'a' }, { id: 2 }]);
     expect(native.statements.map((i) => [i.sqlText, i.binds])).toEqual([
       [
-        'INSERT INTO events ("id", "kind") VALUES (?, ?)',
+        'INSERT INTO "EVENTS" ("id", "kind") VALUES (?, ?)',
         [
           [1, 'a'],
           [2, null],
@@ -150,6 +152,7 @@ describe('[3.1] Snowflake without a server', () => {
       .native({ timeout: 5000, application: 'leyyo', ...{ account: 'other' } })
       .attach();
     expect(internals(db)._connectionOptions()).toEqual({
+      clientSessionKeepAlive: true,
       account: 'acme',
       username: 'ada',
       password: 'secret',
@@ -157,6 +160,33 @@ describe('[3.1] Snowflake without a server', () => {
       timeout: 5000,
       application: 'leyyo',
     });
+  });
+
+  it('[3.1.7] insert quotes each part of the table, uppercased as Snowflake resolves it', async () => {
+    const db = ColumnarSnowflake.create().configure({ account: 'x' }).attach();
+    const native = new FakeConnection();
+    await internals(db).append(native, 'analytics.Events', [{ id: 1 }]);
+    await internals(db).append(native, 'x" (id) SELECT 1 --', [{ id: 1 }]);
+    expect(native.statements.map((i) => i.sqlText)).toEqual([
+      'INSERT INTO "ANALYTICS"."EVENTS" ("id") VALUES (?)',
+      'INSERT INTO "X"" (ID) SELECT 1 --" ("id") VALUES (?)',
+    ]);
+  });
+
+  it('[3.1.8] keeps the session alive, and renews a lost one for the next call', () => {
+    const db = ColumnarSnowflake.create().configure({ account: 'x' }).attach();
+    expect(internals(db)._connectionOptions()).toMatchObject({ clientSessionKeepAlive: true });
+    const off = ColumnarSnowflake.create('off')
+      .configure({ account: 'x' })
+      .native({ clientSessionKeepAlive: false })
+      .attach();
+    expect(internals(off)._connectionOptions()).toMatchObject({ clientSessionKeepAlive: false });
+    const lost = internals(db).isSessionLost;
+    for (const code of ['390111', '390112', '390114', 390104, 407002]) {
+      expect(lost(Object.assign(new Error('gone'), { code })), String(code)).toBe(true);
+    }
+    expect(lost(Object.assign(new Error('denied'), { code: '390100' }))).toBe(false);
+    expect(lost('390111')).toBe(false);
   });
 });
 

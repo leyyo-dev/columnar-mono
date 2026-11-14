@@ -170,14 +170,32 @@ interface ColumnarResult<R> {
   `EXPLAIN` (after comments) as a query in `JSONEachRow`, anything else as a command. 64-bit
   integers come back as strings by default (`output_format_json_quote_64bit_integers`), so no
   digit is lost.
+- `insert` takes a table name of one to three dotted parts, each `[A-Za-z_][A-Za-z0-9_$]*`
+  (`leyyo.columnar.invalid-table` otherwise, checked in the base; BigQuery widens it with
+  `tableNamePattern`, as it never puts the name into a statement). Drivers quote each part in
+  their dialect, folded as the database folds unquoted names, so the name is never part of the
+  statement's text.
 - `insert` is the bulk path every analytical database has and wants: ClickHouse's `insert` with
   `JSONEachRow`, DuckDB's appender, BigQuery's `insertAll` / Storage Write, Snowflake's and
   Databricks' multi-row `INSERT`, Druid's `INSERT ... SELECT` from inline data. Rows are plain
   objects keyed by column name.
 - Long-running queries (BigQuery jobs, Snowflake async, Redshift Data API statements) are awaited
-  inside `execute`; `queryTimeoutMs` bounds the wait and cancels the job.
-- Rows come back as the library gives them; only the envelope is the same. `insert` takes the rows
-  keyed by column name; a missing column gets its default.
+  inside `execute`; `queryTimeoutMs` bounds the wait and cancels the job. The Data API is polled
+  until a deadline also without it (5 minutes, 30 seconds for the check of `connect`).
+- Rows come back as the library gives them; only the envelope is the same, and 64-bit and wider
+  integers are strings in every driver (ClickHouse quotes them, BigQuery casts INT64 with
+  `wrapIntegers`, DuckDB turns its `bigint`s into text), so a result is plain JSON. `insert` takes
+  the rows keyed by column name; a missing column gets its default, and DuckDB, whose appender
+  takes values by position, refuses a key that is no column (`ColumnarQueryError`).
+- A DuckDB statement with `queryTimeoutMs` runs on a connection of its own: an interrupt stops
+  whatever its connection runs, so on the shared one it could stop another caller's statement.
+- `connect` keeps its open in flight: a second `connect` shares it, and `close` waits for it and
+  closes the client it gives, so an open that ends after a close leaves nothing behind.
+- A driver with a long-lived session (Snowflake, Databricks) tells a lost one apart
+  (`isSessionLost`); the base then opens a new client once for every call that saw it lost and
+  runs the statement again when it only reads (`SELECT`, `SHOW`, `DESCRIBE`, `EXPLAIN`); a write
+  or an insert fails, and the next call uses the new client. Snowflake also keeps its session
+  alive with a heartbeat (`clientSessionKeepAlive`, which `.native(...)` may turn off).
 - Everything else (streams, result pages, job objects, `COPY`/stage loads) goes through `native`;
   its errors are the library's, `mapError` maps them.
 
@@ -186,13 +204,14 @@ interface ColumnarResult<R> {
 One class per kind (`err.1.2`), in `@leyyo/columnar`, extending the base classes of
 `@leyyo/core`. No class carries a code (`err.1.1`).
 
-| Class                         | Extends                   | When                                                                                |
-| ----------------------------- | ------------------------- | ----------------------------------------------------------------------------------- |
-| `ColumnarUnavailableError`    | `ServiceUnavailableError` | the server or the API cannot be reached, the connection broke, the query timed out  |
-| `ColumnarAuthenticationError` | `ServiceUnavailableError` | the credentials were refused or have no right to the project, warehouse or database |
-| `ColumnarQuotaError`          | `TooManyRequestsError`    | a rate limit, a quota, a concurrency or slot limit, a memory or bytes-scanned limit |
-| `ColumnarQueryError`          | `BaseError`               | the statement is wrong: syntax, unknown table or column, wrong types                |
-| `ColumnarDatabaseError`       | `BaseError`               | any other failure of the database or its library                                    |
+| Class                         | Extends                   | When                                                                                                                              |
+| ----------------------------- | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `ColumnarUnavailableError`    | `ServiceUnavailableError` | the server or the API cannot be reached, the connection broke; the only class that marks a connection down                        |
+| `ColumnarTimeoutError`        | `GatewayTimeoutError`     | one statement did not finish in time, or was cancelled for it                                                                     |
+| `ColumnarAuthenticationError` | `BaseError`               | the credentials were refused or have no right to the project, warehouse or database (500, a problem of the setup)                 |
+| `ColumnarQuotaError`          | `GatewayTimeoutError`     | a rate limit, a quota, a concurrency or slot limit, a memory or bytes-scanned limit; the database throttled, not the caller (504) |
+| `ColumnarQueryError`          | `BaseError`               | the statement is wrong: syntax, unknown table or column, wrong types                                                              |
+| `ColumnarDatabaseError`       | `BaseError`               | any other failure of the database or its library                                                                                  |
 
 - Params: `database` (the connection name) and `op` (`execute`, `insert`, `connect`, `close` or
   what the caller gives `mapError`). Never the values of the parameters or rows.

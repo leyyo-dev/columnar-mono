@@ -39,6 +39,10 @@ standard TC39 decorators, `@leyyo/core` imported first.
 - A driver implements `run` and `append` (the bulk path behind `insert`), and maps the errors of
   its library to the error classes of `@leyyo/columnar` in `errorClassOf`, by code where the
   library gives one.
+- The base gives drivers `isNetworkCode(code)` (the socket codes of Node.js) and
+  `warnOverridden(library, keys, path?)` (the fields of `.native(...)` the options win over), so
+  drivers keep no copies of them. The tests of the HTTP drivers share the fake HTTP provider of
+  `workspaces/druid/test/fake-provider.ts`.
 - When the application has imported `@leyyo/app-infra`, `ColumnarHost` registers a non-critical
   health check per connection (`columnar-<name>`, running `ping()`, `SELECT 1`); the package never
   loads it itself. `@leyyo/app-infra` is an optional peer dependency of the base. The host also

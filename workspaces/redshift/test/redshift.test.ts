@@ -5,6 +5,7 @@ import {
   ColumnarDatabaseError,
   ColumnarQueryError,
   ColumnarQuotaError,
+  ColumnarTimeoutError,
   ColumnarUnavailableError,
   columnars,
 } from '@leyyo/columnar';
@@ -201,7 +202,7 @@ describe('[4.1] Redshift Data API without a server', () => {
     await db.connect();
     await expect(db.execute('SELECT * FROM nope')).rejects.toThrow(ColumnarQueryError);
     await expect(db.execute('SELECT * FROM t')).rejects.toThrow(ColumnarAuthenticationError);
-    await expect(db.execute('SELECT 1')).rejects.toThrow(ColumnarUnavailableError);
+    await expect(db.execute('SELECT 1')).rejects.toThrow(ColumnarTimeoutError);
     const error = await db.insert('t', [{ id: 1 }]).then(
       () => undefined,
       (e: unknown) => e,
@@ -219,7 +220,7 @@ describe('[4.1] Redshift Data API without a server', () => {
       .configure({ ...DATA, queryTimeoutMs: 20 })
       .attach();
     await db.connect();
-    await expect(db.execute('SELECT slow()')).rejects.toThrow(ColumnarUnavailableError);
+    await expect(db.execute('SELECT slow()')).rejects.toThrow(ColumnarTimeoutError);
     expect(sent.some((i) => i.name === CancelStatementCommand.name)).toBe(true);
   });
 
@@ -235,7 +236,7 @@ describe('[4.1] Redshift Data API without a server', () => {
       { id: 2, at: null },
     ]);
     expect(sent.at(-2)?.input).toMatchObject({
-      Sql: 'INSERT INTO events ("id", "kind", "at") VALUES (:p0, :p1, :p2), (:p3, DEFAULT, NULL)',
+      Sql: 'INSERT INTO "events" ("id", "kind", "at") VALUES (:p0, :p1, :p2), (:p3, DEFAULT, NULL)',
       Parameters: [
         { name: 'p0', value: '1' },
         { name: 'p1', value: 'a' },
@@ -263,6 +264,44 @@ describe('[4.1] Redshift Data API without a server', () => {
       .attach();
     await expect(both.connect()).rejects.toThrow(DeveloperError);
   });
+
+  it('[4.1.8] insert quotes each part of the table, lowercased as Redshift folds it', async () => {
+    const { sent } = fakeDataApi([
+      { statuses: ['FINISHED'], pages: [] },
+      { statuses: ['FINISHED'], resultRows: 1 },
+    ]);
+    const db = ColumnarRedshift.create().configure(DATA).attach();
+    await db.connect();
+    await db.insert('Analytics.Events', [{ id: 1 }]);
+    expect(sent.at(-2)?.input).toMatchObject({
+      Sql: 'INSERT INTO "analytics"."events" ("id") VALUES (:p0)',
+    });
+    const count = sent.length;
+    const error = await db.insert('events (id) SELECT 1; --', [{ id: 1 }]).then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    expect((error as DeveloperError).code).toBe('leyyo.columnar.invalid-table');
+    expect(sent).toHaveLength(count);
+  });
+
+  it('[4.1.9] without queryTimeoutMs the Data API still stops polling at a deadline', async () => {
+    vi.useFakeTimers();
+    try {
+      const { sent } = fakeDataApi([{ statuses: ['STARTED'] }]);
+      const db = ColumnarRedshift.create().configure(DATA).attach();
+      const error = db.connect().then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+      await vi.advanceTimersByTimeAsync(31_000);
+      expect(await error).toBeInstanceOf(ColumnarTimeoutError);
+      expect(sent.some((i) => i.name === CancelStatementCommand.name)).toBe(true);
+      expect(db.isConnected).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('[4.2] Redshift errors', () => {
@@ -281,7 +320,8 @@ describe('[4.2] Redshift errors', () => {
       [error({ code: '42501' }), ColumnarAuthenticationError],
       [error({ code: '28000' }), ColumnarAuthenticationError],
       [error({ code: '53300' }), ColumnarQuotaError],
-      [error({ code: '57014' }), ColumnarUnavailableError],
+      [error({ code: '57014' }), ColumnarTimeoutError],
+      [error({ name: 'QueryTimeoutException' }), ColumnarTimeoutError],
       [error({ code: 'ECONNREFUSED' }), ColumnarUnavailableError],
       [error({ name: 'ActiveStatementsExceededException' }), ColumnarQuotaError],
       [error({ name: 'AccessDeniedException' }), ColumnarAuthenticationError],

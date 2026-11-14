@@ -1,10 +1,11 @@
-import { DeveloperError, logger, type HookSet } from '@leyyo/core';
+import { DeveloperError, type HookSet } from '@leyyo/core';
 import {
   ColumnarAuthenticationError,
   ColumnarBase,
   ColumnarQueryError,
   ColumnarQuotaError,
   ColumnarSetup,
+  ColumnarTimeoutError,
   ColumnarUnavailableError,
   type ColumnarErrorClass,
   type ColumnarParams,
@@ -54,23 +55,21 @@ export class ColumnarSnowflakeSetup extends ColumnarSetup<
   ColumnarSnowflakeNative
 > {}
 
-const log = logger.named('leyyo.columnar.snowflake');
-
 // The SDK writes a log file of its own by default; its errors reach the caller, mapped.
 snowflake.configure({ logLevel: 'OFF' });
 
 /** Error codes of the Snowflake server and their classes; they win over the SQLSTATE. */
 const SERVER_CODES: Readonly<Record<string, ColumnarErrorClass>> = {
   '000606': ColumnarUnavailableError, // no active warehouse
-  '000604': ColumnarUnavailableError, // statement canceled
-  '000630': ColumnarUnavailableError, // statement or warehouse timeout
+  '000604': ColumnarTimeoutError, // statement canceled
+  '000630': ColumnarTimeoutError, // statement or warehouse timeout
   '003001': ColumnarAuthenticationError, // insufficient privileges
 };
 
 /** SQLSTATE classes, the first two characters, and single codes. */
 const SQL_STATES: Readonly<Record<string, ColumnarErrorClass>> = {
   '42501': ColumnarAuthenticationError,
-  '57014': ColumnarUnavailableError,
+  '57014': ColumnarTimeoutError,
   '08001': ColumnarUnavailableError,
   '08': ColumnarAuthenticationError,
   '28': ColumnarAuthenticationError,
@@ -84,6 +83,12 @@ const SDK_NETWORK_CODES = new Set([401001, 401002, 401003, 402001, 402002]);
 
 /** Error codes of the SDK for values it cannot bind. */
 const SDK_BIND_CODES = new Set([409007, 409008]);
+
+/**
+ * Codes of a session that is gone: invalid token (`390104`), gone session (`390111`), expired
+ * session or master token (`390112`, `390114`), and the SDK's terminated connection (`407002`).
+ */
+const SESSION_LOST_CODES = new Set(['390104', '390111', '390112', '390114', '407002']);
 
 /** The first number of the server's login errors (`390100` wrong password, `390144` bad JWT, ...). */
 const LOGIN_CODE = /^390\d{3}$/;
@@ -157,6 +162,17 @@ export class ColumnarSnowflake extends ColumnarBase<Connection, ColumnarSnowflak
       : { rows: rows as R[] };
   }
 
+  /**
+   * A table name quoted part by part, uppercased as Snowflake resolves an unquoted name, so it means
+   * the same table and nothing in it can change the statement.
+   */
+  private _tableOf(table: string): string {
+    return table
+      .split('.')
+      .map((p) => `"${p.toUpperCase().replaceAll('"', '""')}"`)
+      .join('.');
+  }
+
   protected async append(
     native: Connection,
     table: string,
@@ -167,7 +183,11 @@ export class ColumnarSnowflake extends ColumnarBase<Connection, ColumnarSnowflak
     const names = columns.map((c) => `"${c.replaceAll('"', '""')}"`).join(', ');
     const marks = columns.map(() => '?').join(', ');
     const binds = rows.map((r) => columns.map((c) => (r[c] ?? null) as Bind));
-    await this._execute(native, `INSERT INTO ${table} (${names}) VALUES (${marks})`, binds);
+    await this._execute(
+      native,
+      `INSERT INTO ${this._tableOf(table)} (${names}) VALUES (${marks})`,
+      binds,
+    );
   }
 
   protected errorClassOf(e: unknown): ColumnarErrorClass | undefined {
@@ -204,6 +224,16 @@ export class ColumnarSnowflake extends ColumnarBase<Connection, ColumnarSnowflak
     return undefined;
   }
 
+  protected override readonly isSessionLost = (e: unknown): boolean => {
+    if (typeof e !== 'object' || e === null || !('code' in e)) {
+      return false;
+    }
+    const code = e.code;
+    return (
+      (typeof code === 'string' || typeof code === 'number') && SESSION_LOST_CODES.has(String(code))
+    );
+  };
+
   /** Runs one statement and gives its rows and the count of rows it changed. */
   private _execute(
     native: Connection,
@@ -234,12 +264,10 @@ export class ColumnarSnowflake extends ColumnarBase<Connection, ColumnarSnowflak
     const { account, user, password, warehouse, database, schema, role, authenticator } =
       this.resolved();
     const library = this._library as Partial<ConnectionOptions>;
-    for (const key of OWN_KEYS) {
-      if (library[key] !== undefined) {
-        log.warn(`${key} of .native(...) is overridden by the options`, { database: this.name });
-      }
-    }
+    this.warnOverridden(library, OWN_KEYS);
     return {
+      // A heartbeat keeps the session alive while the connection idles; .native(...) may turn it off.
+      clientSessionKeepAlive: true,
       ...this._library,
       account,
       ...(user === undefined ? {} : { username: user }),

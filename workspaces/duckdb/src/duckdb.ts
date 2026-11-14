@@ -12,6 +12,7 @@ import {
   ColumnarQueryError,
   ColumnarQuotaError,
   ColumnarSetup,
+  ColumnarTimeoutError,
   ColumnarUnavailableError,
   type ColumnarErrorClass,
   type ColumnarParams,
@@ -55,7 +56,7 @@ const TYPES: Readonly<Record<string, ColumnarErrorClass>> = {
   Constraint: ColumnarQueryError,
   'Out of Memory': ColumnarQuotaError,
   IO: ColumnarUnavailableError,
-  INTERRUPT: ColumnarUnavailableError,
+  INTERRUPT: ColumnarTimeoutError,
   Permission: ColumnarAuthenticationError,
 };
 
@@ -68,7 +69,10 @@ const VALUE_MESSAGES = [/^input is not /i, /could not be found/i];
  * A DuckDB database in a file or in memory, inside the process:
  * `ColumnarDuckdb.create().configure(COLUMNAR_DUCKDB_CONFIG).attach()` reads `COLUMNAR_DUCKDB_*`,
  * `.configure({ file: ':memory:' })` takes the options. Parameters are `?` or `$1` (an array) or
- * `$name` (an object); `insert` goes through DuckDB's appender.
+ * `$name` (an object); `insert` goes through DuckDB's appender and refuses a key that is no column
+ * of the table. 64-bit and larger integers come back as strings. With `queryTimeoutMs` every
+ * statement runs on a connection of its own (state of a connection, such as `SET` or a temporary
+ * table, does not carry from one statement to the next); without it they share one.
  */
 export class ColumnarDuckdb extends ColumnarBase<DuckDBConnection, ColumnarDuckdbOptions> {
   private readonly _library: ColumnarDuckdbNative;
@@ -127,10 +131,10 @@ export class ColumnarDuckdb extends ColumnarBase<DuckDBConnection, ColumnarDuckd
     params?: ColumnarParams,
   ): Promise<ColumnarResult<R>> {
     const values = params as DuckDBValue[] | Record<string, DuckDBValue> | undefined;
-    const reader = await this._withTimeout(native, () => native.runAndReadAll(sql, values));
+    const reader = await this._withTimeout(native, (c) => c.runAndReadAll(sql, values));
     switch (reader.returnType) {
       case ResultReturnType.QUERY_RESULT:
-        return { rows: reader.getRowObjectsJS() as R[] };
+        return { rows: reader.getRowObjectsJS().map((r) => this._textIntegers(r)) as R[] };
       case ResultReturnType.CHANGED_ROWS:
         return { rows: [], affected: reader.rowsChanged };
       case ResultReturnType.NOTHING:
@@ -145,8 +149,16 @@ export class ColumnarDuckdb extends ColumnarBase<DuckDBConnection, ColumnarDuckd
     rows: readonly ColumnarRow[],
   ): Promise<void> {
     // The appender takes values by position, so the column names come from the table.
-    const columns = (await native.runAndReadAll(`SELECT * FROM ${table} LIMIT 0`)).columnNames();
     const parts = table.split('.');
+    // DuckDB names are not case-sensitive, quoted or not; quoting keeps the name a name.
+    const quoted = parts.map((p) => `"${p.replaceAll('"', '""')}"`).join('.');
+    const columns = (await native.runAndReadAll(`SELECT * FROM ${quoted} LIMIT 0`)).columnNames();
+    // The appender takes values by position: a key that is no column would be dropped silently.
+    const known = new Set(columns);
+    const unknown = [...new Set(rows.flatMap((r) => Object.keys(r)))].filter((k) => !known.has(k));
+    if (unknown.length > 0) {
+      throw new ColumnarQueryError({ database: this.name, op: 'insert', table, columns: unknown });
+    }
     const appender = await native.createAppender(
       parts.at(-1) ?? table,
       parts.at(-2) ?? null,
@@ -190,19 +202,52 @@ export class ColumnarDuckdb extends ColumnarBase<DuckDBConnection, ColumnarDuckd
     appender.endRow();
   }
 
-  /** Runs a statement, interrupted when it takes longer than `queryTimeoutMs`. */
-  private async _withTimeout<T>(native: DuckDBConnection, call: () => Promise<T>): Promise<T> {
-    const timeoutMs = this.queryTimeoutMs;
-    if (timeoutMs === undefined) {
-      return call();
+  /**
+   * A value as `execute` gives it: 64-bit and larger integers (`BIGINT`, `HUGEINT`, ...), which the
+   * library gives as `bigint`, become strings, as in every driver; lists and structs are walked.
+   */
+  private _textIntegers(value: unknown): unknown {
+    if (typeof value === 'bigint') {
+      return value.toString();
     }
+    if (Array.isArray(value)) {
+      return value.map((i) => this._textIntegers(i));
+    }
+    if (
+      typeof value === 'object' &&
+      value !== null &&
+      Object.getPrototypeOf(value) === Object.prototype
+    ) {
+      return Object.fromEntries(
+        Object.entries(value).map(([key, i]) => [key, this._textIntegers(i)]),
+      );
+    }
+    return value;
+  }
+
+  /**
+   * Runs a statement. With `queryTimeoutMs` it runs on a connection of its own, interrupted and
+   * closed when it takes longer: an interrupt stops whatever its connection runs, so on the shared
+   * one it could stop another caller's statement.
+   */
+  private async _withTimeout<T>(
+    native: DuckDBConnection,
+    call: (connection: DuckDBConnection) => Promise<T>,
+  ): Promise<T> {
+    const timeoutMs = this.queryTimeoutMs;
+    const instance = this._instance;
+    if (timeoutMs === undefined || instance === undefined) {
+      return call(native);
+    }
+    const own = await instance.connect();
     const timer = setTimeout(() => {
-      native.interrupt();
+      own.interrupt();
     }, timeoutMs);
     try {
-      return await call();
+      return await call(own);
     } finally {
       clearTimeout(timer);
+      own.closeSync();
     }
   }
 }
