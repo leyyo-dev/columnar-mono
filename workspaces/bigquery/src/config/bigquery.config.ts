@@ -1,4 +1,4 @@
-import { Alias, Config, Field } from '@leyyo/core';
+import { Alias, Config, Field, Sealed } from '@leyyo/core';
 import type { ColumnarOptions } from '@leyyo/columnar';
 
 /** The FQN of `ColumnarBigqueryConfig`, its token in `.configure(...)`. */
@@ -31,13 +31,13 @@ export interface ColumnarBigqueryOptions extends ColumnarOptions {
 @Config(COLUMNAR_BIGQUERY_CONFIG, { prefix: 'COLUMNAR_BIGQUERY', onDemand: true })
 export class ColumnarBigqueryConfig implements ColumnarBigqueryOptions {
   /** `COLUMNAR_BIGQUERY_PROJECT_ID`, else `GOOGLE_CLOUD_PROJECT`: the Google Cloud project. */
-  @Field('text | undefined') @Alias('GOOGLE_CLOUD_PROJECT') projectId: string | undefined;
+  @Field('text | undefined') @Alias('GOOGLE_CLOUD_PROJECT') @Sealed() projectId: string | undefined;
   /** `COLUMNAR_BIGQUERY_LOCATION`: where the jobs run; BigQuery's default when missing. */
-  @Field('text | undefined') location: string | undefined;
+  @Field('text | undefined') @Sealed() location: string | undefined;
   /** `COLUMNAR_BIGQUERY_DATASET`: the dataset of tables named without one. */
-  @Field('text | undefined') dataset: string | undefined;
+  @Field('text | undefined') @Sealed() dataset: string | undefined;
   /** `COLUMNAR_BIGQUERY_API_ENDPOINT`: another endpoint, e.g. the emulator's; Google's when missing. */
-  @Field('text | undefined') apiEndpoint: string | undefined;
+  @Field('text | undefined') @Sealed() apiEndpoint: string | undefined;
   /** `COLUMNAR_BIGQUERY_QUERY_TIMEOUT_MS`: how long a statement may run; no limit when missing. */
   @Field('integer | undefined') queryTimeoutMs: number | undefined;
 }

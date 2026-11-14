@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { config, ConfigLoadError, DeveloperError, envSource } from '@leyyo/core';
+import { config, ConfigLoadError, DeveloperError, envSource, registry, Sealed } from '@leyyo/core';
 import {
   ColumnarAuthenticationError,
   ColumnarDatabaseError,
@@ -16,6 +16,7 @@ import { columnarSuite } from '@leyyo/columnar/testing';
 import {
   COLUMNAR_SNOWFLAKE_CONFIG,
   ColumnarSnowflake,
+  ColumnarSnowflakeConfig,
   type ColumnarSnowflakeOptions,
 } from '@leyyo/columnar-snowflake';
 import type { ConnectionOptions, StatementOption } from 'snowflake-sdk';
@@ -232,5 +233,24 @@ describe('[3.2] config', () => {
     const db = ColumnarSnowflake.create().configure(COLUMNAR_SNOWFLAKE_CONFIG).attach();
     config.load({ sources: [envSource()] });
     await expect(db.connect()).rejects.toBeInstanceOf(ConfigLoadError);
+  });
+});
+
+describe('[3.3] sealed fields', () => {
+  it('[3.3.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+    const sealed = registry
+      .decoratorsOf(ColumnarSnowflakeConfig, { def: registry.get(Sealed) })
+      .map((e) => e.member)
+      .sort();
+    expect(sealed).toEqual([
+      'account',
+      'authenticator',
+      'database',
+      'password',
+      'role',
+      'schema',
+      'user',
+      'warehouse',
+    ]);
   });
 });

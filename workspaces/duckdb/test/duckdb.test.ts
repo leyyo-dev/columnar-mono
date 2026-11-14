@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DeveloperError } from '@leyyo/core';
-import { config, envSource } from '@leyyo/core';
+import { config, envSource, registry, Sealed } from '@leyyo/core';
 import {
   ColumnarQueryError,
   ColumnarTimeoutError,
@@ -8,7 +8,11 @@ import {
   columnars,
 } from '@leyyo/columnar';
 import { columnarSuite } from '@leyyo/columnar/testing';
-import { COLUMNAR_DUCKDB_CONFIG, ColumnarDuckdb } from '@leyyo/columnar-duckdb';
+import {
+  COLUMNAR_DUCKDB_CONFIG,
+  ColumnarDuckdb,
+  ColumnarDuckdbConfig,
+} from '@leyyo/columnar-duckdb';
 
 // DuckDB runs in memory, so the shared suite always runs.
 columnarSuite(2, {
@@ -181,5 +185,15 @@ describe('[3.2] config', () => {
     );
     expect(rows).toEqual([{ value: '2' }]);
     await db.close();
+  });
+});
+
+describe('[3.3] sealed fields', () => {
+  it('[3.3.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+    const sealed = registry
+      .decoratorsOf(ColumnarDuckdbConfig, { def: registry.get(Sealed) })
+      .map((e) => e.member)
+      .sort();
+    expect(sealed).toEqual(['file', 'isReadOnly']);
   });
 });

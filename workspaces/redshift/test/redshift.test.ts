@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { config, ConfigLoadError, DeveloperError, envSource } from '@leyyo/core';
+import { config, ConfigLoadError, DeveloperError, envSource, registry, Sealed } from '@leyyo/core';
 import {
   ColumnarAuthenticationError,
   ColumnarDatabaseError,
@@ -13,8 +13,9 @@ import { columnarSuite } from '@leyyo/columnar/testing';
 import {
   COLUMNAR_REDSHIFT_CONFIG,
   ColumnarRedshift,
-  redshiftData,
+  ColumnarRedshiftConfig,
   type ColumnarRedshiftOptions,
+  redshiftData,
   type RedshiftPoolConfig,
 } from '@leyyo/columnar-redshift';
 
@@ -478,5 +479,29 @@ describe('[4.4] config', () => {
       (e: unknown) => e,
     );
     expect((error as DeveloperError).code).toBe('leyyo.columnar.redshift.missing-host');
+  });
+});
+
+describe('[4.5] sealed fields', () => {
+  it('[4.5.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+    const sealed = registry
+      .decoratorsOf(ColumnarRedshiftConfig, { def: registry.get(Sealed) })
+      .map((e) => e.member)
+      .sort();
+    expect(sealed).toEqual([
+      'clusterIdentifier',
+      'database',
+      'dbUser',
+      'endpoint',
+      'host',
+      'mode',
+      'password',
+      'port',
+      'region',
+      'secretArn',
+      'ssl',
+      'user',
+      'workgroupName',
+    ]);
   });
 });

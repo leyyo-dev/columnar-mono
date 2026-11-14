@@ -1,4 +1,4 @@
-import { Config, Field, Secret } from '@leyyo/core';
+import { Config, Field, Sealed, Secret } from '@leyyo/core';
 import type { ColumnarOptions } from '@leyyo/columnar';
 
 /** The FQN of `ColumnarClickhouseConfig`, its token in `.configure(...)`. */
@@ -27,13 +27,13 @@ export interface ColumnarClickhouseOptions extends ColumnarOptions {
 @Config(COLUMNAR_CLICKHOUSE_CONFIG, { prefix: 'COLUMNAR_CLICKHOUSE', onDemand: true })
 export class ColumnarClickhouseConfig implements ColumnarClickhouseOptions {
   /** `COLUMNAR_CLICKHOUSE_URL`: the URL of the HTTP interface. */
-  @Field('text') url!: string;
+  @Field('text') @Sealed() url!: string;
   /** `COLUMNAR_CLICKHOUSE_USER`: the user; the server's `default` when missing. */
-  @Field('text | undefined') user: string | undefined;
+  @Field('text | undefined') @Sealed() user: string | undefined;
   /** `COLUMNAR_CLICKHOUSE_PASSWORD`: the password of the user. */
-  @Field('text | undefined') @Secret() password: string | undefined;
+  @Field('text | undefined') @Secret() @Sealed() password: string | undefined;
   /** `COLUMNAR_CLICKHOUSE_DATABASE`: the database of the statements; the user's default when missing. */
-  @Field('text | undefined') database: string | undefined;
+  @Field('text | undefined') @Sealed() database: string | undefined;
   /** `COLUMNAR_CLICKHOUSE_QUERY_TIMEOUT_MS`: how long a statement may run; no limit when missing. */
   @Field('integer | undefined') queryTimeoutMs: number | undefined;
 }

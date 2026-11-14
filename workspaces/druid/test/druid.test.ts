@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { config, DeveloperError, envSource, provider } from '@leyyo/core';
+import { config, DeveloperError, envSource, provider, registry, Sealed } from '@leyyo/core';
 import {
   ColumnarAuthenticationError,
   ColumnarDatabaseError,
@@ -10,7 +10,7 @@ import {
   columnars,
 } from '@leyyo/columnar';
 import { AxiosProvider } from '@leyyo/http-axios';
-import { COLUMNAR_DRUID_CONFIG, ColumnarDruid } from '@leyyo/columnar-druid';
+import { COLUMNAR_DRUID_CONFIG, ColumnarDruid, ColumnarDruidConfig } from '@leyyo/columnar-druid';
 import { FakeProvider } from './fake-provider.ts';
 
 // The server tests run against a router when COLUMNAR_DRUID_URL is set (http://host:8888), with _USER
@@ -164,5 +164,15 @@ describe('[4.1] config', () => {
       user: 'ada',
       password: 'secret',
     });
+  });
+});
+
+describe('[4.2] sealed fields', () => {
+  it('[4.2.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+    const sealed = registry
+      .decoratorsOf(ColumnarDruidConfig, { def: registry.get(Sealed) })
+      .map((e) => e.member)
+      .sort();
+    expect(sealed).toEqual(['password', 'url', 'user']);
   });
 });

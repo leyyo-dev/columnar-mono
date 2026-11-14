@@ -1,4 +1,4 @@
-import { Config, Field, Secret } from '@leyyo/core';
+import { Config, Field, Sealed, Secret } from '@leyyo/core';
 import type { BasicAuthProvider, BasicCredentials, TokenProvider } from '@leyyo/http';
 import type { ColumnarOptions } from '@leyyo/columnar';
 
@@ -44,11 +44,11 @@ export interface ColumnarDruidOptions extends ColumnarDruidConf {
 @Config(COLUMNAR_DRUID_CONFIG, { prefix: 'COLUMNAR_DRUID', onDemand: true })
 export class ColumnarDruidConfig implements ColumnarDruidConf {
   /** `COLUMNAR_DRUID_URL`: the address of the router or a broker. */
-  @Field('text') url!: string;
+  @Field('text') @Sealed() url!: string;
   /** `COLUMNAR_DRUID_USER`: the user of Basic auth; none when missing. */
-  @Field('text | undefined') user: string | undefined;
+  @Field('text | undefined') @Sealed() user: string | undefined;
   /** `COLUMNAR_DRUID_PASSWORD`: the password of Basic auth. */
-  @Field('text | undefined') @Secret() password: string | undefined;
+  @Field('text | undefined') @Secret() @Sealed() password: string | undefined;
   /** `COLUMNAR_DRUID_TIMEOUT_MS`: how long one request may take; the provider's when missing. */
   @Field('integer | undefined') timeoutMs: number | undefined;
   /** `COLUMNAR_DRUID_QUERY_TIMEOUT_MS`: the `timeout` of the query context; no limit when missing. */

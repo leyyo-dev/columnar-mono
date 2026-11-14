@@ -5,6 +5,8 @@ import {
   ConfigLoadError,
   DeveloperError,
   envSource,
+  registry,
+  Sealed,
   sourceHookTool,
   type SourceOpened,
 } from '@leyyo/core';
@@ -21,6 +23,7 @@ import { columnarSuite } from '@leyyo/columnar/testing';
 import {
   COLUMNAR_CLICKHOUSE_CONFIG,
   ColumnarClickhouse,
+  ColumnarClickhouseConfig,
   type ColumnarClickhouseOptions,
 } from '@leyyo/columnar-clickhouse';
 
@@ -226,5 +229,15 @@ describe('[4.3] hooks', () => {
     });
     expect(opened[0]?.fields['password']).toEqual(sourceHookTool.digest('Fener77!!', key));
     expect(JSON.stringify(opened)).not.toContain('Fener77');
+  });
+});
+
+describe('[4.4] sealed fields', () => {
+  it('[4.4.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+    const sealed = registry
+      .decoratorsOf(ColumnarClickhouseConfig, { def: registry.get(Sealed) })
+      .map((e) => e.member)
+      .sort();
+    expect(sealed).toEqual(['database', 'password', 'url', 'user']);
   });
 });

@@ -36,6 +36,10 @@ standard TC39 decorators, `@leyyo/core` imported first.
   `@InjectColumnar`), and `ColumnarHost` opens and closes them with the lifecycle.
 - A driver reads its options (`this.resolved()`, `this.queryTimeoutMs`) when it opens, never in
   its constructor: a config is read at bootstrap, after the load.
+- The fields of a config class that say where and as whom a driver connects (URLs, hosts, files,
+  projects, accounts, databases, schemas, credentials, modes) are `@Sealed()` (`dsr.9.1`): they
+  never change while running; only timeouts and poll intervals stay open. Each driver's test lists
+  its sealed fields.
 - A driver implements `run` and `append` (the bulk path behind `insert`), and maps the errors of
   its library to the error classes of `@leyyo/columnar` in `errorClassOf`, by code where the
   library gives one.

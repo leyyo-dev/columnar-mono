@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { config, DeveloperError, envSource } from '@leyyo/core';
+import { config, DeveloperError, envSource, registry, Sealed } from '@leyyo/core';
 import {
   ColumnarAuthenticationError,
   ColumnarDatabaseError,
@@ -10,9 +10,10 @@ import {
 } from '@leyyo/columnar';
 import { columnarSuite } from '@leyyo/columnar/testing';
 import {
+  bigquery,
   COLUMNAR_BIGQUERY_CONFIG,
   ColumnarBigquery,
-  bigquery,
+  ColumnarBigqueryConfig,
   type ColumnarBigqueryOptions,
 } from '@leyyo/columnar-bigquery';
 
@@ -165,5 +166,15 @@ describe('[3.2] config', () => {
       projectId: 'own',
       apiEndpoint: 'http://localhost:9050',
     });
+  });
+});
+
+describe('[3.3] sealed fields', () => {
+  it('[3.3.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+    const sealed = registry
+      .decoratorsOf(ColumnarBigqueryConfig, { def: registry.get(Sealed) })
+      .map((e) => e.member)
+      .sort();
+    expect(sealed).toEqual(['apiEndpoint', 'dataset', 'location', 'projectId']);
   });
 });

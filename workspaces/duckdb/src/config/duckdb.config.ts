@@ -1,4 +1,4 @@
-import { Config, Field } from '@leyyo/core';
+import { Config, Field, Sealed } from '@leyyo/core';
 import type { ColumnarOptions } from '@leyyo/columnar';
 
 /** The FQN of `ColumnarDuckdbConfig`, its token in `.configure(...)`. */
@@ -23,9 +23,9 @@ export interface ColumnarDuckdbOptions extends ColumnarOptions {
 @Config(COLUMNAR_DUCKDB_CONFIG, { prefix: 'COLUMNAR_DUCKDB', onDemand: true })
 export class ColumnarDuckdbConfig implements ColumnarDuckdbOptions {
   /** `COLUMNAR_DUCKDB_FILE`: the path of the database file; `:memory:` for one in memory. */
-  @Field('text') file!: string;
+  @Field('text') @Sealed() file!: string;
   /** `COLUMNAR_DUCKDB_IS_READ_ONLY`: opens the file for reading only. */
-  @Field('boolean | undefined') isReadOnly: boolean | undefined;
+  @Field('boolean | undefined') @Sealed() isReadOnly: boolean | undefined;
   /** `COLUMNAR_DUCKDB_QUERY_TIMEOUT_MS`: how long a statement may run; no limit when missing. */
   @Field('integer | undefined') queryTimeoutMs: number | undefined;
 }

@@ -1,4 +1,4 @@
-import { Alias, Config, Field, Secret } from '@leyyo/core';
+import { Alias, Config, Field, Sealed, Secret } from '@leyyo/core';
 import type { ColumnarOptions } from '@leyyo/columnar';
 import type { ColumnarRedshiftMode } from '../columnar-redshift-mode.ts';
 
@@ -52,33 +52,35 @@ export interface ColumnarRedshiftOptions extends ColumnarOptions {
 @Config(COLUMNAR_REDSHIFT_CONFIG, { prefix: 'COLUMNAR_REDSHIFT', onDemand: true })
 export class ColumnarRedshiftConfig implements ColumnarRedshiftOptions {
   /** `COLUMNAR_REDSHIFT_MODE`: `cluster` or `data-api`; `cluster` when missing. */
-  @Field('leyyo.columnar.redshift.ColumnarRedshiftMode | undefined') mode:
+  @Field('leyyo.columnar.redshift.ColumnarRedshiftMode | undefined') @Sealed() mode:
     ColumnarRedshiftMode | undefined;
   /** `COLUMNAR_REDSHIFT_DATABASE`: the database. */
-  @Field('text') database!: string;
+  @Field('text') @Sealed() database!: string;
   /** `COLUMNAR_REDSHIFT_HOST`: the host of the cluster or the workgroup. */
-  @Field('text | undefined') host: string | undefined;
+  @Field('text | undefined') @Sealed() host: string | undefined;
   /** `COLUMNAR_REDSHIFT_PORT`: the port; 5439 when missing. */
-  @Field('integer | undefined') port: number | undefined;
+  @Field('integer | undefined') @Sealed() port: number | undefined;
   /** `COLUMNAR_REDSHIFT_USER`: the user. */
-  @Field('text | undefined') user: string | undefined;
+  @Field('text | undefined') @Sealed() user: string | undefined;
   /** `COLUMNAR_REDSHIFT_PASSWORD`: the password of the user. */
-  @Field('text | undefined') @Secret() password: string | undefined;
+  @Field('text | undefined') @Secret() @Sealed() password: string | undefined;
   /** `COLUMNAR_REDSHIFT_SSL`: whether to connect with TLS. */
-  @Field('boolean | undefined') ssl: boolean | undefined;
+  @Field('boolean | undefined') @Sealed() ssl: boolean | undefined;
   /** `COLUMNAR_REDSHIFT_WORKGROUP_NAME`: the workgroup of Redshift Serverless. */
-  @Field('text | undefined') workgroupName: string | undefined;
+  @Field('text | undefined') @Sealed() workgroupName: string | undefined;
   /** `COLUMNAR_REDSHIFT_CLUSTER_IDENTIFIER`: the provisioned cluster. */
-  @Field('text | undefined') clusterIdentifier: string | undefined;
+  @Field('text | undefined') @Sealed() clusterIdentifier: string | undefined;
   /** `COLUMNAR_REDSHIFT_SECRET_ARN`: the secret with the user and password. */
-  @Field('text | undefined') secretArn: string | undefined;
+  @Field('text | undefined') @Sealed() secretArn: string | undefined;
   /** `COLUMNAR_REDSHIFT_DB_USER`: the user of a provisioned cluster, through IAM. */
-  @Field('text | undefined') dbUser: string | undefined;
+  @Field('text | undefined') @Sealed() dbUser: string | undefined;
   /** `COLUMNAR_REDSHIFT_REGION`, or `AWS_REGION`. */
-  @Field('text | undefined') @Alias('AWS_REGION') region: string | undefined;
+  @Field('text | undefined') @Alias('AWS_REGION') @Sealed() region: string | undefined;
   /** `COLUMNAR_REDSHIFT_ENDPOINT`, or `AWS_ENDPOINT_URL_REDSHIFT_DATA`, `AWS_ENDPOINT_URL`. */
-  @Field('text | undefined') @Alias('AWS_ENDPOINT_URL_REDSHIFT_DATA', 'AWS_ENDPOINT_URL') endpoint:
-    string | undefined;
+  @Field('text | undefined')
+  @Alias('AWS_ENDPOINT_URL_REDSHIFT_DATA', 'AWS_ENDPOINT_URL')
+  @Sealed()
+  endpoint: string | undefined;
   /** `COLUMNAR_REDSHIFT_POLL_INTERVAL_MS`: how often a running statement is asked for its status. */
   @Field('integer | undefined') pollIntervalMs: number | undefined;
   /** `COLUMNAR_REDSHIFT_QUERY_TIMEOUT_MS`: how long a statement may run; no limit when missing. */

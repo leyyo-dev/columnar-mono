@@ -1,4 +1,4 @@
-import { Config, Field, Secret } from '@leyyo/core';
+import { Config, Field, Sealed, Secret } from '@leyyo/core';
 import type { BasicAuthProvider, BasicCredentials, TokenProvider } from '@leyyo/http';
 import type { ColumnarOptions } from '@leyyo/columnar';
 
@@ -44,11 +44,11 @@ export interface ColumnarPinotOptions extends ColumnarPinotConf {
 @Config(COLUMNAR_PINOT_CONFIG, { prefix: 'COLUMNAR_PINOT', onDemand: true })
 export class ColumnarPinotConfig implements ColumnarPinotConf {
   /** `COLUMNAR_PINOT_URL`: the address of a broker. */
-  @Field('text') url!: string;
+  @Field('text') @Sealed() url!: string;
   /** `COLUMNAR_PINOT_USER`: the user of Basic auth; none when missing. */
-  @Field('text | undefined') user: string | undefined;
+  @Field('text | undefined') @Sealed() user: string | undefined;
   /** `COLUMNAR_PINOT_PASSWORD`: the password of Basic auth. */
-  @Field('text | undefined') @Secret() password: string | undefined;
+  @Field('text | undefined') @Secret() @Sealed() password: string | undefined;
   /** `COLUMNAR_PINOT_TIMEOUT_MS`: how long one request may take; the provider's when missing. */
   @Field('integer | undefined') timeoutMs: number | undefined;
   /** `COLUMNAR_PINOT_QUERY_TIMEOUT_MS`: the `timeoutMs` query option; no limit when missing. */

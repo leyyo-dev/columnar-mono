@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { config, ConfigLoadError, envSource } from '@leyyo/core';
+import { config, ConfigLoadError, envSource, registry, Sealed } from '@leyyo/core';
 import {
   ColumnarAuthenticationError,
   ColumnarDatabaseError,
@@ -16,6 +16,7 @@ import { columnarSuite } from '@leyyo/columnar/testing';
 import {
   COLUMNAR_DATABRICKS_CONFIG,
   ColumnarDatabricks,
+  ColumnarDatabricksConfig,
   type ColumnarDatabricksOptions,
   type DatabricksConnectionOptions,
 } from '@leyyo/columnar-databricks';
@@ -218,5 +219,15 @@ describe('[3.2] config', () => {
     const db = ColumnarDatabricks.create().configure(COLUMNAR_DATABRICKS_CONFIG).attach();
     config.load({ sources: [envSource()] });
     await expect(db.connect()).rejects.toBeInstanceOf(ConfigLoadError);
+  });
+});
+
+describe('[3.3] sealed fields', () => {
+  it('[3.3.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+    const sealed = registry
+      .decoratorsOf(ColumnarDatabricksConfig, { def: registry.get(Sealed) })
+      .map((e) => e.member)
+      .sort();
+    expect(sealed).toEqual(['catalog', 'host', 'path', 'schema', 'token']);
   });
 });

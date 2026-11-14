@@ -1,4 +1,4 @@
-import { Config, Field, Secret } from '@leyyo/core';
+import { Config, Field, Sealed, Secret } from '@leyyo/core';
 import type { ColumnarOptions } from '@leyyo/columnar';
 
 /** The FQN of `ColumnarDatabricksConfig`, its token in `.configure(...)`. */
@@ -37,15 +37,15 @@ export interface ColumnarDatabricksOptions extends ColumnarDatabricksConf {
 @Config(COLUMNAR_DATABRICKS_CONFIG, { prefix: 'COLUMNAR_DATABRICKS', onDemand: true })
 export class ColumnarDatabricksConfig implements ColumnarDatabricksConf {
   /** `COLUMNAR_DATABRICKS_HOST`: the host of the workspace. */
-  @Field('text') host!: string;
+  @Field('text') @Sealed() host!: string;
   /** `COLUMNAR_DATABRICKS_PATH`: the HTTP path of the SQL warehouse or cluster. */
-  @Field('text') path!: string;
+  @Field('text') @Sealed() path!: string;
   /** `COLUMNAR_DATABRICKS_TOKEN`: a personal access token. */
-  @Field('text | undefined') @Secret() token: string | undefined;
+  @Field('text | undefined') @Secret() @Sealed() token: string | undefined;
   /** `COLUMNAR_DATABRICKS_CATALOG`: the catalog; the workspace's default when missing. */
-  @Field('text | undefined') catalog: string | undefined;
+  @Field('text | undefined') @Sealed() catalog: string | undefined;
   /** `COLUMNAR_DATABRICKS_SCHEMA`: the schema; the catalog's default when missing. */
-  @Field('text | undefined') schema: string | undefined;
+  @Field('text | undefined') @Sealed() schema: string | undefined;
   /** `COLUMNAR_DATABRICKS_QUERY_TIMEOUT_MS`: how long a statement may run; no limit when missing. */
   @Field('integer | undefined') queryTimeoutMs: number | undefined;
 }

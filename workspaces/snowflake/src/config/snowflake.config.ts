@@ -1,4 +1,4 @@
-import { Config, Field, Secret } from '@leyyo/core';
+import { Config, Field, Sealed, Secret } from '@leyyo/core';
 import type { ColumnarOptions } from '@leyyo/columnar';
 
 /** The FQN of `ColumnarSnowflakeConfig`, its token in `.configure(...)`. */
@@ -35,21 +35,21 @@ export interface ColumnarSnowflakeOptions extends ColumnarOptions {
 @Config(COLUMNAR_SNOWFLAKE_CONFIG, { prefix: 'COLUMNAR_SNOWFLAKE', onDemand: true })
 export class ColumnarSnowflakeConfig implements ColumnarSnowflakeOptions {
   /** `COLUMNAR_SNOWFLAKE_ACCOUNT`: the account identifier. */
-  @Field('text') account!: string;
+  @Field('text') @Sealed() account!: string;
   /** `COLUMNAR_SNOWFLAKE_USER`: the user. */
-  @Field('text | undefined') user: string | undefined;
+  @Field('text | undefined') @Sealed() user: string | undefined;
   /** `COLUMNAR_SNOWFLAKE_PASSWORD`: the password of the user. */
-  @Field('text | undefined') @Secret() password: string | undefined;
+  @Field('text | undefined') @Secret() @Sealed() password: string | undefined;
   /** `COLUMNAR_SNOWFLAKE_WAREHOUSE`: the warehouse; the user's default when missing. */
-  @Field('text | undefined') warehouse: string | undefined;
+  @Field('text | undefined') @Sealed() warehouse: string | undefined;
   /** `COLUMNAR_SNOWFLAKE_DATABASE`: the database; the user's default when missing. */
-  @Field('text | undefined') database: string | undefined;
+  @Field('text | undefined') @Sealed() database: string | undefined;
   /** `COLUMNAR_SNOWFLAKE_SCHEMA`: the schema; the database's default when missing. */
-  @Field('text | undefined') schema: string | undefined;
+  @Field('text | undefined') @Sealed() schema: string | undefined;
   /** `COLUMNAR_SNOWFLAKE_ROLE`: the role; the user's default when missing. */
-  @Field('text | undefined') role: string | undefined;
+  @Field('text | undefined') @Sealed() role: string | undefined;
   /** `COLUMNAR_SNOWFLAKE_AUTHENTICATOR`: how to log in; a password when missing. */
-  @Field('text | undefined') authenticator: string | undefined;
+  @Field('text | undefined') @Sealed() authenticator: string | undefined;
   /** `COLUMNAR_SNOWFLAKE_QUERY_TIMEOUT_MS`: how long a statement may run; no limit when missing. */
   @Field('integer | undefined') queryTimeoutMs: number | undefined;
 }
