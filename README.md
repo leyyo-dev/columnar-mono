@@ -31,7 +31,7 @@ Columnar (analytical) databases of the Leyyo platform for Node.js: the columnar 
 drivers. A connection is named, set up the same way for every database, opens at bootstrap and
 closes at shutdown, and is injected into services. It runs statements with `execute` and loads
 rows in bulk with `insert`; everything else goes through the library's own client (`native`).
-Errors of every library come out as the same error classes. All workspaces share one version.
+Errors of every library come out as the same error classes. Each workspace versions on its own.
 
 | Workspace  | Folder                  | Package                      | What it is                                                            |
 | ---------- | ----------------------- | ---------------------------- | --------------------------------------------------------------------- |
