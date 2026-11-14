@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { config, ConfigLoadError, envSource, registry, Sealed } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import {
   ColumnarAuthenticationError,
   ColumnarDatabaseError,
@@ -23,14 +24,14 @@ import {
 
 // Runs against a SQL warehouse when COLUMNAR_DATABRICKS_HOST is set, with _PATH (the HTTP path of
 // the warehouse), _TOKEN, _CATALOG and _SCHEMA; skipped otherwise.
-const host = process.env['COLUMNAR_DATABRICKS_HOST'];
-const env = (key: string): string | undefined => process.env[`COLUMNAR_DATABRICKS_${key}`];
+const env = testTool.envOf('COLUMNAR_DATABRICKS');
+const host = env['host'];
 const options: ColumnarDatabricksOptions = {
   host: host ?? '',
-  path: env('PATH') ?? '',
-  token: env('TOKEN'),
-  catalog: env('CATALOG'),
-  schema: env('SCHEMA'),
+  path: env['path'] ?? '',
+  token: env['token'],
+  catalog: env['catalog'],
+  schema: env['schema'],
 };
 
 describe.skipIf(host === undefined)('[2] Databricks', () => {

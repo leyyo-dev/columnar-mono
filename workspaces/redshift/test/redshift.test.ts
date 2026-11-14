@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { config, ConfigLoadError, DeveloperError, envSource, registry, Sealed } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import {
   ColumnarAuthenticationError,
   ColumnarDatabaseError,
@@ -24,28 +25,28 @@ import {
 // COLUMNAR_REDSHIFT_WORKGROUP_NAME or _CLUSTER_IDENTIFIER is set, with _DATABASE, _SECRET_ARN or
 // _DB_USER, _REGION and the AWS credentials of the environment; the mode follows from the keys.
 // Skipped otherwise.
-const env = (key: string): string | undefined => process.env[`COLUMNAR_REDSHIFT_${key}`];
-const host = env('HOST');
-const port = env('PORT');
-const ssl = env('SSL');
+const env = testTool.envOf('COLUMNAR_REDSHIFT');
+const host = env['host'];
+const port = env['port'];
+const ssl = env['ssl'];
 const cluster: ColumnarRedshiftOptions = {
   mode: 'cluster',
   host,
   ...(port === undefined ? {} : { port: Number(port) }),
-  database: env('DATABASE') ?? 'dev',
-  user: env('USER'),
-  password: env('PASSWORD'),
+  database: env['database'] ?? 'dev',
+  user: env['user'],
+  password: env['password'],
   ...(ssl === undefined ? {} : { ssl: ssl === 'true' }),
 };
-const hasData = env('WORKGROUP_NAME') !== undefined || env('CLUSTER_IDENTIFIER') !== undefined;
+const hasData = env['workgroupName'] !== undefined || env['clusterIdentifier'] !== undefined;
 const data: ColumnarRedshiftOptions = {
   mode: 'data-api',
-  database: env('DATABASE') ?? 'dev',
-  workgroupName: env('WORKGROUP_NAME'),
-  clusterIdentifier: env('CLUSTER_IDENTIFIER'),
-  secretArn: env('SECRET_ARN'),
-  dbUser: env('DB_USER'),
-  region: env('REGION'),
+  database: env['database'] ?? 'dev',
+  workgroupName: env['workgroupName'],
+  clusterIdentifier: env['clusterIdentifier'],
+  secretArn: env['secretArn'],
+  dbUser: env['dbUser'],
+  region: env['region'],
 };
 
 const TABLE = {
@@ -204,10 +205,7 @@ describe('[4.1] Redshift Data API without a server', () => {
     await expect(db.execute('SELECT * FROM nope')).rejects.toThrow(ColumnarQueryError);
     await expect(db.execute('SELECT * FROM t')).rejects.toThrow(ColumnarAuthenticationError);
     await expect(db.execute('SELECT 1')).rejects.toThrow(ColumnarTimeoutError);
-    const error = await db.insert('t', [{ id: 1 }]).then(
-      () => undefined,
-      (e: unknown) => e,
-    );
+    const error = await testTool.rejectionOf(db.insert('t', [{ id: 1 }]));
     expect(error).toBeInstanceOf(ColumnarDatabaseError);
     expect((error as ColumnarDatabaseError).params).toMatchObject({ op: 'insert' });
   });
@@ -278,10 +276,7 @@ describe('[4.1] Redshift Data API without a server', () => {
       Sql: 'INSERT INTO "analytics"."events" ("id") VALUES (:p0)',
     });
     const count = sent.length;
-    const error = await db.insert('events (id) SELECT 1; --', [{ id: 1 }]).then(
-      () => undefined,
-      (e: unknown) => e,
-    );
+    const error = await testTool.rejectionOf(db.insert('events (id) SELECT 1; --', [{ id: 1 }]));
     expect((error as DeveloperError).code).toBe('leyyo.columnar.invalid-table');
     expect(sent).toHaveLength(count);
   });
@@ -291,10 +286,7 @@ describe('[4.1] Redshift Data API without a server', () => {
     try {
       const { sent } = fakeDataApi([{ statuses: ['STARTED'] }]);
       const db = ColumnarRedshift.create().configure(DATA).attach();
-      const error = db.connect().then(
-        () => undefined,
-        (e: unknown) => e,
-      );
+      const error = testTool.rejectionOf(db.connect());
       await vi.advanceTimersByTimeAsync(31_000);
       expect(await error).toBeInstanceOf(ColumnarTimeoutError);
       expect(sent.some((i) => i.name === CancelStatementCommand.name)).toBe(true);
@@ -474,10 +466,7 @@ describe('[4.4] config', () => {
 
   it('[4.4.4] cluster mode without a host fails at connect, never reaching PGHOST', async () => {
     const db = ColumnarRedshift.create('no-host').configure({ database: 'dev' }).attach();
-    const error = await db.connect().then(
-      () => undefined,
-      (e: unknown) => e,
-    );
+    const error = await testTool.rejectionOf(db.connect());
     expect((error as DeveloperError).code).toBe('leyyo.columnar.redshift.missing-host');
   });
 });

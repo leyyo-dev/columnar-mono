@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { config, DeveloperError, envSource, provider, registry, Sealed } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import {
   ColumnarAuthenticationError,
   ColumnarDatabaseError,
@@ -15,8 +16,8 @@ import { FakeProvider } from './fake-provider.ts';
 
 // The server tests run against a router when COLUMNAR_DRUID_URL is set (http://host:8888), with _USER
 // and _PASSWORD as the cluster needs; skipped otherwise. Druid has no CREATE TABLE, so the shared suite does not apply.
-const url = process.env['COLUMNAR_DRUID_URL'];
-const env = (key: string): string | undefined => process.env[`COLUMNAR_DRUID_${key}`];
+const env = testTool.envOf('COLUMNAR_DRUID');
+const url = env['url'];
 
 /** The answer of `SELECT 1`, which the fake gives when the test gave none. */
 const SELECT_ONE = [{ EXPR$0: 1 }];
@@ -30,7 +31,7 @@ describe.skipIf(url === undefined)('[2.1] Druid server', () => {
   it('[2.1.1] runs a select, refuses a wrong one and refuses insert', async () => {
     AxiosProvider.create().client({ timeoutMs: 10_000 }).attach();
     const db = ColumnarDruid.create('server')
-      .configure({ url: url ?? '', user: env('USER'), password: env('PASSWORD') })
+      .configure({ url: url ?? '', user: env['user'], password: env['password'] })
       .attach();
     await db.connect();
     const { rows } = await db.execute<{ total: number }>('SELECT ? + 1 AS total', [41]);

@@ -13,9 +13,6 @@ import { columnars, type ColumnarPoolImpl } from './pool.ts';
 // The pool with the methods the package uses itself.
 const databasePool = columnars as ColumnarPoolImpl;
 
-// Names of the health checks registered so far; a check is registered once per process.
-const checked = new Set<string>();
-
 /**
  * Puts the columnar connections into the lifecycle: they open at bootstrap and close at shutdown.
  * When the application has imported `@leyyo/app-infra`, every connection gets a non-critical
@@ -65,14 +62,14 @@ export class ColumnarHost {
     columnarMetrics.attach(infra.metrics);
     for (const connection of databasePool.list()) {
       const name = `columnar-${connection.name}`;
-      if (!checked.has(name)) {
+      if (!databasePool.checked.has(name)) {
         infra.health.register({
           name,
           critical: false,
           ...this._connectionOf(connection.name),
           check: () => connection.ping(),
         });
-        checked.add(name);
+        databasePool.checked.add(name);
       }
     }
   }

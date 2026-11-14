@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/columnar-snowflake",
-  "version": "4.1.15",
+  "version": "4.1.16",
   "description": "The Snowflake driver of the Leyyo columnar base, on snowflake-sdk",
   "keywords": [
     "leyyo",
@@ -59,8 +59,9 @@
     "@leyyo/columnar": "^4.1.0"
   },
   "devDependencies": {
-    "@leyyo/core": "^4.1.188",
-    "@leyyo/columnar": "*"
+    "@leyyo/core": "^4.1.221",
+    "@leyyo/columnar": "*",
+    "@leyyo/test": "^0.1.10"
   },
   "dependencies": {
     "snowflake-sdk": "^3.4.1"

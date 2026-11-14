@@ -10,6 +10,7 @@ import {
   sourceHookTool,
   type SourceOpened,
 } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import {
   ColumnarAuthenticationError,
   ColumnarDatabaseError,
@@ -29,13 +30,13 @@ import {
 
 // Runs against a real server when COLUMNAR_CLICKHOUSE_URL is set (http://localhost:8123), with
 // _USER, _PASSWORD and _DATABASE as the server needs; skipped otherwise.
-const url = process.env['COLUMNAR_CLICKHOUSE_URL'];
-const env = (key: string): string | undefined => process.env[`COLUMNAR_CLICKHOUSE_${key}`];
+const env = testTool.envOf('COLUMNAR_CLICKHOUSE');
+const url = env['url'];
 const options: ColumnarClickhouseOptions = {
   url: url ?? '',
-  user: env('USER'),
-  password: env('PASSWORD'),
-  database: env('DATABASE'),
+  user: env['user'],
+  password: env['password'],
+  database: env['database'],
 };
 
 describe.skipIf(url === undefined)('[2] ClickHouse server', () => {
@@ -220,7 +221,7 @@ describe('[4.3] hooks', () => {
       .attach();
     await db.connect();
     await db.close();
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await testTool.settle(0);
     expect(opened[0]).toMatchObject({
       area: 'columnar',
       tech: 'clickhouse',

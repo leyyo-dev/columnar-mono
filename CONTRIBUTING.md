@@ -79,6 +79,11 @@ standard TC39 decorators, `@leyyo/core` imported first.
 - The memory implementation of the base (`prv.6.8`) is DuckDB in memory
   (`@leyyo/columnar-duckdb`, `file: ':memory:'`), named in the base's README; there is no
   separate memory store.
+- The contract of every data source area (pool, setup, host, attach guard, optional connections,
+  health checks, hooks, metrics) runs from `dataSourceContractSuite` of `@leyyo/test/vitest` in
+  `workspaces/base/test/contract.test.ts`, through the fake database; the guard tests of every
+  package are `guardSuite(...)`. Config sources, thrown errors, waits and the keys of a server
+  suite come from `testTool` of `@leyyo/core/testing`.
 - Every driver runs the shared suite of `@leyyo/columnar/testing` (`columnarSuite`). DuckDB runs
   it always, in memory; the others run it when their own keys are set (`dsr.7.1`) and are skipped
   otherwise. Their values are in the "Env" blocks of the Docker catalog:
@@ -95,6 +100,4 @@ standard TC39 decorators, `@leyyo/core` imported first.
 
 ## Before committing
 
-`npm run check` must pass. Every commit raises the version, the same in every workspace:
-`leyyo commit "<message>"` raises the build number when needed. The pre-commit hook
-(`leyyo guard`) refuses a commit whose version is not greater than the one in `HEAD`.
+`npm run check` must pass. Packages version on their own: every commit raises the version of each package it changes and leaves the others as they are. Stage the files (`git add`), then `leyyo commit "<message>"` raises the build number of the changed packages when needed (`leyyo bump minor -w <workspace>` and the like for a bigger step). The pre-commit hook (`leyyo guard`) refuses a commit that leaves a changed package at its version in `HEAD` or moves the version of a package that did not change.

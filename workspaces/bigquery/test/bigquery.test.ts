@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { config, DeveloperError, envSource, registry, Sealed } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import {
   ColumnarAuthenticationError,
   ColumnarDatabaseError,
@@ -21,10 +22,10 @@ import {
 // with _PROJECT_ID and _DATASET (`leyyo` and `suite` when missing), or against BigQuery when
 // COLUMNAR_BIGQUERY_PROJECT_ID and _DATASET are set without an endpoint (Application Default
 // Credentials); skipped otherwise.
-const env = (key: string): string | undefined => process.env[`COLUMNAR_BIGQUERY_${key}`];
-const emulator = env('API_ENDPOINT');
-const project = env('PROJECT_ID');
-const dataset = env('DATASET');
+const env = testTool.envOf('COLUMNAR_BIGQUERY');
+const emulator = env['apiEndpoint'];
+const project = env['projectId'];
+const dataset = env['dataset'];
 
 const options: ColumnarBigqueryOptions | undefined =
   emulator !== undefined

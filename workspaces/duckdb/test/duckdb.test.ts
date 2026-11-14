@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DeveloperError } from '@leyyo/core';
 import { config, envSource, registry, Sealed } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import {
   ColumnarQueryError,
   ColumnarTimeoutError,
@@ -85,10 +86,7 @@ describe('[3.1] DuckDB', () => {
     const db = ColumnarDuckdb.create('hostile').configure({ file: ':memory:' }).attach();
     await db.connect();
     await db.execute('CREATE TABLE t (id INTEGER)');
-    const error = await db.insert('t LIMIT 0; DROP TABLE t; --', [{ id: 1 }]).then(
-      () => undefined,
-      (e: unknown) => e,
-    );
+    const error = await testTool.rejectionOf(db.insert('t LIMIT 0; DROP TABLE t; --', [{ id: 1 }]));
     expect((error as DeveloperError).code).toBe('leyyo.columnar.invalid-table');
     await db.insert('T', [{ id: 1 }]);
     expect((await db.execute('SELECT * FROM t')).rows).toEqual([{ id: 1 }]);
@@ -118,10 +116,7 @@ describe('[3.1] DuckDB', () => {
     const db = ColumnarDuckdb.create('keys').configure({ file: ':memory:' }).attach();
     await db.connect();
     await db.execute('CREATE TABLE t (id INTEGER)');
-    const error = await db.insert('t', [{ id: 1 }, { id: 2, idd: 3 }]).then(
-      () => undefined,
-      (e: unknown) => e,
-    );
+    const error = await testTool.rejectionOf(db.insert('t', [{ id: 1 }, { id: 2, idd: 3 }]));
     expect(error).toBeInstanceOf(ColumnarQueryError);
     expect((error as ColumnarQueryError).params).toMatchObject({ table: 't', columns: ['idd'] });
     expect((await db.execute('SELECT * FROM t')).rows).toEqual([]);

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { config, ConfigLoadError, DeveloperError, envSource, registry, Sealed } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import {
   ColumnarAuthenticationError,
   ColumnarDatabaseError,
@@ -24,17 +25,17 @@ import type { ConnectionOptions, StatementOption } from 'snowflake-sdk';
 // Runs against Snowflake when COLUMNAR_SNOWFLAKE_ACCOUNT is set, with _USER, _PASSWORD,
 // _WAREHOUSE, _DATABASE, _SCHEMA, _ROLE and _AUTHENTICATOR as the account needs; skipped
 // otherwise.
-const account = process.env['COLUMNAR_SNOWFLAKE_ACCOUNT'];
-const env = (key: string): string | undefined => process.env[`COLUMNAR_SNOWFLAKE_${key}`];
+const env = testTool.envOf('COLUMNAR_SNOWFLAKE');
+const account = env['account'];
 const options: ColumnarSnowflakeOptions = {
   account: account ?? '',
-  user: env('USER'),
-  password: env('PASSWORD'),
-  warehouse: env('WAREHOUSE'),
-  database: env('DATABASE'),
-  schema: env('SCHEMA'),
-  role: env('ROLE'),
-  authenticator: env('AUTHENTICATOR'),
+  user: env['user'],
+  password: env['password'],
+  warehouse: env['warehouse'],
+  database: env['database'],
+  schema: env['schema'],
+  role: env['role'],
+  authenticator: env['authenticator'],
 };
 
 describe.skipIf(account === undefined)('[2] Snowflake', () => {

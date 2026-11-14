@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { config } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import { MetricsService } from '@leyyo/app-infra';
 import { columnarMetrics, columnars } from '@leyyo/columnar';
 import { FakeDatabase, fakeLibraryError } from './fake.ts';
@@ -12,7 +13,7 @@ afterEach(() => {
 
 describe('[6.1] metrics', () => {
   it('[6.1.1] operations are counted by result and timed, labelled by connection and op', async () => {
-    config.load({ sources: [{ name: 'test', keys: () => [], get: () => undefined }] });
+    config.load({ sources: [testTool.source()] });
     const service = new MetricsService();
     columnarMetrics.attach(service);
     columnarMetrics.attach(service);
@@ -42,17 +43,6 @@ describe('[6.1] metrics', () => {
     );
     // Never the statement or its values (nam.10.6).
     expect(text).not.toContain('SELECT');
-    await db.close();
-  });
-
-  it('[6.1.2] nothing is measured before the metrics are attached', async () => {
-    const db = FakeDatabase.create('quiet').configure({}).attach();
-    await db.connect();
-    await db.execute('SELECT 1');
-    config.load({ sources: [{ name: 'test', keys: () => [], get: () => undefined }] });
-    const service = new MetricsService();
-    columnarMetrics.attach(service);
-    expect(await service.render()).not.toContain('connection="quiet"');
     await db.close();
   });
 });

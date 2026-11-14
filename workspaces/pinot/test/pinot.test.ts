@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { config, DeveloperError, envSource, provider, registry, Sealed } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import {
   ColumnarAuthenticationError,
   ColumnarDatabaseError,
@@ -15,8 +16,8 @@ import { FakeProvider } from '../../druid/test/fake-provider.ts';
 
 // The server tests run against a broker when COLUMNAR_PINOT_URL is set (http://host:8099), with _USER
 // and _PASSWORD as the cluster needs; skipped otherwise. Pinot has no CREATE TABLE, so the shared suite does not apply.
-const url = process.env['COLUMNAR_PINOT_URL'];
-const env = (key: string): string | undefined => process.env[`COLUMNAR_PINOT_${key}`];
+const env = testTool.envOf('COLUMNAR_PINOT');
+const url = env['url'];
 
 /** The answer of `SELECT 1`, which the fake gives when the test gave none. */
 const SELECT_ONE = { resultTable: { dataSchema: { columnNames: ['1'] }, rows: [[1]] } };
@@ -30,7 +31,7 @@ describe.skipIf(url === undefined)('[2.1] Pinot server', () => {
   it('[2.1.1] runs a select, refuses a wrong one, parameters and insert', async () => {
     AxiosProvider.create().client({ timeoutMs: 10_000 }).attach();
     const db = ColumnarPinot.create('server')
-      .configure({ url: url ?? '', user: env('USER'), password: env('PASSWORD') })
+      .configure({ url: url ?? '', user: env['user'], password: env['password'] })
       .attach();
     await db.connect();
     await db.ping();
@@ -101,10 +102,7 @@ describe('[3.1] Pinot without a server', () => {
     ];
     for (const [reply, cls] of cases) {
       fake.replies.push(reply);
-      const error = await db.execute('SELECT 1').then(
-        () => undefined,
-        (e: unknown) => e,
-      );
+      const error = await testTool.rejectionOf(db.execute('SELECT 1'));
       expect(error, JSON.stringify(reply)).toBeInstanceOf(cls);
       expect((error as ColumnarDatabaseError).params).toMatchObject({ op: 'execute' });
     }
