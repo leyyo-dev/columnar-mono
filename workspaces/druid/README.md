@@ -63,7 +63,8 @@ Parameters are positional (`?`, an array) and typed from their values: strings `
 integers and bigints `BIGINT`, other numbers `DOUBLE`, booleans `BOOLEAN`, dates `TIMESTAMP`.
 `timeoutMs` is the timeout of every request, its body too: 5 minutes when missing, so an answer
 that stops coming never holds the call forever; `0` leaves only the client provider's limit until
-the headers. `queryTimeoutMs` is the `timeout` of the query context (none when missing). The answer comes with a header row of the column types; `BIGINT` columns come as
+the headers. `queryTimeoutMs` is the `timeout` of the query context (the server's own when missing). An answer is read up to
+`maxResponseBytes` (64 MiB, none with `0`); a larger one fails with `ColumnarQueryError`. The answer comes with a header row of the column types; `BIGINT` columns come as
 strings, parsed from the text of the answer, so no digit is lost. Druid loads rows through its own ingestion, so `insert` is refused (`hasInsert` is `false`). The
 client sends no correlation id; credentials only from `tokenProvider` (a bearer token), or `user`
 and `password` (the cluster's basic security; `basicAuth` in the options, `{ user, password }` or
@@ -73,13 +74,14 @@ a function, to give them late, and it wins over them), never a token and Basic a
 
 ## Environment variables
 
-| Key                               | Type                 | Default    | Secret | Aliases |
-| --------------------------------- | -------------------- | ---------- | ------ | ------- |
-| `COLUMNAR_DRUID_URL`              | text                 | (required) |        |         |
-| `COLUMNAR_DRUID_USER`             | text \| undefined    | (optional) |        |         |
-| `COLUMNAR_DRUID_PASSWORD`         | text \| undefined    | (optional) | secret |         |
-| `COLUMNAR_DRUID_TIMEOUT_MS`       | integer \| undefined | (optional) |        |         |
-| `COLUMNAR_DRUID_QUERY_TIMEOUT_MS` | integer \| undefined | (optional) |        |         |
+| Key                                 | Type                 | Default    | Secret | Aliases |
+| ----------------------------------- | -------------------- | ---------- | ------ | ------- |
+| `COLUMNAR_DRUID_URL`                | text                 | (required) |        |         |
+| `COLUMNAR_DRUID_USER`               | text \| undefined    | (optional) |        |         |
+| `COLUMNAR_DRUID_PASSWORD`           | text \| undefined    | (optional) | secret |         |
+| `COLUMNAR_DRUID_TIMEOUT_MS`         | integer \| undefined | (optional) |        |         |
+| `COLUMNAR_DRUID_QUERY_TIMEOUT_MS`   | integer \| undefined | (optional) |        |         |
+| `COLUMNAR_DRUID_MAX_RESPONSE_BYTES` | integer \| undefined | (optional) |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 

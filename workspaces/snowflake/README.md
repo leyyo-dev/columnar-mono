@@ -63,7 +63,8 @@ set, the options win and a warning is logged.
 
 Parameters are positional (`?` or `:1`, an array); DML statements tell `affected`. `insert` binds
 every row to one `INSERT`, which the SDK sends through a stage when there are many; a missing
-column binds NULL. `queryTimeoutMs` is `STATEMENT_TIMEOUT_IN_SECONDS` of every statement.
+column binds NULL. `queryTimeoutMs` is `STATEMENT_TIMEOUT_IN_SECONDS` of every statement (5 minutes when missing, the
+server's own with `0`).
 Integers are read exactly (`jsTreatIntegerAsBigInt`, always on): a column `NUMBER(p, 0)` of more
 than 15 digits (`INTEGER` and `BIGINT` are `NUMBER(38, 0)`) comes as a string, a narrower one as a
 number, so no digit is lost.

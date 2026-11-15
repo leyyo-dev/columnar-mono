@@ -109,8 +109,25 @@ Every driver follows the leyyo `dsr` rule (since 2026-11-08):
 ```ts
 interface ColumnarOptions {
   queryTimeoutMs?: number; // per statement, the driver's way: DuckDB interrupts, ClickHouse sets request_timeout and max_execution_time
+  maxResponseBytes?: number; // the most bytes of an HTTP answer Druid and Pinot read whole
 }
 ```
+
+The defaults are `COLUMNAR_LIMIT_DEFAULTS` (`dsr.10.3`): ceilings that only stop waiting or reading
+without end; `0` turns each off.
+
+- `queryTimeoutMs`: 5 minutes for Snowflake, Databricks, BigQuery, ClickHouse and DuckDB, whose
+  database or library has no bound of its own (Snowflake's server allows 2 days; DuckDB runs every
+  call of a connection in one queue, so one statement without a limit would block it for good).
+  Drivers read it through `queryLimitMs` of the base. ClickHouse keeps a `request_timeout` or
+  `max_execution_time` of `.native(...)` when the options give none. Druid and Pinot keep the
+  server's own when it is missing (and a 5-minute limit of the whole HTTP call); Redshift has its
+  own defaults (5 minutes per statement).
+- `maxResponseBytes`: 64 MiB; `readJson` (Druid, Pinot) stops reading a larger answer and fails
+  with `ColumnarQueryError`.
+
+`ColumnarHost` closes every connection at shutdown; one that fails to close is logged as a warning
+with its name, and the others still close.
 
 Every driver's options extend it, and every config has `COLUMNAR_{DRIVER}_QUERY_TIMEOUT_MS`. BigQuery passes it as `jobTimeoutMs`, Snowflake as `STATEMENT_TIMEOUT_IN_SECONDS` of
 every statement, Redshift as pg's `statement_timeout` or by cancelling a Data API statement.

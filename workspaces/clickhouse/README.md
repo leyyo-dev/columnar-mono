@@ -67,7 +67,8 @@ come back as `JSONEachRow`; 64-bit integers come as strings unless
 `output_format_json_quote_64bit_integers` is set to `0`. Other statements run as commands, with no
 `affected`. `insert` sends the rows as `JSONEachRow`; a missing column gets its default.
 `queryTimeoutMs` sets the client's `request_timeout` and the server's `max_execution_time`, over
-those of `.native(...)`; a statement over it fails with `ColumnarTimeoutError` (504), which never
+those of `.native(...)`; 5 minutes when missing (unless `.native(...)` sets one of them), none with
+`0`; a statement over it fails with `ColumnarTimeoutError` (504), which never
 marks the connection down.
 `native` is the ClickHouse client; the client logs nothing of its own, its errors reach the caller
 mapped.

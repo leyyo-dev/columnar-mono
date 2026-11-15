@@ -133,7 +133,8 @@ describe('[3.1] Databricks without a server', () => {
     testMatch.same(native.statements, [
       {
         sql: 'INSERT INTO `events` (`id`, `kind`) VALUES (:p0, :p1), (:p2, DEFAULT)',
-        options: { namedParameters: { p0: 1, p1: 'a', p2: 2 } },
+        // The default limit of a statement (dsr.10.3): 5 minutes.
+        options: { namedParameters: { p0: 1, p1: 'a', p2: 2 }, queryTimeout: 300 },
       },
     ]);
   });

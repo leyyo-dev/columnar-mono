@@ -38,6 +38,9 @@ export class ColumnarBigqueryConfig implements ColumnarBigqueryOptions {
   @Field('text | undefined') @Sealed() dataset: string | undefined;
   /** `COLUMNAR_BIGQUERY_API_ENDPOINT`: another endpoint, e.g. the emulator's; Google's when missing. */
   @Field('text | undefined') @Sealed() apiEndpoint: string | undefined;
-  /** `COLUMNAR_BIGQUERY_QUERY_TIMEOUT_MS`: how long a statement may run; no limit when missing. */
+  /**
+   * `COLUMNAR_BIGQUERY_QUERY_TIMEOUT_MS`: how long a statement may run; 5 minutes when missing, no
+   * limit with `0`.
+   */
   @Field('integer | undefined') queryTimeoutMs: number | undefined;
 }

@@ -67,7 +67,8 @@ from the text of the answer, so no digit is lost. An error of the statement, whi
 answers with 200 and an `exceptions` list, is mapped by its code. `timeoutMs` is the timeout of
 every request, its body too: 5 minutes when missing, so an answer that stops coming never holds the
 call forever; `0` leaves only the client provider's limit until the headers. `queryTimeoutMs` is
-the `timeoutMs` query option (none when missing). Pinot loads rows through its own
+the `timeoutMs` query option (the broker's own when missing). An answer is read up to
+`maxResponseBytes` (64 MiB, none with `0`); a larger one fails with `ColumnarQueryError`. Pinot loads rows through its own
 ingestion, so `insert` is refused (`hasInsert` is `false`). The client sends no correlation id;
 credentials only from `tokenProvider` (a bearer token), or `user` and `password` (the cluster's
 basic security; `basicAuth` in the options, `{ user, password }` or a function, to give them late,
@@ -77,13 +78,14 @@ and it wins over them), never a token and Basic auth together.
 
 ## Environment variables
 
-| Key                               | Type                 | Default    | Secret | Aliases |
-| --------------------------------- | -------------------- | ---------- | ------ | ------- |
-| `COLUMNAR_PINOT_URL`              | text                 | (required) |        |         |
-| `COLUMNAR_PINOT_USER`             | text \| undefined    | (optional) |        |         |
-| `COLUMNAR_PINOT_PASSWORD`         | text \| undefined    | (optional) | secret |         |
-| `COLUMNAR_PINOT_TIMEOUT_MS`       | integer \| undefined | (optional) |        |         |
-| `COLUMNAR_PINOT_QUERY_TIMEOUT_MS` | integer \| undefined | (optional) |        |         |
+| Key                                 | Type                 | Default    | Secret | Aliases |
+| ----------------------------------- | -------------------- | ---------- | ------ | ------- |
+| `COLUMNAR_PINOT_URL`                | text                 | (required) |        |         |
+| `COLUMNAR_PINOT_USER`               | text \| undefined    | (optional) |        |         |
+| `COLUMNAR_PINOT_PASSWORD`           | text \| undefined    | (optional) | secret |         |
+| `COLUMNAR_PINOT_TIMEOUT_MS`         | integer \| undefined | (optional) |        |         |
+| `COLUMNAR_PINOT_QUERY_TIMEOUT_MS`   | integer \| undefined | (optional) |        |         |
+| `COLUMNAR_PINOT_MAX_RESPONSE_BYTES` | integer \| undefined | (optional) |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 

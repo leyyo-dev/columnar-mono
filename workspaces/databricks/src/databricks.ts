@@ -147,7 +147,7 @@ export class ColumnarDatabricks extends ColumnarBase<
   /** Connects, opens the session and checks it; the options win over `.native(...)`. */
   protected async open(): Promise<DatabricksSession> {
     const { catalog, schema, configuration } = this.resolved();
-    const timeoutMs = this.queryTimeoutMs;
+    const timeoutMs = this.queryLimitMs;
     const client = new DBSQLClient({ logger: silent });
     try {
       await client.connect(this._connectionOptions());
@@ -283,7 +283,7 @@ export class ColumnarDatabricks extends ColumnarBase<
         : Array.isArray(params)
           ? { ordinalParameters: params as ParameterValue[] }
           : { namedParameters: params as Record<string, ParameterValue> };
-    const timeoutMs = this.queryTimeoutMs;
+    const timeoutMs = this.queryLimitMs;
     const operation = await native.executeStatement(sql, {
       ...parameters,
       ...(timeoutMs === undefined ? {} : { queryTimeout: Math.ceil(timeoutMs / 1000) }),

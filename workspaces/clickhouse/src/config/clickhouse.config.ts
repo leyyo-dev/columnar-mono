@@ -34,6 +34,9 @@ export class ColumnarClickhouseConfig implements ColumnarClickhouseOptions {
   @Field('text | undefined') @Secret() @Sealed() password: string | undefined;
   /** `COLUMNAR_CLICKHOUSE_DATABASE`: the database of the statements; the user's default when missing. */
   @Field('text | undefined') @Sealed() database: string | undefined;
-  /** `COLUMNAR_CLICKHOUSE_QUERY_TIMEOUT_MS`: how long a statement may run; no limit when missing. */
+  /**
+   * `COLUMNAR_CLICKHOUSE_QUERY_TIMEOUT_MS`: how long a statement may run; 5 minutes when missing, no
+   * limit with `0`.
+   */
   @Field('integer | undefined') queryTimeoutMs: number | undefined;
 }

@@ -56,4 +56,9 @@ export class ColumnarPinotConfig implements ColumnarPinotConf {
   @Field('integer | undefined') timeoutMs: number | undefined;
   /** `COLUMNAR_PINOT_QUERY_TIMEOUT_MS`: the `timeoutMs` query option; no limit when missing. */
   @Field('integer | undefined') queryTimeoutMs: number | undefined;
+  /**
+   * `COLUMNAR_PINOT_MAX_RESPONSE_BYTES`: the most bytes of an answer read whole; a larger one fails
+   * with `ColumnarQueryError`; 64 MiB when missing, no limit with `0`.
+   */
+  @Field('integer | undefined') maxResponseBytes: number | undefined;
 }

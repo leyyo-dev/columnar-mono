@@ -231,7 +231,7 @@ export class ColumnarClickhouse extends ColumnarBase<ClickHouseClient, ColumnarC
    * logs nothing: its errors reach the caller, mapped.
    */
   private _clientConfig(): ClickHouseClientConfigOptions {
-    const { url, user, password, database, queryTimeoutMs } = this.resolved();
+    const { url, user, password, database, queryTimeoutMs: given } = this.resolved();
     const own = this._library;
     this.warnOverridden(own, OWN_KEYS);
     const settings = {
@@ -247,6 +247,10 @@ export class ColumnarClickhouse extends ColumnarBase<ClickHouseClient, ColumnarC
       ...(database === undefined ? {} : { database }),
       clickhouse_settings: settings,
     };
+    // The default limit (dsr.10.3) applies only when neither the options nor `.native(...)` set one.
+    const isNativeLimited =
+      own.request_timeout !== undefined || settings.max_execution_time !== undefined;
+    const queryTimeoutMs = given === undefined && isNativeLimited ? undefined : this.queryLimitMs;
     if (queryTimeoutMs === undefined) {
       return config;
     }

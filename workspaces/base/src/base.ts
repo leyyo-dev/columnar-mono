@@ -8,12 +8,12 @@ import {
   type HookSet,
   type SourceSettings,
 } from '@leyyo/core';
-import { ColumnarAuthenticationError } from './columnar-authentication.error.ts';
-import { ColumnarDatabaseError } from './columnar-database.error.ts';
-import { ColumnarQueryError } from './columnar-query.error.ts';
-import { ColumnarQuotaError } from './columnar-quota.error.ts';
-import { ColumnarTimeoutError } from './columnar-timeout.error.ts';
-import { ColumnarUnavailableError } from './columnar-unavailable.error.ts';
+import { ColumnarAuthenticationError } from './errors/columnar-authentication.error.ts';
+import { ColumnarDatabaseError } from './errors/columnar-database.error.ts';
+import { ColumnarQueryError } from './errors/columnar-query.error.ts';
+import { ColumnarQuotaError } from './errors/columnar-quota.error.ts';
+import { ColumnarTimeoutError } from './errors/columnar-timeout.error.ts';
+import { ColumnarUnavailableError } from './errors/columnar-unavailable.error.ts';
 import { columnarHooks, type ColumnarHook } from './hooks.ts';
 import { columnarMetrics, type ColumnarOperation } from './metrics.ts';
 
@@ -50,10 +50,38 @@ export interface ColumnarResult<R = Record<string, unknown>> {
 /** The name of a columnar connection created without one. */
 export const COLUMNAR_DEFAULT_NAME = 'main';
 
+/**
+ * The default limits of a columnar connection. They are ceilings that only stop a caller from
+ * waiting or reading without end; they are far above what normal work takes. Each one is a field
+ * of the driver's options and config, and `0` turns it off.
+ */
+export const COLUMNAR_LIMIT_DEFAULTS: Readonly<{
+  /**
+   * How long a statement may run (`queryTimeoutMs`): 5 minutes, for the drivers whose database or
+   * library has no bound of its own (Snowflake, Databricks, BigQuery, ClickHouse, DuckDB).
+   */
+  queryTimeoutMs: number;
+  /** The most bytes of an HTTP answer a driver reads whole (`maxResponseBytes`): 64 MiB. */
+  maxResponseBytes: number;
+}> = {
+  queryTimeoutMs: 300_000,
+  maxResponseBytes: 64 * 1024 * 1024,
+};
+
 /** The options every driver shares; a driver's options extend them. */
 export interface ColumnarOptions {
-  /** How long a statement may run; the driver stops it after that. No limit when missing. */
+  /**
+   * How long a statement may run; the driver stops it after that. Where the database or library
+   * has no bound of its own, `COLUMNAR_LIMIT_DEFAULTS.queryTimeoutMs` (5 minutes) when missing; no
+   * limit with `0`. Each driver's README says which default applies.
+   */
   readonly queryTimeoutMs?: number | undefined;
+  /**
+   * The most bytes of an answer the drivers over HTTP (Druid, Pinot) read whole; a larger one
+   * fails with `ColumnarQueryError`. `COLUMNAR_LIMIT_DEFAULTS.maxResponseBytes` (64 MiB) when
+   * missing, no limit with `0`.
+   */
+  readonly maxResponseBytes?: number | undefined;
 }
 
 /**
@@ -236,10 +264,20 @@ export abstract class ColumnarBase<
    * hold exactly (beyond 2^53) comes as its text, a string; every other value as `JSON.parse` gives
    * it. For the drivers over HTTP whose database writes 64-bit integers as plain JSON numbers; they
    * turn the values of the 64-bit columns into strings (`ColumnarResult`). `undefined` when empty.
+   * The body is read up to `maxResponseBytes` (64 MiB by default); a larger one fails.
+   * @throws {ColumnarQueryError} when the body is larger than `maxResponseBytes`.
    */
-  protected async readJson(body: AsyncIterable<Uint8Array>): Promise<unknown> {
+  protected async readJson(body: AsyncIterable<Uint8Array>, op = 'execute'): Promise<unknown> {
+    const given = this.resolved().maxResponseBytes ?? COLUMNAR_LIMIT_DEFAULTS.maxResponseBytes;
+    const max = given > 0 ? given : Infinity;
     const chunks: Uint8Array[] = [];
+    let size = 0;
     for await (const chunk of body) {
+      size += chunk.byteLength;
+      if (size > max) {
+        // Leaving the loop ends the body, so the rest is never read.
+        throw new ColumnarQueryError({ database: this.name, op, maxResponseBytes: max });
+      }
       chunks.push(chunk);
     }
     const text = Buffer.concat(chunks).toString('utf8');
@@ -273,6 +311,16 @@ export abstract class ColumnarBase<
   /** How long a statement may run, from the options; no limit when missing. */
   protected get queryTimeoutMs(): number | undefined {
     return this.resolved().queryTimeoutMs;
+  }
+
+  /**
+   * How long a statement may run, for the drivers whose database or library has no bound of its
+   * own: `queryTimeoutMs` of the options, `COLUMNAR_LIMIT_DEFAULTS.queryTimeoutMs` when missing,
+   * `undefined` (no limit) when `0` (`dsr.10.3`).
+   */
+  protected get queryLimitMs(): number | undefined {
+    const given = this.resolved().queryTimeoutMs ?? COLUMNAR_LIMIT_DEFAULTS.queryTimeoutMs;
+    return given > 0 ? given : undefined;
   }
 
   /** Whether statements take parameters; a driver whose database has none sets `false`. */

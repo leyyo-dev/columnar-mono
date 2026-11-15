@@ -88,6 +88,11 @@ export class FakeDatabase extends ColumnarBase<FakeClient> {
     this.hasInsert = library?.hasInsert ?? true;
   }
 
+  /** The time limit of a statement, as a driver reads it (`queryLimitMs` of the base). */
+  get limitMs(): number | undefined {
+    return this.queryLimitMs;
+  }
+
   /** The options, as the driver reads them when it opens. */
   get options(): ColumnarOptions {
     return this.resolved();

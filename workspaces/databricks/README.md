@@ -68,7 +68,8 @@ connection opens a new one and runs a read again on it (a write fails once); rea
 after such an error. Parameters are `:name` (an object) or
 `?` (an array). A DML statement on a Delta table tells `affected`. `insert` writes multi-row
 `INSERT`s; a missing column gets its default. `queryTimeoutMs` is the session's
-`STATEMENT_TIMEOUT` (SQL warehouses) and the statement's `queryTimeout` (clusters). The library
+`STATEMENT_TIMEOUT` (SQL warehouses) and the statement's `queryTimeout` (clusters), 5 minutes when
+missing, none with `0`. The library
 logs nothing of its own.
 
 <!-- lists:start -->

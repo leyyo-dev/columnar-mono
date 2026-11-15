@@ -46,6 +46,9 @@ export class ColumnarDatabricksConfig implements ColumnarDatabricksConf {
   @Field('text | undefined') @Sealed() catalog: string | undefined;
   /** `COLUMNAR_DATABRICKS_SCHEMA`: the schema; the catalog's default when missing. */
   @Field('text | undefined') @Sealed() schema: string | undefined;
-  /** `COLUMNAR_DATABRICKS_QUERY_TIMEOUT_MS`: how long a statement may run; no limit when missing. */
+  /**
+   * `COLUMNAR_DATABRICKS_QUERY_TIMEOUT_MS`: how long a statement may run; 5 minutes when missing, no
+   * limit with `0`.
+   */
   @Field('integer | undefined') queryTimeoutMs: number | undefined;
 }

@@ -26,6 +26,9 @@ export class ColumnarDuckdbConfig implements ColumnarDuckdbOptions {
   @Field('text') @Sealed() file!: string;
   /** `COLUMNAR_DUCKDB_IS_READ_ONLY`: opens the file for reading only. */
   @Field('boolean | undefined') @Sealed() isReadOnly: boolean | undefined;
-  /** `COLUMNAR_DUCKDB_QUERY_TIMEOUT_MS`: how long a statement may run; no limit when missing. */
+  /**
+   * `COLUMNAR_DUCKDB_QUERY_TIMEOUT_MS`: how long a statement may run; 5 minutes when missing, no
+   * limit with `0`.
+   */
   @Field('integer | undefined') queryTimeoutMs: number | undefined;
 }

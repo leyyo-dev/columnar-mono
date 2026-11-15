@@ -1,12 +1,13 @@
 import {
   connections,
+  logger,
   Injectable,
   type Connection,
   OnBootstrap,
   OnShutdown,
   packageGuard,
 } from '@leyyo/core';
-import { ColumnarUnavailableError } from './columnar-unavailable.error.ts';
+import { ColumnarUnavailableError } from './errors/columnar-unavailable.error.ts';
 import { columnarMetrics } from './metrics.ts';
 import { columnars, type ColumnarPoolImpl } from './pool.ts';
 
@@ -42,11 +43,22 @@ export class ColumnarHost {
     await this._attachInfra();
   }
 
-  /** Closes every connection; one that fails to close does not keep the others open. */
+  /**
+   * Closes every connection; one that fails to close does not keep the others open, and its error
+   * is logged as a warning with the name of the connection.
+   */
   @OnShutdown()
   async close(): Promise<void> {
     connections.stop('columnar');
-    await Promise.allSettled(databasePool.list().map((d) => d.close()));
+    const list = databasePool.list();
+    const results = await Promise.allSettled(list.map((d) => d.close()));
+    results.forEach((r, index) => {
+      if (r.status === 'rejected') {
+        logger
+          .named(this)
+          .warn('A columnar connection failed to close', r.reason, { database: list[index]?.name });
+      }
+    });
   }
 
   /**

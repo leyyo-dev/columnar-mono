@@ -62,7 +62,7 @@ integers wider than 53 bits come back as strings, so a result is plain JSON and 
 `native` is the `DuckDBConnection`, the one connection of the database. Its statements and
 inserts run one after another (DuckDB runs one at a time on a connection anyway), so a
 transaction, a temporary table, `SET` and `USE` carry from one statement to the next. With
-`queryTimeoutMs` (no limit when missing or `0`) the time of a statement starts when it runs, and
+`queryTimeoutMs` (5 minutes when missing, no limit with `0`) the time of a statement starts when it runs, and
 when it runs longer the connection's `interrupt()` stops it, never one waiting behind it; it fails
 with `ColumnarTimeoutError`. A statement interrupted inside a transaction aborts the transaction:
 run `ROLLBACK` before the next one.

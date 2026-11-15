@@ -246,7 +246,7 @@ export class ColumnarSnowflake extends ColumnarBase<Connection, ColumnarSnowflak
     sqlText: string,
     binds?: Binds,
   ): Promise<{ rows: unknown[]; updated: number | undefined }> {
-    const timeoutMs = this.queryTimeoutMs;
+    const timeoutMs = this.queryLimitMs;
     return new Promise((resolve, reject) => {
       native.execute({
         sqlText,

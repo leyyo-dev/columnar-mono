@@ -1,9 +1,16 @@
 import { Readable } from 'node:stream';
-import { afterEach, describe, test } from 'vitest';
+import { afterEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { DeveloperError, GatewayTimeoutError, Injectable, TooManyRequestsError } from '@leyyo/core';
+import {
+  DeveloperError,
+  GatewayTimeoutError,
+  Injectable,
+  logger,
+  TooManyRequestsError,
+} from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
+  COLUMNAR_LIMIT_DEFAULTS,
   ColumnarAuthenticationError,
   ColumnarDatabaseError,
   ColumnarHost,
@@ -335,5 +342,71 @@ describe('[3.7] lost sessions', () => {
     // A string with the word into is still a read.
     db.native.next = fakeLibraryError('session');
     testMatch.same(await db.execute("SELECT 'into' AS word"), { rows: [] });
+  });
+});
+
+describe('[3.8] default limits', () => {
+  test('[3.8.1] a statement has a 5-minute limit by default; the options change it, 0 turns it off', async () => {
+    const plain = FakeDatabase.create('plain').configure({}).attach();
+    await plain.connect();
+    assert.equal(plain.limitMs, COLUMNAR_LIMIT_DEFAULTS.queryTimeoutMs);
+    assert.equal(COLUMNAR_LIMIT_DEFAULTS.queryTimeoutMs, 300_000);
+    const short = FakeDatabase.create('short').configure({ queryTimeoutMs: 2000 }).attach();
+    await short.connect();
+    assert.equal(short.limitMs, 2000);
+    const off = FakeDatabase.create('off').configure({ queryTimeoutMs: 0 }).attach();
+    await off.connect();
+    assert.equal(off.limitMs, undefined);
+  });
+
+  test('[3.8.2] readJson refuses a body above maxResponseBytes and stops reading it; 0 turns it off', async () => {
+    const readJson = (db: FakeDatabase, body: AsyncIterable<Uint8Array>): Promise<unknown> =>
+      (
+        db as unknown as { readJson(b: AsyncIterable<Uint8Array>, op?: string): Promise<unknown> }
+      ).readJson(body, 'query');
+    let pulled = 0;
+    async function* chunks(): AsyncGenerator<Uint8Array> {
+      for (let index = 0; index < 10; index++) {
+        pulled++;
+        await Promise.resolve();
+        yield new TextEncoder().encode('[1,2,3,4,5]'.padEnd(10, ' ').slice(0, 10));
+      }
+    }
+    const small = FakeDatabase.create('small').configure({ maxResponseBytes: 25 }).attach();
+    const error = await testTool.rejectionOf(readJson(small, chunks()));
+    assert.ok(error instanceof ColumnarQueryError);
+    testMatch.like(error.params, { database: 'small', op: 'query', maxResponseBytes: 25 });
+    assert.equal(pulled, 3);
+    const off = FakeDatabase.create('off').configure({ maxResponseBytes: 0 }).attach();
+    const big = '[' + Array.from({ length: 1000 }, () => '1').join(',') + ']';
+    assert.equal(
+      ((await readJson(off, Readable.from([Buffer.from(big)]))) as unknown[]).length,
+      1000,
+    );
+    assert.equal(COLUMNAR_LIMIT_DEFAULTS.maxResponseBytes, 64 * 1024 * 1024);
+  });
+});
+
+describe('[3.9] host close', () => {
+  test('[3.9.1] a connection that fails to close is logged as a warning; the others still close', async () => {
+    const one = FakeDatabase.create('one').configure({}).attach();
+    const two = FakeDatabase.create('two').configure({}).attach();
+    const host = new ColumnarHost();
+    await host.connect();
+    const broken = new ColumnarDatabaseError({ database: 'one', op: 'close' });
+    vi.spyOn(one, 'close').mockRejectedValue(broken);
+    const warn = vi.fn();
+    vi.spyOn(logger, 'named').mockReturnValue({ warn } as unknown as ReturnType<
+      typeof logger.named
+    >);
+    try {
+      await host.close();
+    } finally {
+      vi.restoreAllMocks();
+    }
+    assert.equal(two.isConnected, false);
+    testMatch.same(warn.mock.calls, [
+      ['A columnar connection failed to close', broken, { database: 'one' }],
+    ]);
   });
 });

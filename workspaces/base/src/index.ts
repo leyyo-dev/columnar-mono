@@ -2,6 +2,7 @@ import './guard.ts';
 
 export {
   COLUMNAR_DEFAULT_NAME,
+  COLUMNAR_LIMIT_DEFAULTS,
   ColumnarBase,
   type ColumnarBaseLeyyo,
   type ColumnarOptions,
@@ -10,12 +11,12 @@ export {
   type ColumnarResult,
   type ColumnarRow,
 } from './base.ts';
-export { ColumnarAuthenticationError } from './columnar-authentication.error.ts';
-export { ColumnarDatabaseError } from './columnar-database.error.ts';
-export { ColumnarQueryError } from './columnar-query.error.ts';
-export { ColumnarQuotaError } from './columnar-quota.error.ts';
-export { ColumnarTimeoutError } from './columnar-timeout.error.ts';
-export { ColumnarUnavailableError } from './columnar-unavailable.error.ts';
+export { ColumnarAuthenticationError } from './errors/columnar-authentication.error.ts';
+export { ColumnarDatabaseError } from './errors/columnar-database.error.ts';
+export { ColumnarQueryError } from './errors/columnar-query.error.ts';
+export { ColumnarQuotaError } from './errors/columnar-quota.error.ts';
+export { ColumnarTimeoutError } from './errors/columnar-timeout.error.ts';
+export { ColumnarUnavailableError } from './errors/columnar-unavailable.error.ts';
 export type { ColumnarErrorClass } from './base.ts';
 export { ColumnarHost } from './host.ts';
 export type { ColumnarHook } from './hooks.ts';

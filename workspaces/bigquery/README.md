@@ -61,7 +61,7 @@ Statements run as query jobs and are awaited; DML statements tell `affected`. Pa
 `@name` (an object) or `?` (an array); `bigquery.BigQuery.int(n)` gives an INT64 parameter.
 `dataset` is the default dataset of statements and of `insert`, whose table is `table`,
 `dataset.table` or `project.dataset.table`. `insert` streams the rows (`insertAll`); a missing
-column is NULL. `queryTimeoutMs` is the job timeout. `native` is the `BigQuery` client.
+column is NULL. `queryTimeoutMs` is the job timeout (5 minutes when missing, none with `0`). `native` is the `BigQuery` client.
 
 <!-- lists:start -->
 

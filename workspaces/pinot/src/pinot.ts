@@ -185,7 +185,7 @@ export class ColumnarPinot extends ColumnarBase<
       body: { sql, ...(queryOptions === '' ? {} : { queryOptions }) },
       ...this._limitOf(timeoutMs),
     });
-    const answer = ((await this.readJson(response.body)) ?? {}) as PinotAnswer;
+    const answer = ((await this.readJson(response.body, op)) ?? {}) as PinotAnswer;
     const failure = answer.exceptions?.[0];
     if (failure !== undefined) {
       const cls =

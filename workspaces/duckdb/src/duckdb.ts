@@ -244,7 +244,7 @@ export class ColumnarDuckdb extends ColumnarBase<DuckDBConnection, ColumnarDuckd
    * inside a transaction aborts it, which the caller rolls back.
    */
   private _serial<T>(native: DuckDBConnection, call: () => Promise<T>): Promise<T> {
-    const timeoutMs = this.queryTimeoutMs;
+    const timeoutMs = this.queryLimitMs;
     const timed = async (): Promise<T> => {
       if (timeoutMs === undefined || timeoutMs <= 0) {
         return call();

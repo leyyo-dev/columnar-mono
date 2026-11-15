@@ -50,6 +50,9 @@ export class ColumnarSnowflakeConfig implements ColumnarSnowflakeOptions {
   @Field('text | undefined') @Sealed() role: string | undefined;
   /** `COLUMNAR_SNOWFLAKE_AUTHENTICATOR`: how to log in; a password when missing. */
   @Field('text | undefined') @Sealed() authenticator: string | undefined;
-  /** `COLUMNAR_SNOWFLAKE_QUERY_TIMEOUT_MS`: how long a statement may run; no limit when missing. */
+  /**
+   * `COLUMNAR_SNOWFLAKE_QUERY_TIMEOUT_MS`: how long a statement may run; 5 minutes when missing, no
+   * limit with `0`.
+   */
   @Field('integer | undefined') queryTimeoutMs: number | undefined;
 }

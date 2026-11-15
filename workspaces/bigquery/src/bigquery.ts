@@ -208,7 +208,8 @@ export class ColumnarBigquery extends ColumnarBase<BigQuery, ColumnarBigqueryOpt
 
   /** Runs a query job and waits for its rows. */
   private async _query<R>(native: BigQuery, query: Query): Promise<ColumnarResult<R>> {
-    const { location, dataset, queryTimeoutMs } = this.resolved();
+    const { location, dataset } = this.resolved();
+    const queryTimeoutMs = this.queryLimitMs;
     const [job] = await native.createQueryJob({
       ...query,
       ...(location === undefined ? {} : { location }),
