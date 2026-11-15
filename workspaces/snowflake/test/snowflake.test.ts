@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, test, vi } from 'vitest';
+import { strict as assert } from 'node:assert';
 import { config, ConfigLoadError, DeveloperError, envSource, registry, Sealed } from '@leyyo/core';
-import { testTool } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   ColumnarAuthenticationError,
   ColumnarDatabaseError,
@@ -122,11 +123,11 @@ describe('[3.1] Snowflake without a server', () => {
 
   const internals = (db: ColumnarSnowflake): Internals => db as unknown as Internals;
 
-  it('[3.1.1] maps server codes, SQLSTATEs and the codes of the SDK', () => {
+  test('[3.1.1] maps server codes, SQLSTATEs and the codes of the SDK', () => {
     const db = ColumnarSnowflake.create().configure({ account: 'x' }).attach();
     const error = (fields: Record<string, unknown>): Error =>
       Object.assign(new Error('failed'), fields);
-    const cases: [Error, unknown][] = [
+    const cases: [Error, abstract new (...args: never[]) => object][] = [
       [error({ code: '001003', sqlState: '42000' }), ColumnarQueryError],
       [error({ code: '002003', sqlState: '42S02' }), ColumnarQueryError],
       [error({ code: '100038', sqlState: '22018' }), ColumnarQueryError],
@@ -140,63 +141,70 @@ describe('[3.1] Snowflake without a server', () => {
       [error({ code: '999999', sqlState: 'XX000' }), ColumnarDatabaseError],
     ];
     for (const [e, cls] of cases) {
-      expect(db.mapError(e), JSON.stringify(e)).toBeInstanceOf(cls);
+      assert.ok(db.mapError(e) instanceof cls, JSON.stringify(e));
     }
   });
 
-  it('[3.1.2] gives rows of a select and the count of a DML statement', async () => {
+  test('[3.1.2] gives rows of a select and the count of a DML statement', async () => {
     const db = ColumnarSnowflake.create().configure({ account: 'x' }).attach();
     const native = new FakeConnection();
     native.rows = [{ id: 1 }];
-    expect(await internals(db).run(native, 'SELECT id FROM t WHERE id = ?', [1])).toEqual({
+    testMatch.same(await internals(db).run(native, 'SELECT id FROM t WHERE id = ?', [1]), {
       rows: [{ id: 1 }],
     });
     native.rows = [{ 'number of rows inserted': 2 }];
     native.updated = 2;
-    expect(await internals(db).run(native, 'INSERT INTO t VALUES (?), (?)', [1, 2])).toEqual({
+    testMatch.same(await internals(db).run(native, 'INSERT INTO t VALUES (?), (?)', [1, 2]), {
       rows: [],
       affected: 2,
     });
-    expect(native.statements.map((i) => i.binds)).toEqual([[1], [1, 2]]);
+    testMatch.same(
+      native.statements.map((i) => i.binds),
+      [[1], [1, 2]],
+    );
   });
 
-  it('[3.1.3] named parameters are refused', async () => {
+  test('[3.1.3] named parameters are refused', async () => {
     const db = ColumnarSnowflake.create().configure({ account: 'x' }).attach();
-    await expect(internals(db).run(new FakeConnection(), 'SELECT :a', { a: 1 })).rejects.toThrow(
+    await assert.rejects(
+      internals(db).run(new FakeConnection(), 'SELECT :a', { a: 1 }),
       DeveloperError,
     );
   });
 
-  it('[3.1.4] insert binds every row to one statement; a missing column binds NULL', async () => {
+  test('[3.1.4] insert binds every row to one statement; a missing column binds NULL', async () => {
     const db = ColumnarSnowflake.create().configure({ account: 'x' }).attach();
     const native = new FakeConnection();
     await internals(db).append(native, 'events', [{ id: 1, kind: 'a' }, { id: 2 }]);
-    expect(native.statements.map((i) => [i.sqlText, i.binds])).toEqual([
+    testMatch.same(
+      native.statements.map((i) => [i.sqlText, i.binds]),
       [
-        'INSERT INTO "EVENTS" ("id", "kind") VALUES (?, ?)',
         [
-          [1, 'a'],
-          [2, null],
+          'INSERT INTO "EVENTS" ("id", "kind") VALUES (?, ?)',
+          [
+            [1, 'a'],
+            [2, null],
+          ],
         ],
       ],
-    ]);
+    );
   });
 
-  it('[3.1.5] queryTimeoutMs is the statement timeout of every statement', async () => {
+  test('[3.1.5] queryTimeoutMs is the statement timeout of every statement', async () => {
     const db = ColumnarSnowflake.create()
       .configure({ account: 'x', queryTimeoutMs: 1500 })
       .attach();
     const native = new FakeConnection();
     await internals(db).run(native, 'SELECT 1');
-    expect(native.statements[0]?.parameters).toEqual({ STATEMENT_TIMEOUT_IN_SECONDS: 2 });
+    testMatch.same(native.statements[0]?.parameters, { STATEMENT_TIMEOUT_IN_SECONDS: 2 });
   });
 
-  it('[3.1.6] the options win over .native(...); the rest of .native(...) is kept', () => {
+  test('[3.1.6] the options win over .native(...); the rest of .native(...) is kept', () => {
     const db = ColumnarSnowflake.create()
       .configure({ account: 'acme', user: 'ada', password: 'secret', warehouse: 'wh' })
       .native({ timeout: 5000, application: 'leyyo', ...{ account: 'other' } })
       .attach();
-    expect(internals(db)._connectionOptions()).toEqual({
+    testMatch.same(internals(db)._connectionOptions(), {
       clientSessionKeepAlive: true,
       jsTreatIntegerAsBigInt: true,
       account: 'acme',
@@ -208,34 +216,37 @@ describe('[3.1] Snowflake without a server', () => {
     });
   });
 
-  it('[3.1.7] insert quotes each part of the table, uppercased as Snowflake resolves it', async () => {
+  test('[3.1.7] insert quotes each part of the table, uppercased as Snowflake resolves it', async () => {
     const db = ColumnarSnowflake.create().configure({ account: 'x' }).attach();
     const native = new FakeConnection();
     await internals(db).append(native, 'analytics.Events', [{ id: 1 }]);
     await internals(db).append(native, 'x" (id) SELECT 1 --', [{ id: 1 }]);
-    expect(native.statements.map((i) => i.sqlText)).toEqual([
-      'INSERT INTO "ANALYTICS"."EVENTS" ("id") VALUES (?)',
-      'INSERT INTO "X"" (ID) SELECT 1 --" ("id") VALUES (?)',
-    ]);
+    testMatch.same(
+      native.statements.map((i) => i.sqlText),
+      [
+        'INSERT INTO "ANALYTICS"."EVENTS" ("id") VALUES (?)',
+        'INSERT INTO "X"" (ID) SELECT 1 --" ("id") VALUES (?)',
+      ],
+    );
   });
 
-  it('[3.1.8] keeps the session alive, and renews a lost one for the next call', () => {
+  test('[3.1.8] keeps the session alive, and renews a lost one for the next call', () => {
     const db = ColumnarSnowflake.create().configure({ account: 'x' }).attach();
-    expect(internals(db)._connectionOptions()).toMatchObject({ clientSessionKeepAlive: true });
+    testMatch.like(internals(db)._connectionOptions(), { clientSessionKeepAlive: true });
     const off = ColumnarSnowflake.create('off')
       .configure({ account: 'x' })
       .native({ clientSessionKeepAlive: false })
       .attach();
-    expect(internals(off)._connectionOptions()).toMatchObject({ clientSessionKeepAlive: false });
+    testMatch.like(internals(off)._connectionOptions(), { clientSessionKeepAlive: false });
     const lost = internals(db).isSessionLost;
     for (const code of ['390111', '390112', '390114', 390104, 407002]) {
-      expect(lost(Object.assign(new Error('gone'), { code })), String(code)).toBe(true);
+      assert.equal(lost(Object.assign(new Error('gone'), { code })), true, String(code));
     }
-    expect(lost(Object.assign(new Error('denied'), { code: '390100' }))).toBe(false);
-    expect(lost('390111')).toBe(false);
+    assert.equal(lost(Object.assign(new Error('denied'), { code: '390100' })), false);
+    assert.equal(lost('390111'), false);
   });
 
-  it('[3.1.9] a statement the SDK completes with a null error gives its rows; open connects and checks', async () => {
+  test('[3.1.9] a statement the SDK completes with a null error gives its rows; open connects and checks', async () => {
     const db = ColumnarSnowflake.create().configure({ account: 'x' }).attach();
     const native = new FakeConnection();
     native.rows = [{ ONE: 1 }];
@@ -245,26 +256,32 @@ describe('[3.1] Snowflake without a server', () => {
       .mockReturnValue(native as unknown as Connection);
     try {
       const opened = await internals(db).open();
-      expect(opened).toBe(native);
-      expect(native.statements.map((i) => i.sqlText)).toEqual(['SELECT 1']);
-      expect(await internals(db).run(native, 'SELECT 1 AS one')).toEqual({ rows: [{ ONE: 1 }] });
+      assert.equal(opened, native);
+      testMatch.same(
+        native.statements.map((i) => i.sqlText),
+        ['SELECT 1'],
+      );
+      testMatch.same(await internals(db).run(native, 'SELECT 1 AS one'), { rows: [{ ONE: 1 }] });
       await internals(db).shut(native);
-      expect(native.isDestroyed).toBe(true);
+      assert.equal(native.isDestroyed, true);
       const refused = new FakeConnection();
       refused.connectError = Object.assign(new Error('Incorrect username or password'), {
         code: 390100,
       });
       create.mockReturnValue(refused as unknown as Connection);
-      await expect(internals(db).open()).rejects.toBe(refused.connectError);
-      expect(refused.statements).toEqual([]);
+      await assert.rejects(internals(db).open(), (e: unknown) => {
+        assert.equal(e, refused.connectError);
+        return true;
+      });
+      testMatch.same(refused.statements, []);
     } finally {
       create.mockRestore();
     }
   });
 
-  it('[3.1.10] integers wider than a number holds come as strings, without losing a digit', async () => {
+  test('[3.1.10] integers wider than a number holds come as strings, without losing a digit', async () => {
     const db = ColumnarSnowflake.create().configure({ account: 'x' }).attach();
-    expect(internals(db)._connectionOptions()).toMatchObject({ jsTreatIntegerAsBigInt: true });
+    testMatch.like(internals(db)._connectionOptions(), { jsTreatIntegerAsBigInt: true });
     const native = new FakeConnection();
     native.columns = [
       { name: 'ID', type: 'fixed', precision: 38, scale: 0 },
@@ -287,7 +304,7 @@ describe('[3.1] Snowflake without a server', () => {
       },
       { ID: null, TOTAL: 0n, SMALL: null, PRICE: null, RATIO: null, NAME: null },
     ];
-    expect(await internals(db).run(native, 'SELECT * FROM t')).toEqual({
+    testMatch.same(await internals(db).run(native, 'SELECT * FROM t'), {
       rows: [
         {
           ID: '12345678901234567891',
@@ -302,7 +319,7 @@ describe('[3.1] Snowflake without a server', () => {
     });
   });
 
-  it('[3.1.11] rows of rowMode array (.native) give their integers the same way, by position', async () => {
+  test('[3.1.11] rows of rowMode array (.native) give their integers the same way, by position', async () => {
     const db = ColumnarSnowflake.create().configure({ account: 'x' }).attach();
     const native = new FakeConnection();
     native.columns = [
@@ -311,7 +328,7 @@ describe('[3.1] Snowflake without a server', () => {
       { name: 'NAME', type: 'text' },
     ];
     native.rows = [[12345678901234567891n, 42n, 'a']];
-    expect(await internals(db).run(native, 'SELECT * FROM t')).toEqual({
+    testMatch.same(await internals(db).run(native, 'SELECT * FROM t'), {
       rows: [['12345678901234567891', 42, 'a']],
     });
   });
@@ -324,7 +341,7 @@ describe('[3.2] config', () => {
     vi.unstubAllEnvs();
   });
 
-  it('[3.2.1] the main connection reads COLUMNAR_SNOWFLAKE_*, another name its own keys', () => {
+  test('[3.2.1] the main connection reads COLUMNAR_SNOWFLAKE_*, another name its own keys', () => {
     vi.stubEnv('COLUMNAR_SNOWFLAKE_ACCOUNT', 'acme');
     vi.stubEnv('COLUMNAR_SNOWFLAKE_USER', 'ada');
     vi.stubEnv('COLUMNAR_SNOWFLAKE_PASSWORD', 'secret');
@@ -340,7 +357,7 @@ describe('[3.2] config', () => {
       .configure(COLUMNAR_SNOWFLAKE_CONFIG)
       .attach();
     config.load({ sources: [envSource()] });
-    expect(main.$leyyo.options()).toMatchObject({
+    testMatch.like(main.$leyyo.options(), {
       account: 'acme',
       user: 'ada',
       password: 'secret',
@@ -351,24 +368,24 @@ describe('[3.2] config', () => {
       authenticator: 'SNOWFLAKE',
       queryTimeoutMs: 5000,
     });
-    expect(reports.$leyyo.options()).toMatchObject({ account: 'other', user: undefined });
+    testMatch.like(reports.$leyyo.options(), { account: 'other', user: undefined });
   });
 
-  it('[3.2.2] the account is required: connect fails with the config error', async () => {
+  test('[3.2.2] the account is required: connect fails with the config error', async () => {
     vi.stubEnv('COLUMNAR_SNOWFLAKE_ACCOUNT', undefined);
     const db = ColumnarSnowflake.create().configure(COLUMNAR_SNOWFLAKE_CONFIG).attach();
     config.load({ sources: [envSource()] });
-    await expect(db.connect()).rejects.toBeInstanceOf(ConfigLoadError);
+    await assert.rejects(db.connect(), ConfigLoadError);
   });
 });
 
 describe('[3.3] sealed fields', () => {
-  it('[3.3.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+  test('[3.3.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
     const sealed = registry
       .decoratorsOf(ColumnarSnowflakeConfig, { def: registry.get(Sealed) })
       .map((e) => e.member)
       .sort();
-    expect(sealed).toEqual([
+    testMatch.same(sealed, [
       'account',
       'authenticator',
       'database',

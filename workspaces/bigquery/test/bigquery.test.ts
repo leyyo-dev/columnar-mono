@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, test, vi } from 'vitest';
+import { strict as assert } from 'node:assert';
 import { config, DeveloperError, envSource, registry, Sealed } from '@leyyo/core';
-import { testTool } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   ColumnarAuthenticationError,
   ColumnarDatabaseError,
@@ -72,9 +73,9 @@ describe('[3.1] BigQuery without a server', () => {
       errors: reason === undefined ? [] : [{ reason, message: 'failed' }],
     });
 
-  it('[3.1.1] maps the reasons of BigQuery, then the HTTP status', () => {
+  test('[3.1.1] maps the reasons of BigQuery, then the HTTP status', () => {
     const db = ColumnarBigquery.create().configure({}).attach();
-    const cases: [Error, unknown][] = [
+    const cases: [Error, abstract new (...args: never[]) => object][] = [
       [apiError(400, 'invalidQuery'), ColumnarQueryError],
       [apiError(404, 'notFound'), ColumnarQueryError],
       [apiError(403, 'accessDenied'), ColumnarAuthenticationError],
@@ -87,33 +88,34 @@ describe('[3.1] BigQuery without a server', () => {
       [apiError(409, 'somethingNew'), ColumnarDatabaseError],
     ];
     for (const [error, cls] of cases) {
-      expect(db.mapError(error), JSON.stringify(error)).toBeInstanceOf(cls);
+      assert.ok(db.mapError(error) instanceof cls, JSON.stringify(error));
     }
   });
 
-  it('[3.1.2] rows the table refuses, sockets and missing credentials', () => {
+  test('[3.1.2] rows the table refuses, sockets and missing credentials', () => {
     const db = ColumnarBigquery.create().configure({}).attach();
     const partial = Object.assign(new Error('rows refused'), { name: 'PartialFailureError' });
-    expect(db.mapError(partial)).toBeInstanceOf(ColumnarQueryError);
+    assert.ok(db.mapError(partial) instanceof ColumnarQueryError);
     const refused = Object.assign(new Error('connect refused'), { code: 'ECONNREFUSED' });
-    expect(db.mapError(refused)).toBeInstanceOf(ColumnarUnavailableError);
-    expect(
-      db.mapError(new Error('Could not load the default credentials. Browse to ...')),
-    ).toBeInstanceOf(ColumnarAuthenticationError);
+    assert.ok(db.mapError(refused) instanceof ColumnarUnavailableError);
+    assert.ok(
+      db.mapError(new Error('Could not load the default credentials. Browse to ...')) instanceof
+        ColumnarAuthenticationError,
+    );
   });
 
-  it('[3.1.3] a table name needs a dataset', async () => {
+  test('[3.1.3] a table name needs a dataset', async () => {
     const db = ColumnarBigquery.create().configure({}).attach();
     Object.defineProperty(db, 'isConnected', { value: true });
     // Reach append without a client: the check comes before any request.
     const append = (
       db as unknown as { append: (n: unknown, t: string, r: unknown[]) => Promise<void> }
     ).append.bind(db);
-    await expect(append({}, 'events', [{ id: 1 }])).rejects.toThrow(DeveloperError);
-    await expect(append({}, 'a.b.c.d', [{ id: 1 }])).rejects.toThrow(DeveloperError);
+    await assert.rejects(append({}, 'events', [{ id: 1 }]), DeveloperError);
+    await assert.rejects(append({}, 'a.b.c.d', [{ id: 1 }]), DeveloperError);
   });
 
-  it('[3.1.4] INT64 values come back as strings, also above 2^53', async () => {
+  test('[3.1.4] INT64 values come back as strings, also above 2^53', async () => {
     const db = ColumnarBigquery.create().configure({}).attach();
     const schema = {
       fields: [
@@ -132,8 +134,8 @@ describe('[3.1] BigQuery without a server', () => {
         run(n: unknown, sql: string): Promise<{ rows: unknown[] }>;
       }
     ).run(native, 'SELECT id, name FROM t');
-    expect(result.rows).toEqual([{ id: '9007199254740993', name: 'a' }]);
-    expect(JSON.stringify(result.rows)).toBe('[{"id":"9007199254740993","name":"a"}]');
+    testMatch.same(result.rows, [{ id: '9007199254740993', name: 'a' }]);
+    assert.equal(JSON.stringify(result.rows), '[{"id":"9007199254740993","name":"a"}]');
   });
 });
 
@@ -144,7 +146,7 @@ describe('[3.2] config', () => {
     vi.unstubAllEnvs();
   });
 
-  it('[3.2.1] reads COLUMNAR_BIGQUERY_*, GOOGLE_CLOUD_PROJECT as an alias', () => {
+  test('[3.2.1] reads COLUMNAR_BIGQUERY_*, GOOGLE_CLOUD_PROJECT as an alias', () => {
     vi.stubEnv('GOOGLE_CLOUD_PROJECT', 'from-google');
     vi.stubEnv('COLUMNAR_BIGQUERY_PROJECT_ID', undefined);
     vi.stubEnv('COLUMNAR_BIGQUERY_LOCATION', 'EU');
@@ -156,14 +158,14 @@ describe('[3.2] config', () => {
     const main = ColumnarBigquery.create().configure(COLUMNAR_BIGQUERY_CONFIG).attach();
     const dwh = ColumnarBigquery.create('dwh').configure(COLUMNAR_BIGQUERY_CONFIG).attach();
     config.load({ sources: [envSource()] });
-    expect(main.$leyyo.options()).toMatchObject({
+    testMatch.like(main.$leyyo.options(), {
       projectId: 'from-google',
       location: 'EU',
       dataset: 'sales',
       queryTimeoutMs: 60000,
     });
-    expect(main.$leyyo.options().apiEndpoint).toBeUndefined();
-    expect(dwh.$leyyo.options()).toMatchObject({
+    assert.equal(main.$leyyo.options().apiEndpoint, undefined);
+    testMatch.like(dwh.$leyyo.options(), {
       projectId: 'own',
       apiEndpoint: 'http://localhost:9050',
     });
@@ -171,11 +173,11 @@ describe('[3.2] config', () => {
 });
 
 describe('[3.3] sealed fields', () => {
-  it('[3.3.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+  test('[3.3.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
     const sealed = registry
       .decoratorsOf(ColumnarBigqueryConfig, { def: registry.get(Sealed) })
       .map((e) => e.member)
       .sort();
-    expect(sealed).toEqual(['apiEndpoint', 'dataset', 'location', 'projectId']);
+    testMatch.same(sealed, ['apiEndpoint', 'dataset', 'location', 'projectId']);
   });
 });

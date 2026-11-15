@@ -1,4 +1,6 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, test as vitestTest } from 'vitest';
+import { strict as assert } from 'node:assert';
+import { testMatch } from '@leyyo/core/testing';
 import { DeveloperError } from '@leyyo/core';
 import {
   ColumnarQueryError,
@@ -52,8 +54,8 @@ export function columnarSuite(file: number, target: ColumnarSuiteTarget): void {
   let db: ColumnarBase;
 
   /** `it`, skipped for a gap of the target. */
-  const test = (id: string): typeof it =>
-    target.gaps?.[id] === undefined ? it : (it.skip as typeof it);
+  const test = (id: string): typeof vitestTest =>
+    target.gaps?.[id] === undefined ? vitestTest : (vitestTest.skip as typeof vitestTest);
 
   /** Every row of the table as `[id, name]`. */
   const rowsOf = async (): Promise<[number, string][]> => {
@@ -79,12 +81,12 @@ export function columnarSuite(file: number, target: ColumnarSuiteTarget): void {
   describe(`[${n}.1] execute`, () => {
     test('1.1')(`[${n}.1.1] inserts a row with parameters`, async () => {
       const result = await db.execute(dialect.insert(table), dialect.params?.(1, 'one'));
-      expect(result.rows).toEqual([]);
-      expect(result.affected).toBe(dialect.countsAffected ? 1 : undefined);
+      testMatch.same(result.rows, []);
+      assert.equal(result.affected, dialect.countsAffected ? 1 : undefined);
     });
 
     test('1.2')(`[${n}.1.2] selects rows`, async () => {
-      expect(await rowsOf()).toEqual([[1, 'one']]);
+      testMatch.same(await rowsOf(), [[1, 'one']]);
     });
   });
 
@@ -94,7 +96,7 @@ export function columnarSuite(file: number, target: ColumnarSuiteTarget): void {
         { id: 2, name: 'two' },
         { name: 'three', id: 3 },
       ]);
-      expect(await rowsOf()).toEqual([
+      testMatch.same(await rowsOf(), [
         [1, 'one'],
         [2, 'two'],
         [3, 'three'],
@@ -103,11 +105,12 @@ export function columnarSuite(file: number, target: ColumnarSuiteTarget): void {
 
     test('2.2')(`[${n}.2.2] does nothing for no rows`, async () => {
       await db.insert(table, []);
-      expect(await rowsOf()).toHaveLength(3);
+      assert.equal((await rowsOf()).length, 3);
     });
 
     test('2.3')(`[${n}.2.3] an unknown table is ColumnarQueryError`, async () => {
-      await expect(db.insert(`${table}_missing`, [{ id: 9, name: 'x' }])).rejects.toThrow(
+      await assert.rejects(
+        db.insert(`${table}_missing`, [{ id: 9, name: 'x' }]),
         ColumnarQueryError,
       );
     });
@@ -115,11 +118,9 @@ export function columnarSuite(file: number, target: ColumnarSuiteTarget): void {
 
   describe(`[${n}.3] errors`, () => {
     test('3.1')(`[${n}.3.1] a wrong statement is ColumnarQueryError`, async () => {
-      await expect(db.execute(`SELEC id FROM ${table}`)).rejects.toThrow(ColumnarQueryError);
-      await expect(db.execute(`SELECT nope FROM ${table}`)).rejects.toThrow(ColumnarQueryError);
-      await expect(db.execute(`SELECT id FROM ${table}_missing`)).rejects.toThrow(
-        ColumnarQueryError,
-      );
+      await assert.rejects(db.execute(`SELEC id FROM ${table}`), ColumnarQueryError);
+      await assert.rejects(db.execute(`SELECT nope FROM ${table}`), ColumnarQueryError);
+      await assert.rejects(db.execute(`SELECT id FROM ${table}_missing`), ColumnarQueryError);
     });
 
     test('3.2')(`[${n}.3.2] the error names the connection and the operation`, async () => {
@@ -127,8 +128,8 @@ export function columnarSuite(file: number, target: ColumnarSuiteTarget): void {
         () => undefined,
         (e: unknown) => e,
       );
-      expect(error).toBeInstanceOf(ColumnarQueryError);
-      expect((error as ColumnarQueryError).params).toMatchObject({
+      assert.ok(error instanceof ColumnarQueryError);
+      testMatch.like(error.params, {
         database: db.name,
         op: 'execute',
       });
@@ -137,8 +138,8 @@ export function columnarSuite(file: number, target: ColumnarSuiteTarget): void {
 
   describe(`[${n}.4] connection`, () => {
     test('4.1')(`[${n}.4.1] gives the native client while open`, () => {
-      expect(db.isConnected).toBe(true);
-      expect(db.native).toBeDefined();
+      assert.equal(db.isConnected, true);
+      assert.notEqual(db.native, undefined);
     });
 
     test('4.2')(
@@ -147,14 +148,10 @@ export function columnarSuite(file: number, target: ColumnarSuiteTarget): void {
         const other = target.attach(`suite-${suffix}-closed`);
         await other.connect();
         await other.close();
-        expect(other.isConnected).toBe(false);
-        await expect(other.execute(dialect.selectAll(table))).rejects.toThrow(
-          ColumnarUnavailableError,
-        );
-        await expect(other.insert(table, [{ id: 9, name: 'x' }])).rejects.toThrow(
-          ColumnarUnavailableError,
-        );
-        expect(() => other.native).toThrow(DeveloperError);
+        assert.equal(other.isConnected, false);
+        await assert.rejects(other.execute(dialect.selectAll(table)), ColumnarUnavailableError);
+        await assert.rejects(other.insert(table, [{ id: 9, name: 'x' }]), ColumnarUnavailableError);
+        assert.throws(() => other.native, DeveloperError);
       },
     );
   });

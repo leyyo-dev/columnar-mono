@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, test, vi } from 'vitest';
+import { strict as assert } from 'node:assert';
 import { ClickHouseError } from '@clickhouse/client';
 import {
   config,
@@ -10,7 +11,7 @@ import {
   sourceHookTool,
   type SourceOpened,
 } from '@leyyo/core';
-import { testTool } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   ColumnarAuthenticationError,
   ColumnarDatabaseError,
@@ -58,38 +59,39 @@ describe.skipIf(url === undefined)('[3] ClickHouse server, own behaviour', () =>
     columnars.$testReset();
   });
 
-  it('[3.1] runs a select after comments and keeps 64-bit integers exact', async () => {
+  test('[3.1] runs a select after comments and keeps 64-bit integers exact', async () => {
     const db = ColumnarClickhouse.create('read').configure(options).attach();
     await db.connect();
     const result = await db.execute<{ big: string }>(
       '-- the biggest UInt64\n/* as text */ SELECT toUInt64(18446744073709551615) AS big',
     );
-    expect(result.rows).toEqual([{ big: '18446744073709551615' }]);
+    testMatch.same(result.rows, [{ big: '18446744073709551615' }]);
     await db.close();
   });
 
-  it('[3.2] wrong credentials stop connect with ColumnarAuthenticationError', async () => {
+  test('[3.2] wrong credentials stop connect with ColumnarAuthenticationError', async () => {
     const db = ColumnarClickhouse.create('auth')
       .configure({ ...options, user: options.user ?? 'default', password: 'wrong-password' })
       .attach();
-    await expect(db.connect()).rejects.toThrow(ColumnarAuthenticationError);
+    await assert.rejects(db.connect(), ColumnarAuthenticationError);
   });
 
-  it('[3.3] a statement longer than queryTimeoutMs is stopped', async () => {
+  test('[3.3] a statement longer than queryTimeoutMs is stopped', async () => {
     const db = ColumnarClickhouse.create('slow')
       .configure({ ...options, queryTimeoutMs: 1000 })
       .attach();
     await db.connect();
-    await expect(db.execute('SELECT sleepEachRow(1) FROM numbers(3)')).rejects.toThrow(
+    await assert.rejects(
+      db.execute('SELECT sleepEachRow(1) FROM numbers(3)'),
       ColumnarTimeoutError,
     );
     await db.close();
   });
 
-  it('[3.4] positional parameters are refused', async () => {
+  test('[3.4] positional parameters are refused', async () => {
     const db = ColumnarClickhouse.create('positional').configure(options).attach();
     await db.connect();
-    await expect(db.execute('SELECT {a:UInt8}', [1])).rejects.toThrow(DeveloperError);
+    await assert.rejects(db.execute('SELECT {a:UInt8}', [1]), DeveloperError);
     await db.close();
   });
 });
@@ -102,9 +104,9 @@ describe('[4.1] ClickHouse without a server', () => {
   const error = (code: string): ClickHouseError =>
     new ClickHouseError({ message: `failed (${code})`, code, type: 'SELEC' });
 
-  it('[4.1.1] maps the error codes of ClickHouse, whatever the type says', () => {
+  test('[4.1.1] maps the error codes of ClickHouse, whatever the type says', () => {
     const db = ColumnarClickhouse.create().configure({ url: 'http://localhost:8123' }).attach();
-    const cases: [string, unknown][] = [
+    const cases: [string, abstract new (...args: never[]) => object][] = [
       ['62', ColumnarQueryError],
       ['60', ColumnarQueryError],
       ['47', ColumnarQueryError],
@@ -117,30 +119,30 @@ describe('[4.1] ClickHouse without a server', () => {
       ['49', ColumnarDatabaseError],
     ];
     for (const [code, cls] of cases) {
-      expect(db.mapError(error(code)), code).toBeInstanceOf(cls);
+      assert.ok(db.mapError(error(code)) instanceof cls, code);
     }
   });
 
-  it('[4.1.2] socket errors of the client are ColumnarUnavailableError; its timeout is ColumnarTimeoutError', () => {
+  test('[4.1.2] socket errors of the client are ColumnarUnavailableError; its timeout is ColumnarTimeoutError', () => {
     const db = ColumnarClickhouse.create().configure({ url: 'http://localhost:8123' }).attach();
     const refused = Object.assign(new Error('connect refused'), { code: 'ECONNREFUSED' });
-    expect(db.mapError(refused)).toBeInstanceOf(ColumnarUnavailableError);
-    expect(db.mapError(new Error('socket hang up'))).toBeInstanceOf(ColumnarUnavailableError);
+    assert.ok(db.mapError(refused) instanceof ColumnarUnavailableError);
+    assert.ok(db.mapError(new Error('socket hang up')) instanceof ColumnarUnavailableError);
     // A request over request_timeout (queryTimeoutMs) fails that statement only (2026-11-15).
     const late = db.mapError(new Error('Timeout error.'));
-    expect(late).toBeInstanceOf(ColumnarTimeoutError);
-    expect(late).not.toBeInstanceOf(ColumnarUnavailableError);
+    assert.ok(late instanceof ColumnarTimeoutError);
+    assert.ok(!(late instanceof ColumnarUnavailableError));
   });
 
-  it('[4.1.3] a server that cannot be reached stops connect', async () => {
+  test('[4.1.3] a server that cannot be reached stops connect', async () => {
     const db = ColumnarClickhouse.create()
       .configure({ url: 'http://127.0.0.1:1', queryTimeoutMs: 1000 })
       .attach();
-    await expect(db.connect()).rejects.toThrow(ColumnarUnavailableError);
-    expect(db.isConnected).toBe(false);
+    await assert.rejects(db.connect(), ColumnarUnavailableError);
+    assert.equal(db.isConnected, false);
   });
 
-  it('[4.1.4] insert quotes each part of the table it gives the client', async () => {
+  test('[4.1.4] insert quotes each part of the table it gives the client', async () => {
     const db = ColumnarClickhouse.create().configure({ url: 'http://localhost:8123' }).attach();
     const tables: string[] = [];
     const native = {
@@ -157,7 +159,7 @@ describe('[4.1] ClickHouse without a server', () => {
       ).append(native, table, [{ id: 1 }]);
     await append('analytics.events');
     await append('x` SELECT 1 \\`');
-    expect(tables).toEqual(['`analytics`.`events`', '`x\\` SELECT 1 \\\\\\``']);
+    testMatch.same(tables, ['`analytics`.`events`', '`x\\` SELECT 1 \\\\\\``']);
   });
 });
 
@@ -168,7 +170,7 @@ describe('[4.2] config', () => {
     vi.unstubAllEnvs();
   });
 
-  it('[4.2.1] the main database reads COLUMNAR_CLICKHOUSE_*, another name its own keys', () => {
+  test('[4.2.1] the main database reads COLUMNAR_CLICKHOUSE_*, another name its own keys', () => {
     vi.stubEnv('COLUMNAR_CLICKHOUSE_URL', 'http://ch:8123');
     vi.stubEnv('COLUMNAR_CLICKHOUSE_USER', 'ada');
     vi.stubEnv('COLUMNAR_CLICKHOUSE_PASSWORD', 'secret');
@@ -184,22 +186,22 @@ describe('[4.2] config', () => {
       .configure(COLUMNAR_CLICKHOUSE_CONFIG)
       .attach();
     config.load({ sources: [envSource()] });
-    expect(main.$leyyo.options()).toMatchObject({
+    testMatch.like(main.$leyyo.options(), {
       url: 'http://ch:8123',
       user: 'ada',
       password: 'secret',
       database: 'app',
       queryTimeoutMs: 5000,
     });
-    expect(events.$leyyo.options()).toMatchObject({ url: 'https://events:8443' });
-    expect(events.$leyyo.options().user).toBeUndefined();
+    testMatch.like(events.$leyyo.options(), { url: 'https://events:8443' });
+    assert.equal(events.$leyyo.options().user, undefined);
   });
 
-  it('[4.2.2] a missing COLUMNAR_CLICKHOUSE_URL fails at bootstrap, not at attach', () => {
+  test('[4.2.2] a missing COLUMNAR_CLICKHOUSE_URL fails at bootstrap, not at attach', () => {
     vi.stubEnv('COLUMNAR_CLICKHOUSE_URL', undefined);
     const db = ColumnarClickhouse.create().configure(COLUMNAR_CLICKHOUSE_CONFIG).attach();
     config.load({ sources: [envSource()] });
-    expect(() => db.$leyyo.options()).toThrow(ConfigLoadError);
+    assert.throws(() => db.$leyyo.options(), ConfigLoadError);
   });
 });
 
@@ -209,7 +211,7 @@ describe('[4.3] hooks', () => {
     vi.restoreAllMocks();
   });
 
-  it('[4.3.1] a @Secret field given in options goes out as a digest, never in clear', async () => {
+  test('[4.3.1] a @Secret field given in options goes out as a digest, never in clear', async () => {
     // No server: the client is not created, only the base's open and close run.
     const proto = ColumnarClickhouse.prototype as unknown as {
       open(): Promise<unknown>;
@@ -226,23 +228,23 @@ describe('[4.3] hooks', () => {
     await db.connect();
     await db.close();
     await testTool.settle(0);
-    expect(opened[0]).toMatchObject({
+    testMatch.like(opened[0], {
       area: 'columnar',
       tech: 'clickhouse',
       given: 'options',
       fields: { url: 'http://ch:8123', user: 'ada' },
     });
-    expect(opened[0]?.fields['password']).toEqual(sourceHookTool.digest('Fener77!!', key));
-    expect(JSON.stringify(opened)).not.toContain('Fener77');
+    testMatch.same(opened[0]?.fields['password'], sourceHookTool.digest('Fener77!!', key));
+    assert.ok(!JSON.stringify(opened).includes('Fener77'));
   });
 });
 
 describe('[4.4] sealed fields', () => {
-  it('[4.4.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+  test('[4.4.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
     const sealed = registry
       .decoratorsOf(ColumnarClickhouseConfig, { def: registry.get(Sealed) })
       .map((e) => e.member)
       .sort();
-    expect(sealed).toEqual(['database', 'password', 'url', 'user']);
+    testMatch.same(sealed, ['database', 'password', 'url', 'user']);
   });
 });

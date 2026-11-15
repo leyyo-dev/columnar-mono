@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, test, vi } from 'vitest';
+import { strict as assert } from 'node:assert';
 import { config, DeveloperError, envSource, provider, registry, Sealed } from '@leyyo/core';
-import { testTool } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   ColumnarAuthenticationError,
   ColumnarDatabaseError,
@@ -29,23 +30,23 @@ afterEach(() => {
 });
 
 describe.skipIf(url === undefined)('[2.1] Pinot server', () => {
-  it('[2.1.1] runs a select, refuses a wrong one, parameters and insert', async () => {
+  test('[2.1.1] runs a select, refuses a wrong one, parameters and insert', async () => {
     AxiosProvider.create().client({ timeoutMs: 10_000 }).attach();
     const db = ColumnarPinot.create('server')
       .configure({ url: url ?? '', user: env['user'], password: env['password'] })
       .attach();
     await db.connect();
     await db.ping();
-    await expect(db.execute('SELEC 1')).rejects.toThrow(ColumnarQueryError);
-    await expect(db.execute('SELECT * FROM leyyo_missing')).rejects.toThrow(ColumnarQueryError);
-    await expect(db.execute('SELECT 1', [1])).rejects.toThrow(DeveloperError);
-    await expect(db.insert('t', [{ id: 1 }])).rejects.toThrow(DeveloperError);
+    await assert.rejects(db.execute('SELEC 1'), ColumnarQueryError);
+    await assert.rejects(db.execute('SELECT * FROM leyyo_missing'), ColumnarQueryError);
+    await assert.rejects(db.execute('SELECT 1', [1]), DeveloperError);
+    await assert.rejects(db.insert('t', [{ id: 1 }]), DeveloperError);
     await db.close();
   });
 });
 
 describe('[3.1] Pinot without a server', () => {
-  it('[3.1.1] posts the statement and the query options; turns the table into rows', async () => {
+  test('[3.1.1] posts the statement and the query options; turns the table into rows', async () => {
     const fake = FakeProvider.create(SELECT_ONE).client({ timeoutMs: 1000 }).attach();
     const db = ColumnarPinot.create()
       .configure({
@@ -69,20 +70,20 @@ describe('[3.1] Pinot without a server', () => {
       },
     });
     const result = await db.execute('SELECT id, name FROM t');
-    expect(result).toEqual({
+    testMatch.same(result, {
       rows: [
         { id: 1, name: 'a' },
         { id: 2, name: 'b' },
       ],
     });
-    expect(fake.sent[1]?.url).toBe('http://pinot:8099/query/sql');
-    expect(fake.requestBodyOf(1)).toEqual({
+    assert.equal(fake.sent[1]?.url, 'http://pinot:8099/query/sql');
+    testMatch.same(fake.requestBodyOf(1), {
       sql: 'SELECT id, name FROM t',
       queryOptions: 'useMultistageEngine=true;timeoutMs=5000',
     });
   });
 
-  it('[3.1.2] maps the exceptions of an answer by code, then the HTTP status', async () => {
+  test('[3.1.2] maps the exceptions of an answer by code, then the HTTP status', async () => {
     const fake = FakeProvider.create(SELECT_ONE).client({ timeoutMs: 1000 }).attach();
     const db = ColumnarPinot.create().configure({ url: 'http://pinot:8099' }).attach();
     await db.connect();
@@ -90,34 +91,35 @@ describe('[3.1] Pinot without a server', () => {
       status: 200,
       body: { exceptions: [{ errorCode, message: 'failed' }] },
     });
-    const cases: [{ status: number; body: unknown }, unknown][] = [
-      [failed(150), ColumnarQueryError],
-      [failed(190), ColumnarQueryError],
-      [failed(710), ColumnarQueryError],
-      [failed(180), ColumnarAuthenticationError],
-      [failed(429), ColumnarQuotaError],
-      [failed(250), ColumnarTimeoutError],
-      [failed(200), ColumnarDatabaseError],
-      [{ status: 403, body: {} }, ColumnarAuthenticationError],
-      [{ status: 503, body: {} }, ColumnarUnavailableError],
-    ];
+    const cases: [{ status: number; body: unknown }, abstract new (...args: never[]) => object][] =
+      [
+        [failed(150), ColumnarQueryError],
+        [failed(190), ColumnarQueryError],
+        [failed(710), ColumnarQueryError],
+        [failed(180), ColumnarAuthenticationError],
+        [failed(429), ColumnarQuotaError],
+        [failed(250), ColumnarTimeoutError],
+        [failed(200), ColumnarDatabaseError],
+        [{ status: 403, body: {} }, ColumnarAuthenticationError],
+        [{ status: 503, body: {} }, ColumnarUnavailableError],
+      ];
     for (const [reply, cls] of cases) {
       fake.replies.push(reply);
       const error = await testTool.rejectionOf(db.execute('SELECT 1'));
-      expect(error, JSON.stringify(reply)).toBeInstanceOf(cls);
-      expect((error as ColumnarDatabaseError).params).toMatchObject({ op: 'execute' });
+      assert.ok(error instanceof cls, JSON.stringify(reply));
+      testMatch.like((error as ColumnarDatabaseError).params, { op: 'execute' });
     }
   });
 
-  it('[3.1.3] parameters and insert are refused', async () => {
+  test('[3.1.3] parameters and insert are refused', async () => {
     FakeProvider.create(SELECT_ONE).client({ timeoutMs: 1000 }).attach();
     const db = ColumnarPinot.create().configure({ url: 'http://pinot:8099' }).attach();
     await db.connect();
-    await expect(db.execute('SELECT 1', [1])).rejects.toThrow(DeveloperError);
-    await expect(db.insert('t', [{ id: 1 }])).rejects.toThrow(DeveloperError);
+    await assert.rejects(db.execute('SELECT 1', [1]), DeveloperError);
+    await assert.rejects(db.insert('t', [{ id: 1 }]), DeveloperError);
   });
 
-  it('[3.1.4] sends Basic auth when it is given; Basic auth and a token together are refused', async () => {
+  test('[3.1.4] sends Basic auth when it is given; Basic auth and a token together are refused', async () => {
     const fake = FakeProvider.create(SELECT_ONE).client({ timeoutMs: 1000 }).attach();
     const db = ColumnarPinot.create()
       .configure({ url: 'http://pinot:8099', basicAuth: { user: 'admin', password: 'secret' } })
@@ -126,7 +128,7 @@ describe('[3.1] Pinot without a server', () => {
     const header = Object.entries(fake.sent[0]?.headers ?? {}).find(
       ([k]) => k.toLowerCase() === 'authorization',
     )?.[1];
-    expect(header).toBe(`Basic ${Buffer.from('admin:secret').toString('base64')}`);
+    assert.equal(header, `Basic ${Buffer.from('admin:secret').toString('base64')}`);
     const both = ColumnarPinot.create('both')
       .configure({
         url: 'http://pinot:8099',
@@ -134,10 +136,10 @@ describe('[3.1] Pinot without a server', () => {
         tokenProvider: () => 't',
       })
       .attach();
-    await expect(both.connect()).rejects.toThrow(DeveloperError);
+    await assert.rejects(both.connect(), DeveloperError);
   });
 
-  it('[3.1.5] the user and the password of the options go as Basic auth', async () => {
+  test('[3.1.5] the user and the password of the options go as Basic auth', async () => {
     const fake = FakeProvider.create(SELECT_ONE).client({ timeoutMs: 1000 }).attach();
     const db = ColumnarPinot.create()
       .configure({ url: 'http://pinot:8099', user: 'ada', password: 'secret' })
@@ -146,10 +148,10 @@ describe('[3.1] Pinot without a server', () => {
     const header = Object.entries(fake.sent[0]?.headers ?? {}).find(
       ([k]) => k.toLowerCase() === 'authorization',
     )?.[1];
-    expect(header).toBe(`Basic ${Buffer.from('ada:secret').toString('base64')}`);
+    assert.equal(header, `Basic ${Buffer.from('ada:secret').toString('base64')}`);
   });
 
-  it('[3.1.6] LONG columns come as strings without losing a digit; narrower ones stay numbers', async () => {
+  test('[3.1.6] LONG columns come as strings without losing a digit; narrower ones stay numbers', async () => {
     const fake = FakeProvider.create(SELECT_ONE).client({ timeoutMs: 1000 }).attach();
     const db = ColumnarPinot.create().configure({ url: 'http://pinot:8099' }).attach();
     await db.connect();
@@ -161,7 +163,7 @@ describe('[3.1] Pinot without a server', () => {
         '"rows":[[12345678901234567891,7,1.5,[9007199254740993,2],"a"],[3,null,2,[],"b"]]},' +
         '"exceptions":[]}',
     });
-    expect(await db.execute('SELECT id, n, f, ids, name FROM t')).toEqual({
+    testMatch.same(await db.execute('SELECT id, n, f, ids, name FROM t'), {
       rows: [
         { id: '12345678901234567891', n: 7, f: 1.5, ids: ['9007199254740993', '2'], name: 'a' },
         { id: '3', n: null, f: 2, ids: [], name: 'b' },
@@ -169,29 +171,35 @@ describe('[3.1] Pinot without a server', () => {
     });
   });
 
-  it('[3.1.7] a call over timeoutMs (the signal that limits the whole call) is ColumnarTimeoutError', () => {
+  test('[3.1.7] a call over timeoutMs (the signal that limits the whole call) is ColumnarTimeoutError', () => {
     const db = ColumnarPinot.create().configure({ url: 'http://pinot:8099' }).attach();
     const error = db.mapError(new HttpClientCanceledError({ url: 'http://pinot:8099' }));
-    expect(error).toBeInstanceOf(ColumnarTimeoutError);
-    expect(error).not.toBeInstanceOf(ColumnarUnavailableError);
+    assert.ok(error instanceof ColumnarTimeoutError);
+    assert.ok(!(error instanceof ColumnarUnavailableError));
   });
-  it('[3.1.8] without timeoutMs a call, its body too, is limited to 5 minutes; 0 turns the limit off', async () => {
+  test('[3.1.8] without timeoutMs a call, its body too, is limited to 5 minutes; 0 turns the limit off', async () => {
     const fake = FakeProvider.create(SELECT_ONE).client({ timeoutMs: 1000 }).attach();
     const limits = vi.spyOn(AbortSignal, 'timeout');
     const db = ColumnarPinot.create().configure({ url: 'http://pinot:8099' }).attach();
     await db.connect();
     await db.execute('SELECT 1');
-    expect(limits.mock.calls.length).toBeGreaterThan(0);
-    expect(limits.mock.calls.every(([ms]) => ms === 300_000)).toBe(true);
-    expect(fake.sent.every((r) => r.signal !== undefined)).toBe(true);
+    assert.ok(limits.mock.calls.length > 0);
+    assert.equal(
+      limits.mock.calls.every(([ms]) => ms === 300_000),
+      true,
+    );
+    assert.equal(
+      fake.sent.every((r) => r.signal !== undefined),
+      true,
+    );
     limits.mockClear();
     const free = ColumnarPinot.create('free')
       .configure({ url: 'http://pinot:8099', timeoutMs: 0 })
       .attach();
     await free.connect();
     await free.execute('SELECT 1');
-    expect(limits).not.toHaveBeenCalled();
-    expect(fake.sent.at(-1)?.signal).toBeUndefined();
+    assert.equal(limits.mock.calls.length, 0);
+    assert.equal(fake.sent.at(-1)?.signal, undefined);
     limits.mockRestore();
   });
 });
@@ -202,7 +210,7 @@ describe('[4.1] config', () => {
     vi.unstubAllEnvs();
   });
 
-  it('[4.1.1] the main connection reads COLUMNAR_PINOT_*, another name its own keys', () => {
+  test('[4.1.1] the main connection reads COLUMNAR_PINOT_*, another name its own keys', () => {
     vi.stubEnv('COLUMNAR_PINOT_URL', 'http://pinot-broker:8099');
     vi.stubEnv('COLUMNAR_PINOT_TIMEOUT_MS', '2000');
     vi.stubEnv('COLUMNAR_PINOT_QUERY_TIMEOUT_MS', '30000');
@@ -212,12 +220,12 @@ describe('[4.1] config', () => {
     const main = ColumnarPinot.create().configure(COLUMNAR_PINOT_CONFIG).attach();
     const events = ColumnarPinot.create('events').configure(COLUMNAR_PINOT_CONFIG).attach();
     config.load({ sources: [envSource()] });
-    expect(main.$leyyo.options()).toMatchObject({
+    testMatch.like(main.$leyyo.options(), {
       url: 'http://pinot-broker:8099',
       timeoutMs: 2000,
       queryTimeoutMs: 30000,
     });
-    expect(events.$leyyo.options()).toMatchObject({
+    testMatch.like(events.$leyyo.options(), {
       url: 'http://events:8099',
       user: 'ada',
       password: 'secret',
@@ -226,11 +234,11 @@ describe('[4.1] config', () => {
 });
 
 describe('[4.2] sealed fields', () => {
-  it('[4.2.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+  test('[4.2.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
     const sealed = registry
       .decoratorsOf(ColumnarPinotConfig, { def: registry.get(Sealed) })
       .map((e) => e.member)
       .sort();
-    expect(sealed).toEqual(['password', 'url', 'user']);
+    testMatch.same(sealed, ['password', 'url', 'user']);
   });
 });

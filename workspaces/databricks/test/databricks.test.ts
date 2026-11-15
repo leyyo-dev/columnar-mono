@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, test, vi } from 'vitest';
+import { strict as assert } from 'node:assert';
 import { config, ConfigLoadError, envSource, registry, Sealed } from '@leyyo/core';
-import { testTool } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   ColumnarAuthenticationError,
   ColumnarDatabaseError,
@@ -80,11 +81,11 @@ describe('[3.1] Databricks without a server', () => {
 
   const internals = (db: ColumnarDatabricks): Internals => db as unknown as Internals;
 
-  it('[3.1.1] maps SQLSTATEs, operation states, HTTP statuses and the errors of the driver', () => {
+  test('[3.1.1] maps SQLSTATEs, operation states, HTTP statuses and the errors of the driver', () => {
     const db = ColumnarDatabricks.create().configure(OPTIONS).attach();
     const error = (fields: Record<string, unknown>): Error =>
       Object.assign(new Error('failed'), fields);
-    const cases: [Error, unknown][] = [
+    const cases: [Error, abstract new (...args: never[]) => object][] = [
       [error({ sqlState: '42P01' }), ColumnarQueryError],
       [error({ sqlState: '42601' }), ColumnarQueryError],
       [error({ sqlState: '42501' }), ColumnarAuthenticationError],
@@ -99,34 +100,37 @@ describe('[3.1] Databricks without a server', () => {
       [error({ sqlState: 'XX000' }), ColumnarDatabaseError],
     ];
     for (const [e, cls] of cases) {
-      expect(db.mapError(e), JSON.stringify(e)).toBeInstanceOf(cls);
+      assert.ok(db.mapError(e) instanceof cls, JSON.stringify(e));
     }
   });
 
-  it('[3.1.2] passes named and positional parameters; a DML answer becomes `affected`', async () => {
+  test('[3.1.2] passes named and positional parameters; a DML answer becomes `affected`', async () => {
     const db = ColumnarDatabricks.create()
       .configure({ ...OPTIONS, queryTimeoutMs: 1500 })
       .attach();
     const native = new FakeSession();
     native.answers.push([{ id: 1 }], [{ num_affected_rows: 2, num_inserted_rows: 2 }]);
-    expect(await internals(db).run(native, 'SELECT id FROM t WHERE id = :id', { id: 1 })).toEqual({
+    testMatch.same(await internals(db).run(native, 'SELECT id FROM t WHERE id = :id', { id: 1 }), {
       rows: [{ id: 1 }],
     });
-    expect(await internals(db).run(native, 'DELETE FROM t WHERE id > ?', [0])).toEqual({
+    testMatch.same(await internals(db).run(native, 'DELETE FROM t WHERE id > ?', [0]), {
       rows: [],
       affected: 2,
     });
-    expect(native.statements.map((i) => i.options)).toEqual([
-      { namedParameters: { id: 1 }, queryTimeout: 2 },
-      { ordinalParameters: [0], queryTimeout: 2 },
-    ]);
+    testMatch.same(
+      native.statements.map((i) => i.options),
+      [
+        { namedParameters: { id: 1 }, queryTimeout: 2 },
+        { ordinalParameters: [0], queryTimeout: 2 },
+      ],
+    );
   });
 
-  it('[3.1.3] insert writes multi-row statements with DEFAULT for a missing column', async () => {
+  test('[3.1.3] insert writes multi-row statements with DEFAULT for a missing column', async () => {
     const db = ColumnarDatabricks.create().configure(OPTIONS).attach();
     const native = new FakeSession();
     await internals(db).append(native, 'events', [{ id: 1, kind: 'a' }, { id: 2 }]);
-    expect(native.statements).toEqual([
+    testMatch.same(native.statements, [
       {
         sql: 'INSERT INTO `events` (`id`, `kind`) VALUES (:p0, :p1), (:p2, DEFAULT)',
         options: { namedParameters: { p0: 1, p1: 'a', p2: 2 } },
@@ -134,12 +138,12 @@ describe('[3.1] Databricks without a server', () => {
     ]);
   });
 
-  it('[3.1.4] the options win over .native(...); a token logs in with it', () => {
+  test('[3.1.4] the options win over .native(...); a token logs in with it', () => {
     const db = ColumnarDatabricks.create()
       .configure(OPTIONS)
       .native({ socketTimeout: 5000, authType: 'databricks-oauth', ...{ host: 'other' } })
       .attach();
-    expect(internals(db)._connectionOptions()).toEqual({
+    testMatch.same(internals(db)._connectionOptions(), {
       host: 'x',
       path: '/p',
       socketTimeout: 5000,
@@ -151,7 +155,7 @@ describe('[3.1] Databricks without a server', () => {
       .configure({ host: 'x', path: '/p' })
       .native({ authType: 'databricks-oauth', oauthClientId: 'id' })
       .attach();
-    expect(internals(oauth)._connectionOptions()).toEqual({
+    testMatch.same(internals(oauth)._connectionOptions(), {
       host: 'x',
       path: '/p',
       authType: 'databricks-oauth',
@@ -159,24 +163,27 @@ describe('[3.1] Databricks without a server', () => {
     });
   });
 
-  it('[3.1.5] insert quotes each part of the table', async () => {
+  test('[3.1.5] insert quotes each part of the table', async () => {
     const db = ColumnarDatabricks.create().configure(OPTIONS).attach();
     const native = new FakeSession();
     await internals(db).append(native, 'main.analytics.events', [{ id: 1 }]);
     await internals(db).append(native, 'x` (id) SELECT 1 --', [{ id: 1 }]);
-    expect(native.statements.map((i) => i.sql)).toEqual([
-      'INSERT INTO `main`.`analytics`.`events` (`id`) VALUES (:p0)',
-      'INSERT INTO `x`` (id) SELECT 1 --` (`id`) VALUES (:p0)',
-    ]);
+    testMatch.same(
+      native.statements.map((i) => i.sql),
+      [
+        'INSERT INTO `main`.`analytics`.`events` (`id`) VALUES (:p0)',
+        'INSERT INTO `x`` (id) SELECT 1 --` (`id`) VALUES (:p0)',
+      ],
+    );
   });
 
-  it('[3.1.6] a session that expired is told apart from other errors, so it is renewed', () => {
+  test('[3.1.6] a session that expired is told apart from other errors, so it is renewed', () => {
     const db = ColumnarDatabricks.create().configure(OPTIONS).attach();
     const lost = internals(db).isSessionLost;
-    expect(lost(new Error('The session was closed or has expired'))).toBe(true);
-    expect(lost(new Error('Invalid SessionHandle: SessionHandle [0a1b]'))).toBe(true);
-    expect(lost(new Error('Table not found'))).toBe(false);
-    expect(lost(undefined)).toBe(false);
+    assert.equal(lost(new Error('The session was closed or has expired')), true);
+    assert.equal(lost(new Error('Invalid SessionHandle: SessionHandle [0a1b]')), true);
+    assert.equal(lost(new Error('Table not found')), false);
+    assert.equal(lost(undefined), false);
   });
 });
 
@@ -187,7 +194,7 @@ describe('[3.2] config', () => {
     vi.unstubAllEnvs();
   });
 
-  it('[3.2.1] the main connection reads COLUMNAR_DATABRICKS_*, another name its own keys', () => {
+  test('[3.2.1] the main connection reads COLUMNAR_DATABRICKS_*, another name its own keys', () => {
     vi.stubEnv('COLUMNAR_DATABRICKS_HOST', 'dbc.cloud.databricks.com');
     vi.stubEnv('COLUMNAR_DATABRICKS_PATH', '/sql/1.0/warehouses/abc');
     vi.stubEnv('COLUMNAR_DATABRICKS_TOKEN', 'secret');
@@ -199,7 +206,7 @@ describe('[3.2] config', () => {
     const main = ColumnarDatabricks.create().configure(COLUMNAR_DATABRICKS_CONFIG).attach();
     const lake = ColumnarDatabricks.create('lake').configure(COLUMNAR_DATABRICKS_CONFIG).attach();
     config.load({ sources: [envSource()] });
-    expect(main.$leyyo.options()).toMatchObject({
+    testMatch.like(main.$leyyo.options(), {
       host: 'dbc.cloud.databricks.com',
       path: '/sql/1.0/warehouses/abc',
       token: 'secret',
@@ -207,28 +214,28 @@ describe('[3.2] config', () => {
       schema: 'default',
       queryTimeoutMs: 5000,
     });
-    expect(lake.$leyyo.options()).toMatchObject({
+    testMatch.like(lake.$leyyo.options(), {
       host: 'other.cloud.databricks.com',
       path: '/sql/1.0/warehouses/def',
       token: undefined,
     });
   });
 
-  it('[3.2.2] the host and the path are required: connect fails with the config error', async () => {
+  test('[3.2.2] the host and the path are required: connect fails with the config error', async () => {
     vi.stubEnv('COLUMNAR_DATABRICKS_HOST', 'dbc.cloud.databricks.com');
     vi.stubEnv('COLUMNAR_DATABRICKS_PATH', undefined);
     const db = ColumnarDatabricks.create().configure(COLUMNAR_DATABRICKS_CONFIG).attach();
     config.load({ sources: [envSource()] });
-    await expect(db.connect()).rejects.toBeInstanceOf(ConfigLoadError);
+    await assert.rejects(db.connect(), ConfigLoadError);
   });
 });
 
 describe('[3.3] sealed fields', () => {
-  it('[3.3.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+  test('[3.3.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
     const sealed = registry
       .decoratorsOf(ColumnarDatabricksConfig, { def: registry.get(Sealed) })
       .map((e) => e.member)
       .sort();
-    expect(sealed).toEqual(['catalog', 'host', 'path', 'schema', 'token']);
+    testMatch.same(sealed, ['catalog', 'host', 'path', 'schema', 'token']);
   });
 });

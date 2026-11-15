@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, test, vi } from 'vitest';
+import { strict as assert } from 'node:assert';
 import { config, DeveloperError, envSource, provider, registry, Sealed } from '@leyyo/core';
-import { testTool } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   ColumnarAuthenticationError,
   ColumnarDatabaseError,
@@ -29,23 +30,23 @@ afterEach(() => {
 });
 
 describe.skipIf(url === undefined)('[2.1] Druid server', () => {
-  it('[2.1.1] runs a select, refuses a wrong one and refuses insert', async () => {
+  test('[2.1.1] runs a select, refuses a wrong one and refuses insert', async () => {
     AxiosProvider.create().client({ timeoutMs: 10_000 }).attach();
     const db = ColumnarDruid.create('server')
       .configure({ url: url ?? '', user: env['user'], password: env['password'] })
       .attach();
     await db.connect();
     const { rows } = await db.execute<{ total: number }>('SELECT ? + 1 AS total', [41]);
-    expect(rows).toEqual([{ total: 42 }]);
-    await expect(db.execute('SELEC 1')).rejects.toThrow(ColumnarQueryError);
-    await expect(db.execute('SELECT * FROM leyyo_missing')).rejects.toThrow(ColumnarQueryError);
-    await expect(db.insert('t', [{ id: 1 }])).rejects.toThrow(DeveloperError);
+    testMatch.same(rows, [{ total: 42 }]);
+    await assert.rejects(db.execute('SELEC 1'), ColumnarQueryError);
+    await assert.rejects(db.execute('SELECT * FROM leyyo_missing'), ColumnarQueryError);
+    await assert.rejects(db.insert('t', [{ id: 1 }]), DeveloperError);
     await db.close();
   });
 });
 
 describe('[3.1] Druid without a server', () => {
-  it('[3.1.1] posts the statement, typed parameters and the context', async () => {
+  test('[3.1.1] posts the statement, typed parameters and the context', async () => {
     const fake = FakeProvider.create(SELECT_ONE).client({ timeoutMs: 1000 }).attach();
     const db = ColumnarDruid.create()
       .configure({ url: 'http://druid:8888', context: { priority: 10 }, queryTimeoutMs: 5000 })
@@ -65,9 +66,9 @@ describe('[3.1] Druid without a server', () => {
       true,
       new Date('2026-11-07T10:00:00Z'),
     ]);
-    expect(result).toEqual({ rows: [{ id: 1, name: 'a' }] });
-    expect(fake.sent[1]?.url).toBe('http://druid:8888/druid/v2/sql');
-    expect(fake.requestBodyOf(1)).toEqual({
+    testMatch.same(result, { rows: [{ id: 1, name: 'a' }] });
+    assert.equal(fake.sent[1]?.url, 'http://druid:8888/druid/v2/sql');
+    testMatch.same(fake.requestBodyOf(1), {
       query: 'SELECT id, name FROM t WHERE id = ? AND f > ?',
       resultFormat: 'object',
       header: true,
@@ -82,16 +83,18 @@ describe('[3.1] Druid without a server', () => {
       ],
       context: { priority: 10, timeout: 5000 },
     });
-    expect(Object.keys(fake.sent[1]?.headers ?? {}).map((k) => k.toLowerCase())).not.toContain(
-      'correlation-id',
+    assert.ok(
+      !Object.keys(fake.sent[1].headers)
+        .map((k) => k.toLowerCase())
+        .includes('correlation-id'),
     );
   });
 
-  it('[3.1.2] maps the error categories of Druid, then the HTTP status', async () => {
+  test('[3.1.2] maps the error categories of Druid, then the HTTP status', async () => {
     const fake = FakeProvider.create(SELECT_ONE).client({ timeoutMs: 1000 }).attach();
     const db = ColumnarDruid.create().configure({ url: 'http://druid:8888' }).attach();
     await db.connect();
-    const cases: [number, unknown, unknown][] = [
+    const cases: [number, unknown, abstract new (...args: never[]) => object][] = [
       [400, { category: 'INVALID_INPUT', errorMessage: 'Unknown table' }, ColumnarQueryError],
       [429, { category: 'CAPACITY_EXCEEDED' }, ColumnarQuotaError],
       [504, { category: 'TIMEOUT' }, ColumnarTimeoutError],
@@ -103,20 +106,20 @@ describe('[3.1] Druid without a server', () => {
     ];
     for (const [status, body, cls] of cases) {
       fake.replies.push({ status, body });
-      await expect(db.execute('SELECT 1'), JSON.stringify(body)).rejects.toThrow(cls);
+      await assert.rejects(db.execute('SELECT 1'), cls, JSON.stringify(body));
     }
   });
 
-  it('[3.1.3] named parameters, other values and insert are refused', async () => {
+  test('[3.1.3] named parameters, other values and insert are refused', async () => {
     FakeProvider.create(SELECT_ONE).client({ timeoutMs: 1000 }).attach();
     const db = ColumnarDruid.create().configure({ url: 'http://druid:8888' }).attach();
     await db.connect();
-    await expect(db.execute('SELECT 1', { a: 1 })).rejects.toThrow(DeveloperError);
-    await expect(db.execute('SELECT ?', [null])).rejects.toThrow(DeveloperError);
-    await expect(db.insert('t', [{ id: 1 }])).rejects.toThrow(DeveloperError);
+    await assert.rejects(db.execute('SELECT 1', { a: 1 }), DeveloperError);
+    await assert.rejects(db.execute('SELECT ?', [null]), DeveloperError);
+    await assert.rejects(db.insert('t', [{ id: 1 }]), DeveloperError);
   });
 
-  it('[3.1.4] sends Basic auth when it is given; Basic auth and a token together are refused', async () => {
+  test('[3.1.4] sends Basic auth when it is given; Basic auth and a token together are refused', async () => {
     const fake = FakeProvider.create(SELECT_ONE).client({ timeoutMs: 1000 }).attach();
     const db = ColumnarDruid.create()
       .configure({ url: 'http://druid:8888', basicAuth: { user: 'admin', password: 'secret' } })
@@ -125,7 +128,7 @@ describe('[3.1] Druid without a server', () => {
     const header = Object.entries(fake.sent[0]?.headers ?? {}).find(
       ([k]) => k.toLowerCase() === 'authorization',
     )?.[1];
-    expect(header).toBe(`Basic ${Buffer.from('admin:secret').toString('base64')}`);
+    assert.equal(header, `Basic ${Buffer.from('admin:secret').toString('base64')}`);
     const both = ColumnarDruid.create('both')
       .configure({
         url: 'http://druid:8888',
@@ -133,10 +136,10 @@ describe('[3.1] Druid without a server', () => {
         tokenProvider: () => 't',
       })
       .attach();
-    await expect(both.connect()).rejects.toThrow(DeveloperError);
+    await assert.rejects(both.connect(), DeveloperError);
   });
 
-  it('[3.1.5] the user and the password of the options go as Basic auth', async () => {
+  test('[3.1.5] the user and the password of the options go as Basic auth', async () => {
     const fake = FakeProvider.create(SELECT_ONE).client({ timeoutMs: 1000 }).attach();
     const db = ColumnarDruid.create()
       .configure({ url: 'http://druid:8888', user: 'ada', password: 'secret' })
@@ -145,10 +148,10 @@ describe('[3.1] Druid without a server', () => {
     const header = Object.entries(fake.sent[0]?.headers ?? {}).find(
       ([k]) => k.toLowerCase() === 'authorization',
     )?.[1];
-    expect(header).toBe(`Basic ${Buffer.from('ada:secret').toString('base64')}`);
+    assert.equal(header, `Basic ${Buffer.from('ada:secret').toString('base64')}`);
   });
 
-  it('[3.1.6] BIGINT columns come as strings without losing a digit; narrower ones stay numbers', async () => {
+  test('[3.1.6] BIGINT columns come as strings without losing a digit; narrower ones stay numbers', async () => {
     const fake = FakeProvider.create(SELECT_ONE).client({ timeoutMs: 1000 }).attach();
     const db = ColumnarDruid.create().configure({ url: 'http://druid:8888' }).attach();
     await db.connect();
@@ -161,7 +164,7 @@ describe('[3.1] Druid without a server', () => {
         '{"id":3,"n":null,"f":null,"__time":"2026-11-15T00:00:00.000Z"},' +
         '{"id":null,"n":1,"f":2,"__time":"2026-11-15T00:00:00.000Z"}]',
     });
-    expect(await db.execute('SELECT id, n, f, __time FROM t')).toEqual({
+    testMatch.same(await db.execute('SELECT id, n, f, __time FROM t'), {
       rows: [
         { id: '12345678901234567891', n: 7, f: 1.5, __time: '2026-11-15T00:00:00.000Z' },
         { id: '3', n: null, f: null, __time: '2026-11-15T00:00:00.000Z' },
@@ -169,32 +172,38 @@ describe('[3.1] Druid without a server', () => {
       ],
     });
     fake.replies.push({ status: 200, body: [{ id: { type: 'LONG', sqlType: 'BIGINT' } }] });
-    expect(await db.execute('SELECT id FROM t WHERE 1 = 0')).toEqual({ rows: [] });
+    testMatch.same(await db.execute('SELECT id FROM t WHERE 1 = 0'), { rows: [] });
   });
 
-  it('[3.1.7] a call over timeoutMs (the signal that limits the whole call) is ColumnarTimeoutError', () => {
+  test('[3.1.7] a call over timeoutMs (the signal that limits the whole call) is ColumnarTimeoutError', () => {
     const db = ColumnarDruid.create().configure({ url: 'http://druid:8888' }).attach();
     const error = db.mapError(new HttpClientCanceledError({ url: 'http://druid:8888' }));
-    expect(error).toBeInstanceOf(ColumnarTimeoutError);
-    expect(error).not.toBeInstanceOf(ColumnarUnavailableError);
+    assert.ok(error instanceof ColumnarTimeoutError);
+    assert.ok(!(error instanceof ColumnarUnavailableError));
   });
-  it('[3.1.8] without timeoutMs a call, its body too, is limited to 5 minutes; 0 turns the limit off', async () => {
+  test('[3.1.8] without timeoutMs a call, its body too, is limited to 5 minutes; 0 turns the limit off', async () => {
     const fake = FakeProvider.create(SELECT_ONE).client({ timeoutMs: 1000 }).attach();
     const limits = vi.spyOn(AbortSignal, 'timeout');
     const db = ColumnarDruid.create().configure({ url: 'http://druid:8888' }).attach();
     await db.connect();
     await db.execute('SELECT 1');
-    expect(limits.mock.calls.length).toBeGreaterThan(0);
-    expect(limits.mock.calls.every(([ms]) => ms === 300_000)).toBe(true);
-    expect(fake.sent.every((r) => r.signal !== undefined)).toBe(true);
+    assert.ok(limits.mock.calls.length > 0);
+    assert.equal(
+      limits.mock.calls.every(([ms]) => ms === 300_000),
+      true,
+    );
+    assert.equal(
+      fake.sent.every((r) => r.signal !== undefined),
+      true,
+    );
     limits.mockClear();
     const free = ColumnarDruid.create('free')
       .configure({ url: 'http://druid:8888', timeoutMs: 0 })
       .attach();
     await free.connect();
     await free.execute('SELECT 1');
-    expect(limits).not.toHaveBeenCalled();
-    expect(fake.sent.at(-1)?.signal).toBeUndefined();
+    assert.equal(limits.mock.calls.length, 0);
+    assert.equal(fake.sent.at(-1)?.signal, undefined);
     limits.mockRestore();
   });
 });
@@ -205,7 +214,7 @@ describe('[4.1] config', () => {
     vi.unstubAllEnvs();
   });
 
-  it('[4.1.1] the main connection reads COLUMNAR_DRUID_*, another name its own keys', () => {
+  test('[4.1.1] the main connection reads COLUMNAR_DRUID_*, another name its own keys', () => {
     vi.stubEnv('COLUMNAR_DRUID_URL', 'http://druid-router:8888');
     vi.stubEnv('COLUMNAR_DRUID_TIMEOUT_MS', '2000');
     vi.stubEnv('COLUMNAR_DRUID_QUERY_TIMEOUT_MS', '30000');
@@ -215,12 +224,12 @@ describe('[4.1] config', () => {
     const main = ColumnarDruid.create().configure(COLUMNAR_DRUID_CONFIG).attach();
     const events = ColumnarDruid.create('events').configure(COLUMNAR_DRUID_CONFIG).attach();
     config.load({ sources: [envSource()] });
-    expect(main.$leyyo.options()).toMatchObject({
+    testMatch.like(main.$leyyo.options(), {
       url: 'http://druid-router:8888',
       timeoutMs: 2000,
       queryTimeoutMs: 30000,
     });
-    expect(events.$leyyo.options()).toMatchObject({
+    testMatch.like(events.$leyyo.options(), {
       url: 'http://events:8888',
       user: 'ada',
       password: 'secret',
@@ -229,11 +238,11 @@ describe('[4.1] config', () => {
 });
 
 describe('[4.2] sealed fields', () => {
-  it('[4.2.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+  test('[4.2.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
     const sealed = registry
       .decoratorsOf(ColumnarDruidConfig, { def: registry.get(Sealed) })
       .map((e) => e.member)
       .sort();
-    expect(sealed).toEqual(['password', 'url', 'user']);
+    testMatch.same(sealed, ['password', 'url', 'user']);
   });
 });

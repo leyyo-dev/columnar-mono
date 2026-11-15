@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, test, vi } from 'vitest';
+import { strict as assert } from 'node:assert';
 import { config, ConfigLoadError, DeveloperError, envSource, registry, Sealed } from '@leyyo/core';
-import { testTool } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   ColumnarAuthenticationError,
   ColumnarDatabaseError,
@@ -153,7 +154,7 @@ describe('[4.1] Redshift Data API without a server', () => {
     columnars.$testReset();
   });
 
-  it('[4.1.1] runs a statement, waits for it and reads every page', async () => {
+  test('[4.1.1] runs a statement, waits for it and reads every page', async () => {
     const { sent } = fakeDataApi([
       { statuses: ['FINISHED'], pages: [{ names: ['x'], records: [[{ longValue: 1 }]] }] },
       {
@@ -167,33 +168,33 @@ describe('[4.1] Redshift Data API without a server', () => {
     const db = ColumnarRedshift.create().configure(DATA).attach();
     await db.connect();
     const result = await db.execute('SELECT id, name FROM t WHERE kind = :kind', { kind: 'k' });
-    expect(result).toEqual({
+    testMatch.same(result, {
       rows: [
         { id: 1, name: 'a' },
         { id: 2, name: null },
       ],
     });
     const execute = sent.filter((i) => i.name === 'ExecuteStatementCommand').at(-1);
-    expect(execute?.input).toEqual({
+    testMatch.same(execute?.input, {
       Sql: 'SELECT id, name FROM t WHERE kind = :kind',
       Database: 'dev',
       WorkgroupName: 'wg',
       Parameters: [{ name: 'kind', value: 'k' }],
     });
-    expect(db.mode).toBe('data-api');
+    assert.equal(db.mode, 'data-api');
   });
 
-  it('[4.1.2] a DML statement tells its count', async () => {
+  test('[4.1.2] a DML statement tells its count', async () => {
     fakeDataApi([
       { statuses: ['FINISHED'], pages: [] },
       { statuses: ['FINISHED'], resultRows: 3 },
     ]);
     const db = ColumnarRedshift.create().configure(DATA).attach();
     await db.connect();
-    expect(await db.execute('DELETE FROM t')).toEqual({ rows: [], affected: 3 });
+    testMatch.same(await db.execute('DELETE FROM t'), { rows: [], affected: 3 });
   });
 
-  it('[4.1.3] a failed statement is mapped by its message, the failure as its cause', async () => {
+  test('[4.1.3] a failed statement is mapped by its message, the failure as its cause', async () => {
     fakeDataApi([
       { statuses: ['FINISHED'], pages: [] },
       { statuses: ['FAILED'], error: 'ERROR: relation "nope" does not exist' },
@@ -203,15 +204,15 @@ describe('[4.1] Redshift Data API without a server', () => {
     ]);
     const db = ColumnarRedshift.create().configure(DATA).attach();
     await db.connect();
-    await expect(db.execute('SELECT * FROM nope')).rejects.toThrow(ColumnarQueryError);
-    await expect(db.execute('SELECT * FROM t')).rejects.toThrow(ColumnarAuthenticationError);
-    await expect(db.execute('SELECT 1')).rejects.toThrow(ColumnarTimeoutError);
+    await assert.rejects(db.execute('SELECT * FROM nope'), ColumnarQueryError);
+    await assert.rejects(db.execute('SELECT * FROM t'), ColumnarAuthenticationError);
+    await assert.rejects(db.execute('SELECT 1'), ColumnarTimeoutError);
     const error = await testTool.rejectionOf(db.insert('t', [{ id: 1 }]));
-    expect(error).toBeInstanceOf(ColumnarDatabaseError);
-    expect((error as ColumnarDatabaseError).params).toMatchObject({ op: 'insert' });
+    assert.ok(error instanceof ColumnarDatabaseError);
+    testMatch.like(error.params, { op: 'insert' });
   });
 
-  it('[4.1.4] a statement longer than queryTimeoutMs is cancelled', async () => {
+  test('[4.1.4] a statement longer than queryTimeoutMs is cancelled', async () => {
     const { sent } = fakeDataApi([
       { statuses: ['FINISHED'], pages: [] },
       { statuses: ['STARTED'] },
@@ -220,11 +221,14 @@ describe('[4.1] Redshift Data API without a server', () => {
       .configure({ ...DATA, queryTimeoutMs: 20 })
       .attach();
     await db.connect();
-    await expect(db.execute('SELECT slow()')).rejects.toThrow(ColumnarTimeoutError);
-    expect(sent.some((i) => i.name === CancelStatementCommand.name)).toBe(true);
+    await assert.rejects(db.execute('SELECT slow()'), ColumnarTimeoutError);
+    assert.equal(
+      sent.some((i) => i.name === CancelStatementCommand.name),
+      true,
+    );
   });
 
-  it('[4.1.5] insert writes multi-row statements: DEFAULT for a missing column, NULL for null', async () => {
+  test('[4.1.5] insert writes multi-row statements: DEFAULT for a missing column, NULL for null', async () => {
     const { sent } = fakeDataApi([
       { statuses: ['FINISHED'], pages: [] },
       { statuses: ['FINISHED'], resultRows: 2 },
@@ -235,7 +239,7 @@ describe('[4.1] Redshift Data API without a server', () => {
       { id: 1, kind: 'a', at: new Date('2026-11-07T00:00:00Z') },
       { id: 2, at: null },
     ]);
-    expect(sent.at(-2)?.input).toMatchObject({
+    testMatch.like(sent.at(-2)?.input, {
       Sql: 'INSERT INTO "events" ("id", "kind", "at") VALUES (:p0, :p1, :p2), (:p3, DEFAULT, NULL)',
       Parameters: [
         { name: 'p0', value: '1' },
@@ -246,26 +250,26 @@ describe('[4.1] Redshift Data API without a server', () => {
     });
   });
 
-  it('[4.1.6] parameters are named and never null', async () => {
+  test('[4.1.6] parameters are named and never null', async () => {
     fakeDataApi([{ statuses: ['FINISHED'], pages: [] }]);
     const db = ColumnarRedshift.create().configure(DATA).attach();
     await db.connect();
-    await expect(db.execute('SELECT $1', [1])).rejects.toThrow(DeveloperError);
-    await expect(db.execute('SELECT :a', { a: null })).rejects.toThrow(DeveloperError);
+    await assert.rejects(db.execute('SELECT $1', [1]), DeveloperError);
+    await assert.rejects(db.execute('SELECT :a', { a: null }), DeveloperError);
   });
 
-  it('[4.1.7] the Data API needs exactly one of a workgroup and a cluster, checked at connect', async () => {
+  test('[4.1.7] the Data API needs exactly one of a workgroup and a cluster, checked at connect', async () => {
     const none = ColumnarRedshift.create('none')
       .configure({ mode: 'data-api', database: 'dev' })
       .attach();
-    await expect(none.connect()).rejects.toThrow(DeveloperError);
+    await assert.rejects(none.connect(), DeveloperError);
     const both = ColumnarRedshift.create('both')
       .configure({ mode: 'data-api', database: 'dev', workgroupName: 'wg', clusterIdentifier: 'c' })
       .attach();
-    await expect(both.connect()).rejects.toThrow(DeveloperError);
+    await assert.rejects(both.connect(), DeveloperError);
   });
 
-  it('[4.1.8] insert quotes each part of the table, lowercased as Redshift folds it', async () => {
+  test('[4.1.8] insert quotes each part of the table, lowercased as Redshift folds it', async () => {
     const { sent } = fakeDataApi([
       { statuses: ['FINISHED'], pages: [] },
       { statuses: ['FINISHED'], resultRows: 1 },
@@ -273,31 +277,34 @@ describe('[4.1] Redshift Data API without a server', () => {
     const db = ColumnarRedshift.create().configure(DATA).attach();
     await db.connect();
     await db.insert('Analytics.Events', [{ id: 1 }]);
-    expect(sent.at(-2)?.input).toMatchObject({
+    testMatch.like(sent.at(-2)?.input, {
       Sql: 'INSERT INTO "analytics"."events" ("id") VALUES (:p0)',
     });
     const count = sent.length;
     const error = await testTool.rejectionOf(db.insert('events (id) SELECT 1; --', [{ id: 1 }]));
-    expect((error as DeveloperError).code).toBe('leyyo.columnar.invalid-table');
-    expect(sent).toHaveLength(count);
+    assert.equal((error as DeveloperError).code, 'leyyo.columnar.invalid-table');
+    assert.equal(sent.length, count);
   });
 
-  it('[4.1.9] without queryTimeoutMs the Data API still stops polling at a deadline', async () => {
+  test('[4.1.9] without queryTimeoutMs the Data API still stops polling at a deadline', async () => {
     vi.useFakeTimers();
     try {
       const { sent } = fakeDataApi([{ statuses: ['STARTED'] }]);
       const db = ColumnarRedshift.create().configure(DATA).attach();
       const error = testTool.rejectionOf(db.connect());
       await vi.advanceTimersByTimeAsync(31_000);
-      expect(await error).toBeInstanceOf(ColumnarTimeoutError);
-      expect(sent.some((i) => i.name === CancelStatementCommand.name)).toBe(true);
-      expect(db.isConnected).toBe(false);
+      assert.ok((await error) instanceof ColumnarTimeoutError);
+      assert.equal(
+        sent.some((i) => i.name === CancelStatementCommand.name),
+        true,
+      );
+      assert.equal(db.isConnected, false);
     } finally {
       vi.useRealTimers();
     }
   });
 
-  it('[4.1.10] int8 columns come as strings without losing a digit; narrower ones stay numbers', async () => {
+  test('[4.1.10] int8 columns come as strings without losing a digit; narrower ones stay numbers', async () => {
     // The AWS client itself, over a request handler that answers with the JSON text of the Data
     // API, so the client's own parsing runs.
     const answers: Record<string, string> = {
@@ -331,7 +338,7 @@ describe('[4.1] Redshift Data API without a server', () => {
       })
       .attach();
     await db.connect();
-    expect(await db.execute('SELECT id, n, total, name FROM t')).toEqual({
+    testMatch.same(await db.execute('SELECT id, n, total, name FROM t'), {
       rows: [
         { id: '12345678901234567891', n: 7, total: '-9007199254740993', name: 'a' },
         { id: '3', n: null, total: '0', name: '123' },
@@ -346,11 +353,11 @@ describe('[4.2] Redshift errors', () => {
     columnars.$testReset();
   });
 
-  it('[4.2.1] maps SQLSTATE codes, AWS exceptions and sockets', () => {
+  test('[4.2.1] maps SQLSTATE codes, AWS exceptions and sockets', () => {
     const db = ColumnarRedshift.create().configure({ host: 'localhost', database: 'dev' }).attach();
     const error = (fields: Record<string, unknown>): Error =>
       Object.assign(new Error('failed'), fields);
-    const cases: [Error, unknown][] = [
+    const cases: [Error, abstract new (...args: never[]) => object][] = [
       [error({ code: '42601' }), ColumnarQueryError],
       [error({ code: '42P01' }), ColumnarQueryError],
       [error({ code: '22P02' }), ColumnarQueryError],
@@ -366,17 +373,17 @@ describe('[4.2] Redshift errors', () => {
       [error({ code: 'XX000' }), ColumnarDatabaseError],
     ];
     for (const [e, cls] of cases) {
-      expect(db.mapError(e), JSON.stringify(e)).toBeInstanceOf(cls);
+      assert.ok(db.mapError(e) instanceof cls, JSON.stringify(e));
     }
   });
 
-  it('[4.2.2] a cluster that cannot be reached stops connect; cluster is the default mode', async () => {
+  test('[4.2.2] a cluster that cannot be reached stops connect; cluster is the default mode', async () => {
     const db = ColumnarRedshift.create()
       .configure({ host: '127.0.0.1', port: 1, database: 'dev' })
       .native({ pool: { connectionTimeoutMillis: 1000 } })
       .attach();
-    expect(db.mode).toBe('cluster');
-    await expect(db.connect()).rejects.toThrow(ColumnarUnavailableError);
+    assert.equal(db.mode, 'cluster');
+    await assert.rejects(db.connect(), ColumnarUnavailableError);
   });
 });
 
@@ -393,7 +400,7 @@ describe('[4.3] Redshift native options', () => {
 
   const internals = (db: ColumnarRedshift): Internals => db as unknown as Internals;
 
-  it('[4.3.1] the pool takes .native({ pool }) under the options; port 5439 when missing', () => {
+  test('[4.3.1] the pool takes .native({ pool }) under the options; port 5439 when missing', () => {
     const ca = { ca: 'pem' };
     const db = ColumnarRedshift.create()
       .configure({
@@ -406,7 +413,7 @@ describe('[4.3] Redshift native options', () => {
       })
       .native({ pool: { max: 4, ssl: ca, ...{ host: 'other' } } })
       .attach();
-    expect(internals(db)._poolConfig()).toEqual({
+    testMatch.same(internals(db)._poolConfig(), {
       max: 4,
       host: 'rs',
       port: 5439,
@@ -420,22 +427,22 @@ describe('[4.3] Redshift native options', () => {
     });
   });
 
-  it('[4.3.2] the AWS client takes .native({ dataApi }) under the region and the endpoint', () => {
+  test('[4.3.2] the AWS client takes .native({ dataApi }) under the region and the endpoint', () => {
     const db = ColumnarRedshift.create()
       .configure({ ...DATA, region: 'eu-west-1', endpoint: 'http://localhost:4566' })
       .native({ dataApi: { maxAttempts: 2 } })
       .attach();
-    expect(internals(db)._dataConfig()).toEqual({
+    testMatch.same(internals(db)._dataConfig(), {
       maxAttempts: 2,
       region: 'eu-west-1',
       endpoint: 'http://localhost:4566',
     });
   });
 
-  it('[4.3.3] the pool never waits forever: connect 10 s, statements 5 min, TCP keepalive on; 0 turns a limit off', () => {
+  test('[4.3.3] the pool never waits forever: connect 10 s, statements 5 min, TCP keepalive on; 0 turns a limit off', () => {
     const plain = { host: 'rs', database: 'dev', user: 'ada', password: 'secret' };
     const defaults = ColumnarRedshift.create('defaults').configure(plain).attach();
-    expect(internals(defaults)._poolConfig()).toMatchObject({
+    testMatch.like(internals(defaults)._poolConfig(), {
       connectionTimeoutMillis: 10_000,
       statement_timeout: 300_000,
       keepAlive: true,
@@ -446,7 +453,7 @@ describe('[4.3] Redshift native options', () => {
         pool: { connectionTimeoutMillis: 3000, statement_timeout: 4000, keepAlive: false },
       })
       .attach();
-    expect(internals(native)._poolConfig()).toMatchObject({
+    testMatch.like(internals(native)._poolConfig(), {
       connectionTimeoutMillis: 3000,
       statement_timeout: 4000,
       keepAlive: false,
@@ -455,7 +462,7 @@ describe('[4.3] Redshift native options', () => {
       .configure({ ...plain, connectTimeoutMs: 0, queryTimeoutMs: 0 })
       .native({ pool: { connectionTimeoutMillis: 3000 } })
       .attach();
-    expect(internals(off)._poolConfig()).toMatchObject({
+    testMatch.like(internals(off)._poolConfig(), {
       connectionTimeoutMillis: 0,
       statement_timeout: 0,
     });
@@ -476,7 +483,7 @@ describe('[4.4] config', () => {
     }
   };
 
-  it('[4.4.1] the main connection reads COLUMNAR_REDSHIFT_*, another name its own keys', () => {
+  test('[4.4.1] the main connection reads COLUMNAR_REDSHIFT_*, another name its own keys', () => {
     clearAws();
     vi.stubEnv('COLUMNAR_REDSHIFT_HOST', 'rs.example.com');
     vi.stubEnv('COLUMNAR_REDSHIFT_PORT', '5440');
@@ -493,7 +500,7 @@ describe('[4.4] config', () => {
     const main = ColumnarRedshift.create().configure(COLUMNAR_REDSHIFT_CONFIG).attach();
     const lake = ColumnarRedshift.create('lake').configure(COLUMNAR_REDSHIFT_CONFIG).attach();
     config.load({ sources: [envSource()] });
-    expect(main.$leyyo.options()).toMatchObject({
+    testMatch.like(main.$leyyo.options(), {
       host: 'rs.example.com',
       port: 5440,
       database: 'dev',
@@ -502,8 +509,8 @@ describe('[4.4] config', () => {
       ssl: true,
       queryTimeoutMs: 5000,
     });
-    expect(main.mode).toBe('cluster');
-    expect(lake.$leyyo.options()).toMatchObject({
+    assert.equal(main.mode, 'cluster');
+    testMatch.like(lake.$leyyo.options(), {
       mode: 'data-api',
       database: 'lake',
       workgroupName: 'wg',
@@ -511,23 +518,23 @@ describe('[4.4] config', () => {
       pollIntervalMs: 50,
       host: undefined,
     });
-    expect(lake.mode).toBe('data-api');
+    assert.equal(lake.mode, 'data-api');
   });
 
-  it('[4.4.2] the region and the endpoint fall back to the keys of the AWS SDK', () => {
+  test('[4.4.2] the region and the endpoint fall back to the keys of the AWS SDK', () => {
     clearAws();
     vi.stubEnv('COLUMNAR_REDSHIFT_DATABASE', 'dev');
     vi.stubEnv('AWS_REGION', 'eu-central-1');
     vi.stubEnv('AWS_ENDPOINT_URL', 'http://localhost:4566');
     const db = ColumnarRedshift.create().configure(COLUMNAR_REDSHIFT_CONFIG).attach();
     config.load({ sources: [envSource()] });
-    expect(db.$leyyo.options()).toMatchObject({
+    testMatch.like(db.$leyyo.options(), {
       region: 'eu-central-1',
       endpoint: 'http://localhost:4566',
     });
   });
 
-  it('[4.4.3] an unknown mode and a missing database fail at connect with the config error', async () => {
+  test('[4.4.3] an unknown mode and a missing database fail at connect with the config error', async () => {
     clearAws();
     vi.stubEnv('COLUMNAR_REDSHIFT_DATABASE', 'dev');
     vi.stubEnv('COLUMNAR_REDSHIFT_MODE', 'serverless');
@@ -535,33 +542,33 @@ describe('[4.4] config', () => {
     const wrong = ColumnarRedshift.create().configure(COLUMNAR_REDSHIFT_CONFIG).attach();
     const missing = ColumnarRedshift.create('other').configure(COLUMNAR_REDSHIFT_CONFIG).attach();
     config.load({ sources: [envSource()] });
-    await expect(wrong.connect()).rejects.toBeInstanceOf(ConfigLoadError);
-    await expect(missing.connect()).rejects.toBeInstanceOf(ConfigLoadError);
+    await assert.rejects(wrong.connect(), ConfigLoadError);
+    await assert.rejects(missing.connect(), ConfigLoadError);
   });
 
-  it('[4.4.4] cluster mode without a host fails at connect, never reaching PGHOST', async () => {
+  test('[4.4.4] cluster mode without a host fails at connect, never reaching PGHOST', async () => {
     const db = ColumnarRedshift.create('no-host').configure({ database: 'dev' }).attach();
     const error = await testTool.rejectionOf(db.connect());
-    expect((error as DeveloperError).code).toBe('leyyo.columnar.redshift.missing-host');
+    assert.equal((error as DeveloperError).code, 'leyyo.columnar.redshift.missing-host');
   });
-  it('[4.4.5] COLUMNAR_REDSHIFT_CONNECT_TIMEOUT_MS sets the connect timeout of the pool', () => {
+  test('[4.4.5] COLUMNAR_REDSHIFT_CONNECT_TIMEOUT_MS sets the connect timeout of the pool', () => {
     clearAws();
     vi.stubEnv('COLUMNAR_REDSHIFT_HOST', 'rs');
     vi.stubEnv('COLUMNAR_REDSHIFT_DATABASE', 'dev');
     vi.stubEnv('COLUMNAR_REDSHIFT_CONNECT_TIMEOUT_MS', '2500');
     const db = ColumnarRedshift.create().configure(COLUMNAR_REDSHIFT_CONFIG).attach();
     config.load({ sources: [envSource()] });
-    expect(db.$leyyo.options()).toMatchObject({ connectTimeoutMs: 2500 });
+    testMatch.like(db.$leyyo.options(), { connectTimeoutMs: 2500 });
   });
 });
 
 describe('[4.5] sealed fields', () => {
-  it('[4.5.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+  test('[4.5.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
     const sealed = registry
       .decoratorsOf(ColumnarRedshiftConfig, { def: registry.get(Sealed) })
       .map((e) => e.member)
       .sort();
-    expect(sealed).toEqual([
+    testMatch.same(sealed, [
       'clusterIdentifier',
       'database',
       'dbUser',
@@ -584,7 +591,7 @@ describe.skipIf(host === undefined)('[4.6] broken connections', () => {
     columnars.$testReset();
   });
 
-  it('[4.6.1] a client of the pool whose session is ended while checked out never stops the process', async () => {
+  test('[4.6.1] a client of the pool whose session is ended while checked out never stops the process', async () => {
     const db = ColumnarRedshift.create('broken').configure(cluster).attach();
     await db.connect();
     try {
@@ -593,9 +600,9 @@ describe.skipIf(host === undefined)('[4.6] broken connections', () => {
       const { rows } = await client.query<{ pid: number }>('SELECT pg_backend_pid() AS pid');
       await db.execute('SELECT pg_terminate_backend($1)', [rows[0]?.pid ?? 0]);
       await new Promise((resolve) => setTimeout(resolve, 200));
-      await expect(client.query('SELECT 1')).rejects.toBeDefined();
+      await assert.rejects(client.query('SELECT 1'));
       client.release(true);
-      await expect(db.execute('SELECT 1')).resolves.toBeDefined();
+      assert.notEqual(await db.execute('SELECT 1'), undefined);
     } finally {
       await db.close();
     }

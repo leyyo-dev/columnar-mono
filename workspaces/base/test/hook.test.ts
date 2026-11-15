@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
 import { sourceHooks, type SourceClosed, type SourceOpened } from '@leyyo/core';
-import { testTool } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import { columnars, type ColumnarOptions } from '@leyyo/columnar';
 import { FakeDatabase } from './fake.ts';
 
@@ -10,7 +11,7 @@ afterEach(() => {
 });
 
 describe('[7.1] hooks (docs/hooks.md)', () => {
-  it('[7.1.1] a hook object and a transport get opened and closed', async () => {
+  test('[7.1.1] a hook object and a transport get opened and closed', async () => {
     const opened: SourceOpened[] = [];
     const closed: SourceClosed[] = [];
     const transport = testTool.transport();
@@ -22,8 +23,8 @@ describe('[7.1] hooks (docs/hooks.md)', () => {
       .attach();
     await db.connect();
     await testTool.settle();
-    expect(opened).toHaveLength(1);
-    expect(opened[0]).toMatchObject({
+    assert.equal(opened.length, 1);
+    testMatch.like(opened[0], {
       area: 'columnar',
       tech: 'fake',
       name: 'events',
@@ -33,18 +34,21 @@ describe('[7.1] hooks (docs/hooks.md)', () => {
       omitted: [],
       hasNative: true,
     });
-    expect(opened[0]?.sharedWith).toBeUndefined();
-    expect(Number.isNaN(Date.parse(opened[0]?.openedAt ?? ''))).toBe(false);
+    assert.equal(opened[0]?.sharedWith, undefined);
+    assert.equal(Number.isNaN(Date.parse(opened[0]?.openedAt ?? '')), false);
     await db.close();
     await testTool.settle();
-    expect(closed).toHaveLength(1);
-    expect(closed[0]).toMatchObject({ area: 'columnar', tech: 'fake', name: 'events' });
-    expect(closed[0]?.openMs).toBeGreaterThanOrEqual(0);
-    expect(transport.sent.map((s) => s.channel)).toEqual(['columnar.opened', 'columnar.closed']);
-    expect(transport.sent[0]?.data).toEqual(opened[0]);
+    assert.equal(closed.length, 1);
+    testMatch.like(closed[0], { area: 'columnar', tech: 'fake', name: 'events' });
+    assert.ok((closed[0]?.openMs ?? NaN) >= 0);
+    testMatch.same(
+      transport.sent.map((s) => s.channel),
+      ['columnar.opened', 'columnar.closed'],
+    );
+    testMatch.same(transport.sent[0]?.data, opened[0]);
   });
 
-  it('[7.1.2] without a hook nothing is built', async () => {
+  test('[7.1.2] without a hook nothing is built', async () => {
     let reads = 0;
     const options: ColumnarOptions = {
       get queryTimeoutMs(): number {
@@ -56,10 +60,10 @@ describe('[7.1] hooks (docs/hooks.md)', () => {
     await db.connect();
     await db.close();
     await testTool.settle();
-    expect(reads).toBe(0);
+    testMatch.same(reads, 0);
     columnars.hook({});
     await db.connect();
     await testTool.settle();
-    expect(reads).toBeGreaterThan(0);
+    assert.ok(reads > 0);
   });
 });
