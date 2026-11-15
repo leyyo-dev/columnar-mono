@@ -20,7 +20,11 @@ import {
   ColumnarSnowflakeConfig,
   type ColumnarSnowflakeOptions,
 } from '@leyyo/columnar-snowflake';
-import type { ConnectionOptions, StatementOption } from 'snowflake-sdk';
+import snowflake, {
+  type Connection,
+  type ConnectionOptions,
+  type StatementOption,
+} from 'snowflake-sdk';
 
 // Runs against Snowflake when COLUMNAR_SNOWFLAKE_ACCOUNT is set, with _USER, _PASSWORD,
 // _WAREHOUSE, _DATABASE, _SCHEMA, _ROLE and _AUTHENTICATOR as the account needs; skipped
@@ -52,21 +56,60 @@ describe.skipIf(account === undefined)('[2] Snowflake', () => {
   });
 });
 
-/** A connection of snowflake-sdk that runs nothing: it records the statements. */
+/** A column of the metadata of a statement: its name, its type, its precision and scale. */
+interface FakeColumn {
+  readonly name: string;
+  readonly type: string;
+  readonly precision?: number;
+  readonly scale?: number;
+}
+
+/**
+ * A connection of snowflake-sdk that runs nothing: it records the statements and answers as the
+ * SDK does, with `null` as the error of a statement, a connect or a destroy that succeeded.
+ */
 class FakeConnection {
   readonly statements: StatementOption[] = [];
   rows: unknown[] = [];
+  columns: FakeColumn[] = [];
   updated = -1;
+  /** The error of the next connect; `null` (success) by default. */
+  connectError: Error | null = null;
+  isDestroyed = false;
 
   execute(options: StatementOption): void {
     this.statements.push(options);
-    options.complete?.(undefined, { getNumUpdatedRows: () => this.updated } as never, this.rows);
+    const statement = {
+      getNumUpdatedRows: () => this.updated,
+      getColumns: () =>
+        this.columns.map((c) => ({
+          getName: () => c.name,
+          getIndex: () => this.columns.indexOf(c),
+          getType: () => c.type,
+          getPrecision: () => c.precision ?? 0,
+          getScale: () => c.scale ?? 0,
+          isNumber: () => c.type === 'fixed' || c.type === 'real',
+        })),
+    };
+    options.complete?.(null as never, statement as never, this.rows);
+  }
+
+  connect(callback: (e: Error | null, connection: FakeConnection) => void): this {
+    callback(this.connectError, this);
+    return this;
+  }
+
+  destroy(callback: (e: Error | null, connection: FakeConnection) => void): void {
+    this.isDestroyed = true;
+    callback(null, this);
   }
 }
 
 /** The protected members of a connection the tests call with a fake client. */
 interface Internals {
   _connectionOptions(): ConnectionOptions;
+  open(): Promise<unknown>;
+  shut(native: unknown): Promise<void>;
   run(native: unknown, sql: string, params?: ColumnarParams): Promise<ColumnarResult>;
   append(native: unknown, table: string, rows: readonly ColumnarRow[]): Promise<void>;
   isSessionLost: (e: unknown) => boolean;
@@ -155,6 +198,7 @@ describe('[3.1] Snowflake without a server', () => {
       .attach();
     expect(internals(db)._connectionOptions()).toEqual({
       clientSessionKeepAlive: true,
+      jsTreatIntegerAsBigInt: true,
       account: 'acme',
       username: 'ada',
       password: 'secret',
@@ -189,6 +233,87 @@ describe('[3.1] Snowflake without a server', () => {
     }
     expect(lost(Object.assign(new Error('denied'), { code: '390100' }))).toBe(false);
     expect(lost('390111')).toBe(false);
+  });
+
+  it('[3.1.9] a statement the SDK completes with a null error gives its rows; open connects and checks', async () => {
+    const db = ColumnarSnowflake.create().configure({ account: 'x' }).attach();
+    const native = new FakeConnection();
+    native.rows = [{ ONE: 1 }];
+    native.columns = [{ name: 'ONE', type: 'fixed', precision: 1, scale: 0 }];
+    const create = vi
+      .spyOn(snowflake, 'createConnection')
+      .mockReturnValue(native as unknown as Connection);
+    try {
+      const opened = await internals(db).open();
+      expect(opened).toBe(native);
+      expect(native.statements.map((i) => i.sqlText)).toEqual(['SELECT 1']);
+      expect(await internals(db).run(native, 'SELECT 1 AS one')).toEqual({ rows: [{ ONE: 1 }] });
+      await internals(db).shut(native);
+      expect(native.isDestroyed).toBe(true);
+      const refused = new FakeConnection();
+      refused.connectError = Object.assign(new Error('Incorrect username or password'), {
+        code: 390100,
+      });
+      create.mockReturnValue(refused as unknown as Connection);
+      await expect(internals(db).open()).rejects.toBe(refused.connectError);
+      expect(refused.statements).toEqual([]);
+    } finally {
+      create.mockRestore();
+    }
+  });
+
+  it('[3.1.10] integers wider than a number holds come as strings, without losing a digit', async () => {
+    const db = ColumnarSnowflake.create().configure({ account: 'x' }).attach();
+    expect(internals(db)._connectionOptions()).toMatchObject({ jsTreatIntegerAsBigInt: true });
+    const native = new FakeConnection();
+    native.columns = [
+      { name: 'ID', type: 'fixed', precision: 38, scale: 0 },
+      { name: 'TOTAL', type: 'fixed', precision: 18, scale: 0 },
+      { name: 'SMALL', type: 'fixed', precision: 9, scale: 0 },
+      { name: 'PRICE', type: 'fixed', precision: 10, scale: 2 },
+      { name: 'RATIO', type: 'real' },
+      { name: 'NAME', type: 'text' },
+    ];
+    // With jsTreatIntegerAsBigInt the SDK gives every integer as an object of big-integer (its
+    // string is the exact value); a bigint stands in for it.
+    native.rows = [
+      {
+        ID: 12345678901234567891n,
+        TOTAL: 9007199254740993n,
+        SMALL: 42n,
+        PRICE: 12.5,
+        RATIO: 0.25,
+        NAME: '7',
+      },
+      { ID: null, TOTAL: 0n, SMALL: null, PRICE: null, RATIO: null, NAME: null },
+    ];
+    expect(await internals(db).run(native, 'SELECT * FROM t')).toEqual({
+      rows: [
+        {
+          ID: '12345678901234567891',
+          TOTAL: '9007199254740993',
+          SMALL: 42,
+          PRICE: 12.5,
+          RATIO: 0.25,
+          NAME: '7',
+        },
+        { ID: null, TOTAL: '0', SMALL: null, PRICE: null, RATIO: null, NAME: null },
+      ],
+    });
+  });
+
+  it('[3.1.11] rows of rowMode array (.native) give their integers the same way, by position', async () => {
+    const db = ColumnarSnowflake.create().configure({ account: 'x' }).attach();
+    const native = new FakeConnection();
+    native.columns = [
+      { name: 'ID', type: 'fixed', precision: 38, scale: 0 },
+      { name: 'SMALL', type: 'fixed', precision: 9, scale: 0 },
+      { name: 'NAME', type: 'text' },
+    ];
+    native.rows = [[12345678901234567891n, 42n, 'a']];
+    expect(await internals(db).run(native, 'SELECT * FROM t')).toEqual({
+      rows: [['12345678901234567891', 42, 'a']],
+    });
   });
 });
 

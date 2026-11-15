@@ -35,6 +35,12 @@ export type RedshiftPool = InstanceType<typeof pg.Pool>;
 /** The options of pg's pool. */
 export type RedshiftPoolConfig = NonNullable<ConstructorParameters<typeof pg.Pool>[0]>;
 
+/** The text of a JSON number that is an integer: no fraction, no exponent. */
+const INTEGER_TEXT = /^-?\d+$/;
+
+/** The type of a 64-bit integer column in the metadata of the Data API (`BIGINT`). */
+const INT8 = 'int8';
+
 /** The keys of pg's pool options that the options of the connection set. */
 const POOL_KEYS = ['host', 'port', 'database', 'user', 'password', 'connectionString'] as const;
 
@@ -142,6 +148,13 @@ const MAX_POLL_MS = 1000;
  */
 const DATA_TIMEOUT_MS = { statement: 300_000, connect: 30_000 } as const;
 
+/**
+ * The limits of a `cluster` pool when neither the options nor `.native({ pool })` give one: getting
+ * a connection (10 s, pg's own default waits forever) and one statement (5 min, `statement_timeout`).
+ * They only stop waiting forever on a dead server; `0` in the options turns one off.
+ */
+const POOL_TIMEOUT_MS = { connect: 10_000, statement: 300_000 } as const;
+
 /** A statement of the Data API that failed, for the error's cause. */
 interface StatementFailure {
   readonly status: string;
@@ -192,6 +205,7 @@ export class ColumnarRedshift extends ColumnarBase<RedshiftNative, ColumnarRedsh
   protected async open(): Promise<RedshiftNative> {
     if (this.mode === 'data-api') {
       const client = new RedshiftDataClient(this._dataConfig());
+      this._keepLongs(client);
       try {
         await this._runData(client, 'SELECT 1', undefined, 'connect');
       } catch (e) {
@@ -201,10 +215,23 @@ export class ColumnarRedshift extends ColumnarBase<RedshiftNative, ColumnarRedsh
       return client;
     }
     const pool = new pg.Pool(this._poolConfig());
-    // An idle client that breaks emits on the pool; without a listener the process would exit.
-    pool.on('error', (e) => {
-      log.warn('An idle Redshift connection failed', this.mapError(e, 'idle'));
+    // pg-pool listens to the errors of a client only while it is idle; a client that breaks while
+    // it is checked out (through `native`) emits with nobody listening, and the process would
+    // exit. So every client keeps a listener of its own for its whole life. It logs the first
+    // error only (a broken connection may emit again); the query that runs fails by itself, and
+    // pg-pool drops a client that is no longer queryable.
+    pool.on('connect', (client) => {
+      let hasFailed = false;
+      client.on('error', (e) => {
+        if (!hasFailed) {
+          hasFailed = true;
+          log.warn('A Redshift connection failed', this.mapError(e, 'connection'));
+        }
+      });
     });
+    // An idle client that breaks emits on the pool too; without a listener the process would exit.
+    // Its own listener has logged it already.
+    pool.on('error', () => undefined);
     try {
       await pool.query('SELECT 1');
     } catch (e) {
@@ -416,10 +443,11 @@ export class ColumnarRedshift extends ColumnarBase<RedshiftNative, ColumnarRedsh
       const names = (page.ColumnMetadata ?? []).map(
         (c, index) => c.name ?? `column${String(index)}`,
       );
+      const types = (page.ColumnMetadata ?? []).map((c) => c.typeName);
       for (const record of page.Records ?? []) {
         const row: Record<string, unknown> = {};
         record.forEach((field, index) => {
-          row[names[index] ?? `column${String(index)}`] = this._fieldOf(field);
+          row[names[index] ?? `column${String(index)}`] = this._fieldOf(field, types[index]);
         });
         rows.push(row as R);
       }
@@ -428,10 +456,17 @@ export class ColumnarRedshift extends ColumnarBase<RedshiftNative, ColumnarRedsh
     return rows;
   }
 
-  /** The value of a field of the Data API. */
-  private _fieldOf(field: Field): unknown {
+  /**
+   * The value of a field of the Data API; a value of an `int8` column as a string, so a row is
+   * plain JSON and none loses a digit (`_keepLongs`).
+   */
+  private _fieldOf(field: Field, type: string | undefined): unknown {
     if (field.isNull === true) {
       return null;
+    }
+    if (type === INT8) {
+      const value = field.longValue ?? field.stringValue;
+      return value === undefined ? null : String(value);
     }
     return (
       field.stringValue ??
@@ -441,6 +476,79 @@ export class ColumnarRedshift extends ColumnarBase<RedshiftNative, ColumnarRedsh
       field.blobValue ??
       null
     );
+  }
+
+  /**
+   * Keeps the digits of the 64-bit integers of a result. The AWS client parses the answer of
+   * `GetStatementResult` with `JSON.parse`, which turns a `longValue` beyond 2^53 into a number
+   * that lost digits; a middleware in front of its parser rewrites such a field into a
+   * `stringValue` with the exact text, which `_fieldOf` gives as the value.
+   */
+  private _keepLongs(client: RedshiftDataClient): void {
+    client.middlewareStack.add(
+      (next, context) => async (args) => {
+        const result = await next(args);
+        if (context.commandName === 'GetStatementResultCommand') {
+          await this._rewriteLongs(result.response);
+        }
+        return result;
+      },
+      // After the parser of the client (which is `normal`), so it sees the answer first.
+      { step: 'deserialize', name: 'leyyoColumnarKeepLongs', priority: 'low' },
+    );
+  }
+
+  /**
+   * Reads the body of a successful answer whole and writes it back with every `longValue` that a
+   * number cannot hold exactly turned into a `stringValue` of its text.
+   */
+  private async _rewriteLongs(response: unknown): Promise<void> {
+    if (typeof response !== 'object' || response === null) {
+      return;
+    }
+    const answer = response as { statusCode?: unknown; body?: unknown };
+    if (typeof answer.statusCode !== 'number' || answer.statusCode >= 300) {
+      return;
+    }
+    const body = answer.body;
+    let bytes: Uint8Array;
+    if (body instanceof Uint8Array) {
+      bytes = body;
+    } else if (typeof body === 'object' && body !== null && Symbol.asyncIterator in body) {
+      const chunks: Uint8Array[] = [];
+      for await (const chunk of body as AsyncIterable<Uint8Array>) {
+        chunks.push(chunk);
+      }
+      bytes = Buffer.concat(chunks);
+    } else {
+      return;
+    }
+    const text = Buffer.from(bytes).toString('utf8');
+    const parsed: unknown = JSON.parse(
+      text,
+      (key: string, value: unknown, context?: { source?: string }) => {
+        if (
+          key === 'longValue' &&
+          typeof value === 'number' &&
+          !Number.isSafeInteger(value) &&
+          context?.source !== undefined &&
+          INTEGER_TEXT.test(context.source)
+        ) {
+          return context.source;
+        }
+        if (
+          typeof value === 'object' &&
+          value !== null &&
+          !Array.isArray(value) &&
+          typeof (value as { longValue?: unknown }).longValue === 'string'
+        ) {
+          // A field is a union of one value: the exact text goes as its string value.
+          return { stringValue: (value as { longValue: string }).longValue };
+        }
+        return value;
+      },
+    );
+    answer.body = new TextEncoder().encode(JSON.stringify(parsed));
   }
 
   /** The parameters of the Data API from an object of named values; every value as text. */
@@ -518,6 +626,12 @@ export class ColumnarRedshift extends ColumnarBase<RedshiftNative, ColumnarRedsh
     const library = this._library.pool ?? {};
     this.warnOverridden(library, POOL_KEYS, 'pool.');
     const timeoutMs = this.queryTimeoutMs;
+    const { connectTimeoutMs } = this.resolved();
+    if (connectTimeoutMs !== undefined && library.connectionTimeoutMillis !== undefined) {
+      log.warn('pool.connectionTimeoutMillis of .native(...) is overridden by connectTimeoutMs', {
+        database: this.name,
+      });
+    }
     if (ssl !== undefined && library.ssl !== undefined && typeof library.ssl !== 'object') {
       log.warn('pool.ssl of .native(...) is overridden by the options', { database: this.name });
     }
@@ -537,7 +651,11 @@ export class ColumnarRedshift extends ColumnarBase<RedshiftNative, ColumnarRedsh
       ...(ssl === undefined
         ? {}
         : { ssl: ssl ? (typeof library.ssl === 'object' ? library.ssl : true) : false }),
-      ...(timeoutMs === undefined ? {} : { statement_timeout: timeoutMs }),
+      statement_timeout: timeoutMs ?? library.statement_timeout ?? POOL_TIMEOUT_MS.statement,
+      connectionTimeoutMillis:
+        connectTimeoutMs ?? library.connectionTimeoutMillis ?? POOL_TIMEOUT_MS.connect,
+      // TCP keepalive finds a peer that is gone while a client waits for a long statement.
+      keepAlive: library.keepAlive ?? true,
     };
   }
 

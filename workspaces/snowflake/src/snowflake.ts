@@ -17,6 +17,7 @@ import {
 import snowflake, {
   type Bind,
   type Binds,
+  type Column,
   type Connection,
   type ConnectionOptions,
 } from 'snowflake-sdk';
@@ -35,12 +36,14 @@ const OWN_KEYS = [
   'schema',
   'role',
   'authenticator',
+  'jsTreatIntegerAsBigInt',
 ] as const;
 
 /**
  * The library's own options of `.native(...)`: snowflake-sdk's connection options (a private key,
  * an OAuth token, proxies, timeouts of the client, ...). The account, the user, the password, the
- * warehouse, the database, the schema, the role and the authenticator are the options'.
+ * warehouse, the database, the schema, the role and the authenticator are the options';
+ * `jsTreatIntegerAsBigInt` is always on (no integer loses a digit).
  */
 export type ColumnarSnowflakeNative = Omit<ConnectionOptions, (typeof OWN_KEYS)[number]>;
 
@@ -93,6 +96,9 @@ const SESSION_LOST_CODES = new Set(['390104', '390111', '390112', '390114', '407
 /** The first number of the server's login errors (`390100` wrong password, `390144` bad JWT, ...). */
 const LOGIN_CODE = /^390\d{3}$/;
 
+/** The most digits of an integer that a JavaScript number holds without losing one (2^53). */
+const SAFE_DIGITS = 15;
+
 /**
  * A Snowflake account through one connection of snowflake-sdk:
  * `ColumnarSnowflake.create().configure(COLUMNAR_SNOWFLAKE_CONFIG).attach()` reads
@@ -125,7 +131,7 @@ export class ColumnarSnowflake extends ColumnarBase<Connection, ColumnarSnowflak
   /** Creates the connection and checks it; the options win over `.native(...)`. */
   protected async open(): Promise<Connection> {
     const connection = snowflake.createConnection(this._connectionOptions());
-    await connection.connectAsync();
+    await this._connect(connection);
     try {
       await this._execute(connection, 'SELECT 1');
     } catch (e) {
@@ -249,11 +255,15 @@ export class ColumnarSnowflake extends ColumnarBase<Connection, ColumnarSnowflak
           ? {}
           : { parameters: { STATEMENT_TIMEOUT_IN_SECONDS: Math.ceil(timeoutMs / 1000) } }),
         complete: (e, statement, rows) => {
-          if (e !== undefined) {
+          if (this._isFailure(e)) {
             reject(e);
             return;
           }
-          resolve({ rows: rows ?? [], updated: statement.getNumUpdatedRows() });
+          const columns = 'getColumns' in statement ? statement.getColumns() : undefined;
+          resolve({
+            rows: this._integersOf(rows ?? [], columns ?? []),
+            updated: statement.getNumUpdatedRows(),
+          });
         },
       });
     });
@@ -269,6 +279,8 @@ export class ColumnarSnowflake extends ColumnarBase<Connection, ColumnarSnowflak
       // A heartbeat keeps the session alive while the connection idles; .native(...) may turn it off.
       clientSessionKeepAlive: true,
       ...this._library,
+      // Integers come as exact big integers, never as numbers that lose digits; see _integersOf.
+      jsTreatIntegerAsBigInt: true,
       account,
       ...(user === undefined ? {} : { username: user }),
       ...(password === undefined ? {} : { password }),
@@ -280,16 +292,73 @@ export class ColumnarSnowflake extends ColumnarBase<Connection, ColumnarSnowflak
     };
   }
 
-  /** Closes a connection. */
+  /**
+   * Whether the error of a callback of the SDK is one. The SDK calls back with `null` when a
+   * statement, a connect or a destroy succeeded, although its types say `undefined`.
+   */
+  private _isFailure(e: unknown): e is Error {
+    return e !== undefined && e !== null;
+  }
+
+  /**
+   * Connects and logs in. `connect` hands every failure to its callback, also the ones
+   * `connectAsync` would only log without a callback (a refused login, a network error).
+   */
+  private _connect(native: Connection): Promise<void> {
+    return new Promise((resolve, reject) => {
+      native.connect((e) => {
+        if (this._isFailure(e)) {
+          reject(e);
+        } else {
+          resolve();
+        }
+      });
+    });
+  }
+
+  /** Closes a connection; the SDK calls back with a null error when it succeeded. */
   private _destroy(native: Connection): Promise<void> {
     return new Promise((resolve, reject) => {
       native.destroy((e) => {
-        if (e === undefined) {
-          resolve();
-        } else {
+        if (this._isFailure(e)) {
           reject(e);
+        } else {
+          resolve();
         }
       });
+    });
+  }
+
+  /**
+   * The rows with the values of the integer columns (`NUMBER(p, 0)`) as the contract of the base
+   * gives them: Snowflake has one integer type, `INTEGER` and `BIGINT` are `NUMBER(38, 0)`, so a
+   * column of more than 15 digits comes as a string, a narrower one as a number. The SDK gives
+   * every integer as an exact big integer (`jsTreatIntegerAsBigInt`); its string is the value.
+   */
+  private _integersOf(rows: unknown[], columns: readonly Column[]): unknown[] {
+    const integers = columns.filter(
+      (c) => c.isNumber() && c.getType() !== 'real' && c.getScale() === 0,
+    );
+    if (integers.length === 0) {
+      return rows;
+    }
+    return rows.map((r) => {
+      if (typeof r !== 'object' || r === null) {
+        return r;
+      }
+      // A row is an object by default, an array with `rowMode: 'array'` of `.native(...)`.
+      const isArray = Array.isArray(r);
+      const row = (isArray ? [...(r as unknown[])] : { ...r }) as Record<string | number, unknown>;
+      for (const column of integers) {
+        const key = isArray ? column.getIndex() : column.getName();
+        const value = row[key];
+        if (value !== null && value !== undefined) {
+          // A big integer of the SDK (or a bigint); its string is the exact value.
+          const text = (value as { toString(): string }).toString();
+          row[key] = column.getPrecision() > SAFE_DIGITS ? text : Number(text);
+        }
+      }
+      return row;
     });
   }
 

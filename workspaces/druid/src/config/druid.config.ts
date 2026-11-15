@@ -17,7 +17,10 @@ export interface ColumnarDruidConf extends ColumnarOptions {
   readonly user?: string | undefined;
   /** The password of Basic auth. */
   readonly password?: string | undefined;
-  /** How long one request may take; the provider's default when missing. */
+  /**
+   * How long one call may take, reading its answer too; 5 minutes when missing, `0` without a
+   * limit of the driver (the client's provider still limits the wait for the headers).
+   */
   readonly timeoutMs?: number | undefined;
 }
 
@@ -49,7 +52,7 @@ export class ColumnarDruidConfig implements ColumnarDruidConf {
   @Field('text | undefined') @Sealed() user: string | undefined;
   /** `COLUMNAR_DRUID_PASSWORD`: the password of Basic auth. */
   @Field('text | undefined') @Secret() @Sealed() password: string | undefined;
-  /** `COLUMNAR_DRUID_TIMEOUT_MS`: how long one request may take; the provider's when missing. */
+  /** `COLUMNAR_DRUID_TIMEOUT_MS`: how long one call may take, its answer too; 5 minutes when missing. */
   @Field('integer | undefined') timeoutMs: number | undefined;
   /** `COLUMNAR_DRUID_QUERY_TIMEOUT_MS`: the `timeout` of the query context; no limit when missing. */
   @Field('integer | undefined') queryTimeoutMs: number | undefined;

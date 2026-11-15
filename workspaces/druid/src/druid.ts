@@ -14,12 +14,20 @@ import {
   type ColumnarSettings,
   type ColumnarHook,
 } from '@leyyo/columnar';
-import { HttpClient, HttpClientNetworkError, HttpClientTimeoutError } from '@leyyo/http';
+import {
+  HttpClient,
+  HttpClientCanceledError,
+  HttpClientNetworkError,
+  HttpClientTimeoutError,
+} from '@leyyo/http';
 import {
   ColumnarDruidConfig,
   type ColumnarDruidConf,
   type ColumnarDruidOptions,
 } from './config/druid.config.ts';
+
+/** How long a call may take, its body too, when the options give no `timeoutMs`: 5 minutes. */
+const CALL_TIMEOUT_MS = 300_000;
 
 /** The setup of `ColumnarDruid`: `.configure(...)`, `.attach()`. */
 export class ColumnarDruidSetup extends ColumnarSetup<
@@ -32,6 +40,12 @@ export class ColumnarDruidSetup extends ColumnarSetup<
 interface DruidParameter {
   readonly type: string;
   readonly value: unknown;
+}
+
+/** The types of a column in the header row of an answer (`typesHeader`, `sqlTypesHeader`). */
+interface DruidColumnType {
+  readonly type?: string;
+  readonly sqlType?: string;
 }
 
 /** The error categories of Druid (`category` of its error answer). */
@@ -107,7 +121,8 @@ export class ColumnarDruid extends ColumnarBase<
       shouldSendCorrelationId: false,
       shouldPropagate: false,
       shouldSendToken: tokenProvider !== undefined || basicAuth !== undefined,
-      ...(timeoutMs === undefined ? {} : { timeoutMs }),
+      // 0 leaves the time until the headers to the client's provider (http needs one).
+      ...(timeoutMs === undefined || timeoutMs === 0 ? {} : { timeoutMs }),
       ...(tokenProvider === undefined ? {} : { tokenProvider }),
       ...(basicAuth === undefined ? {} : { basicAuth }),
       ...(headers === undefined ? {} : { headers }),
@@ -142,15 +157,26 @@ export class ColumnarDruid extends ColumnarBase<
       ...this.resolved().context,
       ...(queryTimeoutMs === undefined ? {} : { timeout: queryTimeoutMs }),
     };
-    const response = await native.post<R[] | undefined>('druid/v2/sql', {
-      query: sql,
-      resultFormat: 'object',
-      ...(params === undefined
-        ? {}
-        : { parameters: (params as readonly unknown[]).map((v) => this._parameterOf(v)) }),
-      ...(Object.keys(context).length === 0 ? {} : { context }),
+    const { timeoutMs } = this.resolved();
+    // Read as it comes, so the body is parsed without losing the digits of a BIGINT (readJson);
+    // the header row gives the type of each column. The client's limit runs until the headers
+    // came; the signal limits the whole call, the body too.
+    const response = await native.stream('POST', 'druid/v2/sql', {
+      body: {
+        query: sql,
+        resultFormat: 'object',
+        header: true,
+        typesHeader: true,
+        sqlTypesHeader: true,
+        ...(params === undefined
+          ? {}
+          : { parameters: (params as readonly unknown[]).map((v) => this._parameterOf(v)) }),
+        ...(Object.keys(context).length === 0 ? {} : { context }),
+      },
+      ...this._limitOf(timeoutMs),
     });
-    return { rows: response.body ?? [] };
+    const answer = await this.readJson(response.body);
+    return { rows: this._rowsOf<R>(Array.isArray(answer) ? answer : []) };
   }
 
   protected append(): Promise<void> {
@@ -159,7 +185,8 @@ export class ColumnarDruid extends ColumnarBase<
   }
 
   protected errorClassOf(e: unknown): ColumnarErrorClass | undefined {
-    if (e instanceof HttpClientTimeoutError) {
+    // The signal of the call ran out (run): that call took too long.
+    if (e instanceof HttpClientTimeoutError || e instanceof HttpClientCanceledError) {
       return ColumnarTimeoutError;
     }
     if (e instanceof HttpClientNetworkError) {
@@ -176,6 +203,35 @@ export class ColumnarDruid extends ColumnarBase<
     const status = e.params['status'];
     // Any other error status of the API is a failure of the database.
     return typeof status === 'number' ? (STATUSES[status] ?? ColumnarDatabaseError) : undefined;
+  }
+
+  /**
+   * The rows of an answer, after its header row: the values of a `BIGINT` column (a `LONG` without
+   * an SQL type, from a Druid that does not send it) as strings, so none loses a digit; the other
+   * columns as they came.
+   */
+  private _rowsOf<R>(answer: readonly unknown[]): R[] {
+    const [header, ...rows] = answer;
+    const types =
+      typeof header === 'object' && header !== null
+        ? (header as Readonly<Record<string, DruidColumnType | null>>)
+        : {};
+    const longs = Object.entries(types)
+      .filter(([, t]) => (t?.sqlType === undefined ? t?.type === 'LONG' : t.sqlType === 'BIGINT'))
+      .map(([name]) => name);
+    if (longs.length === 0) {
+      return rows as R[];
+    }
+    return rows.map((r) => {
+      const row = { ...(r as Record<string, unknown>) };
+      for (const name of longs) {
+        const value = row[name];
+        if (typeof value === 'number') {
+          row[name] = String(value);
+        }
+      }
+      return row as R;
+    });
   }
 
   /** A JavaScript value as a typed parameter of Druid. */
@@ -213,5 +269,14 @@ export class ColumnarDruid extends ColumnarBase<
       return undefined;
     }
     return typeof body.category === 'string' ? body.category : undefined;
+  }
+
+  /**
+   * The signal that limits a whole call, its body too: `timeoutMs`, 5 minutes when it is missing
+   * (a streamed answer is never read without an end); none for `0`.
+   */
+  private _limitOf(timeoutMs: number | undefined): { signal?: AbortSignal } {
+    const limitMs = timeoutMs ?? CALL_TIMEOUT_MS;
+    return limitMs > 0 ? { signal: AbortSignal.timeout(limitMs) } : {};
   }
 }

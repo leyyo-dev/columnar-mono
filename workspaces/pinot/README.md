@@ -62,9 +62,12 @@ named other than `main` reads `COLUMNAR_PINOT_<NAME>_*`. `tokenProvider`, `basic
 and `queryOptions` only code gives; the config (`ColumnarPinotConf`) has the rest.
 
 Pinot's SQL API takes no parameters (`hasParams` is `false`): write the values into the
-statement. Rows come back keyed by column name. An error of the statement, which the broker
+statement. Rows come back keyed by column name; `LONG` and `LONG_ARRAY` values as strings, parsed
+from the text of the answer, so no digit is lost. An error of the statement, which the broker
 answers with 200 and an `exceptions` list, is mapped by its code. `timeoutMs` is the timeout of
-every request, `queryTimeoutMs` the `timeoutMs` query option. Pinot loads rows through its own
+every request, its body too: 5 minutes when missing, so an answer that stops coming never holds the
+call forever; `0` leaves only the client provider's limit until the headers. `queryTimeoutMs` is
+the `timeoutMs` query option (none when missing). Pinot loads rows through its own
 ingestion, so `insert` is refused (`hasInsert` is `false`). The client sends no correlation id;
 credentials only from `tokenProvider` (a bearer token), or `user` and `password` (the cluster's
 basic security; `basicAuth` in the options, `{ user, password }` or a function, to give them late,

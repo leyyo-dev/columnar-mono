@@ -10,6 +10,7 @@ import {
   ColumnarUnavailableError,
   columnars,
 } from '@leyyo/columnar';
+import { HttpClientCanceledError } from '@leyyo/http';
 import { AxiosProvider } from '@leyyo/http-axios';
 import { COLUMNAR_PINOT_CONFIG, ColumnarPinot, ColumnarPinotConfig } from '@leyyo/columnar-pinot';
 import { FakeProvider } from '../../druid/test/fake-provider.ts';
@@ -146,6 +147,52 @@ describe('[3.1] Pinot without a server', () => {
       ([k]) => k.toLowerCase() === 'authorization',
     )?.[1];
     expect(header).toBe(`Basic ${Buffer.from('ada:secret').toString('base64')}`);
+  });
+
+  it('[3.1.6] LONG columns come as strings without losing a digit; narrower ones stay numbers', async () => {
+    const fake = FakeProvider.create(SELECT_ONE).client({ timeoutMs: 1000 }).attach();
+    const db = ColumnarPinot.create().configure({ url: 'http://pinot:8099' }).attach();
+    await db.connect();
+    fake.replies.push({
+      status: 200,
+      raw:
+        '{"resultTable":{"dataSchema":{"columnNames":["id","n","f","ids","name"],' +
+        '"columnDataTypes":["LONG","INT","DOUBLE","LONG_ARRAY","STRING"]},' +
+        '"rows":[[12345678901234567891,7,1.5,[9007199254740993,2],"a"],[3,null,2,[],"b"]]},' +
+        '"exceptions":[]}',
+    });
+    expect(await db.execute('SELECT id, n, f, ids, name FROM t')).toEqual({
+      rows: [
+        { id: '12345678901234567891', n: 7, f: 1.5, ids: ['9007199254740993', '2'], name: 'a' },
+        { id: '3', n: null, f: 2, ids: [], name: 'b' },
+      ],
+    });
+  });
+
+  it('[3.1.7] a call over timeoutMs (the signal that limits the whole call) is ColumnarTimeoutError', () => {
+    const db = ColumnarPinot.create().configure({ url: 'http://pinot:8099' }).attach();
+    const error = db.mapError(new HttpClientCanceledError({ url: 'http://pinot:8099' }));
+    expect(error).toBeInstanceOf(ColumnarTimeoutError);
+    expect(error).not.toBeInstanceOf(ColumnarUnavailableError);
+  });
+  it('[3.1.8] without timeoutMs a call, its body too, is limited to 5 minutes; 0 turns the limit off', async () => {
+    const fake = FakeProvider.create(SELECT_ONE).client({ timeoutMs: 1000 }).attach();
+    const limits = vi.spyOn(AbortSignal, 'timeout');
+    const db = ColumnarPinot.create().configure({ url: 'http://pinot:8099' }).attach();
+    await db.connect();
+    await db.execute('SELECT 1');
+    expect(limits.mock.calls.length).toBeGreaterThan(0);
+    expect(limits.mock.calls.every(([ms]) => ms === 300_000)).toBe(true);
+    expect(fake.sent.every((r) => r.signal !== undefined)).toBe(true);
+    limits.mockClear();
+    const free = ColumnarPinot.create('free')
+      .configure({ url: 'http://pinot:8099', timeoutMs: 0 })
+      .attach();
+    await free.connect();
+    await free.execute('SELECT 1');
+    expect(limits).not.toHaveBeenCalled();
+    expect(fake.sent.at(-1)?.signal).toBeUndefined();
+    limits.mockRestore();
   });
 });
 

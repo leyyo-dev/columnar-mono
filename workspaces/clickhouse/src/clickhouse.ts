@@ -102,8 +102,14 @@ const CODES: Readonly<Record<string, ColumnarErrorClass>> = {
   '236': ColumnarUnavailableError, // ABORTED
 };
 
-/** Messages of the client for a request that timed out or broke. */
-const CONNECTION_MESSAGES = [/^timeout error/i, /socket hang up/i];
+/** Messages of the client for a request whose connection broke. */
+const CONNECTION_MESSAGES = [/socket hang up/i];
+
+/**
+ * The message of the client for a request over its `request_timeout` (`queryTimeoutMs`): that
+ * statement took too long, the server is up (504, never a mark-down; 2026-11-15).
+ */
+const TIMEOUT_MESSAGE = /^timeout error/i;
 
 /** Statements that return rows; everything else runs as a command. */
 const READ = /^(?:\(\s*)*(?:SELECT|WITH|SHOW|DESCRIBE|DESC|EXISTS|EXPLAIN)\b/i;
@@ -207,10 +213,15 @@ export class ColumnarClickhouse extends ColumnarBase<ClickHouseClient, ColumnarC
     if (this.isNetworkCode(code)) {
       return ColumnarUnavailableError;
     }
-    if (e instanceof Error && CONNECTION_MESSAGES.some((i) => i.test(e.message))) {
-      return ColumnarUnavailableError;
+    if (!(e instanceof Error)) {
+      return undefined;
     }
-    return undefined;
+    if (TIMEOUT_MESSAGE.test(e.message)) {
+      return ColumnarTimeoutError;
+    }
+    return CONNECTION_MESSAGES.some((i) => i.test(e.message))
+      ? ColumnarUnavailableError
+      : undefined;
   }
 
   /**

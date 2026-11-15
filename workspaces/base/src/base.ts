@@ -8,16 +8,23 @@ import {
   type HookSet,
   type SourceSettings,
 } from '@leyyo/core';
-import {
-  ColumnarAuthenticationError,
-  ColumnarDatabaseError,
-  ColumnarQueryError,
-  ColumnarQuotaError,
-  ColumnarUnavailableError,
-  type ColumnarErrorClass,
-} from './errors.ts';
+import { ColumnarAuthenticationError } from './columnar-authentication.error.ts';
+import { ColumnarDatabaseError } from './columnar-database.error.ts';
+import { ColumnarQueryError } from './columnar-query.error.ts';
+import { ColumnarQuotaError } from './columnar-quota.error.ts';
+import { ColumnarTimeoutError } from './columnar-timeout.error.ts';
+import { ColumnarUnavailableError } from './columnar-unavailable.error.ts';
 import { columnarHooks, type ColumnarHook } from './hooks.ts';
 import { columnarMetrics, type ColumnarOperation } from './metrics.ts';
+
+/** One of the error classes of the package; a driver maps the errors of its library to them. */
+export type ColumnarErrorClass =
+  | typeof ColumnarUnavailableError
+  | typeof ColumnarAuthenticationError
+  | typeof ColumnarTimeoutError
+  | typeof ColumnarQuotaError
+  | typeof ColumnarQueryError
+  | typeof ColumnarDatabaseError;
 
 /**
  * The parameters of a statement, written as the database writes them: an array for positional
@@ -78,10 +85,23 @@ const NETWORK_CODES: ReadonlySet<string> = new Set([
   'EHOSTUNREACH',
   'ETIMEDOUT',
   'EPIPE',
+  'EAI_AGAIN', // a temporary failure of the DNS lookup
 ]);
+
+/** The text of a JSON number that is an integer: no fraction, no exponent. */
+const INTEGER_TEXT = /^-?\d+$/;
 
 /** Statements that only read, run again on a new session when theirs is lost. */
 const READ_STATEMENT = /^(?:\(\s*)*(?:SELECT|SHOW|DESCRIBE|DESC|EXPLAIN)\b/i;
+
+/**
+ * `INTO` outside quotes: a `SELECT ... INTO new_table` writes a table, so it is never run again.
+ * (`CREATE TABLE ... AS SELECT` and `WITH ...` never match `READ_STATEMENT`.)
+ */
+const INTO = /\bINTO\b/i;
+
+/** Quoted texts and names (`'...'`, `"..."`, `` `...` ``), left out before looking for `INTO`. */
+const QUOTED = /'(?:[^']|'')*'|"(?:[^"]|"")*"|`[^`]*`/g;
 
 /** Comments in front of a statement: `-- ...` lines and `/* ... *\/` blocks. */
 const LEADING_COMMENTS = /^(?:\s+|--[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)*/;
@@ -90,6 +110,7 @@ const LEADING_COMMENTS = /^(?:\s+|--[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)*/;
 const OWN_ERRORS: readonly ColumnarErrorClass[] = [
   ColumnarUnavailableError,
   ColumnarAuthenticationError,
+  ColumnarTimeoutError,
   ColumnarQuotaError,
   ColumnarQueryError,
   ColumnarDatabaseError,
@@ -208,6 +229,31 @@ export abstract class ColumnarBase<
   /** Whether `code` is an error code of a Node.js socket that could not connect or broke. */
   protected isNetworkCode(code: unknown): boolean {
     return typeof code === 'string' && NETWORK_CODES.has(code);
+  }
+
+  /**
+   * Reads a JSON body whole and parses it without losing a digit: an integer that a number cannot
+   * hold exactly (beyond 2^53) comes as its text, a string; every other value as `JSON.parse` gives
+   * it. For the drivers over HTTP whose database writes 64-bit integers as plain JSON numbers; they
+   * turn the values of the 64-bit columns into strings (`ColumnarResult`). `undefined` when empty.
+   */
+  protected async readJson(body: AsyncIterable<Uint8Array>): Promise<unknown> {
+    const chunks: Uint8Array[] = [];
+    for await (const chunk of body) {
+      chunks.push(chunk);
+    }
+    const text = Buffer.concat(chunks).toString('utf8');
+    if (text.trim() === '') {
+      return undefined;
+    }
+    return JSON.parse(text, (_key: string, value: unknown, context?: { source?: string }) =>
+      typeof value === 'number' &&
+      !Number.isSafeInteger(value) &&
+      context?.source !== undefined &&
+      INTEGER_TEXT.test(context.source)
+        ? context.source
+        : value,
+    );
   }
 
   /**
@@ -456,7 +502,7 @@ export abstract class ColumnarBase<
       }
       const renewed = await this._renewSession(native, op);
       // Only a read runs again: a write may have been applied before the session was lost.
-      if (renewed === undefined || !READ_STATEMENT.test(sql.replace(LEADING_COMMENTS, ''))) {
+      if (renewed === undefined || !this._isRead(sql)) {
         throw this.mapError(e, op);
       }
       try {
@@ -465,6 +511,12 @@ export abstract class ColumnarBase<
         throw this.mapError(again, op);
       }
     }
+  }
+
+  /** Whether a statement only reads, so it may run again: no `SELECT ... INTO` (a write). */
+  private _isRead(sql: string): boolean {
+    const statement = sql.replace(LEADING_COMMENTS, '');
+    return READ_STATEMENT.test(statement) && !INTO.test(statement.replace(QUOTED, ''));
   }
 
   /**

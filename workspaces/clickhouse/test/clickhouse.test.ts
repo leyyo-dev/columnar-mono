@@ -81,7 +81,7 @@ describe.skipIf(url === undefined)('[3] ClickHouse server, own behaviour', () =>
       .attach();
     await db.connect();
     await expect(db.execute('SELECT sleepEachRow(1) FROM numbers(3)')).rejects.toThrow(
-      ColumnarUnavailableError,
+      ColumnarTimeoutError,
     );
     await db.close();
   });
@@ -121,11 +121,15 @@ describe('[4.1] ClickHouse without a server', () => {
     }
   });
 
-  it('[4.1.2] socket errors and timeouts of the client are ColumnarUnavailableError', () => {
+  it('[4.1.2] socket errors of the client are ColumnarUnavailableError; its timeout is ColumnarTimeoutError', () => {
     const db = ColumnarClickhouse.create().configure({ url: 'http://localhost:8123' }).attach();
     const refused = Object.assign(new Error('connect refused'), { code: 'ECONNREFUSED' });
     expect(db.mapError(refused)).toBeInstanceOf(ColumnarUnavailableError);
-    expect(db.mapError(new Error('Timeout error.'))).toBeInstanceOf(ColumnarUnavailableError);
+    expect(db.mapError(new Error('socket hang up'))).toBeInstanceOf(ColumnarUnavailableError);
+    // A request over request_timeout (queryTimeoutMs) fails that statement only (2026-11-15).
+    const late = db.mapError(new Error('Timeout error.'));
+    expect(late).toBeInstanceOf(ColumnarTimeoutError);
+    expect(late).not.toBeInstanceOf(ColumnarUnavailableError);
   });
 
   it('[4.1.3] a server that cannot be reached stops connect', async () => {

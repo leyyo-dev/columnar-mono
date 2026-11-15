@@ -6,7 +6,7 @@ import {
   OnShutdown,
   packageGuard,
 } from '@leyyo/core';
-import { ColumnarUnavailableError } from './errors.ts';
+import { ColumnarUnavailableError } from './columnar-unavailable.error.ts';
 import { columnarMetrics } from './metrics.ts';
 import { columnars, type ColumnarPoolImpl } from './pool.ts';
 

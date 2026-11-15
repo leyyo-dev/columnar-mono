@@ -59,7 +59,8 @@ await rsData.execute('SELECT * FROM orders WHERE id = :id', { id: 7 });
 `mode` (`ColumnarRedshiftMode`) is `cluster` (the default) or `data-api`. Both modes need
 `database`. A cluster connection takes `host`, `port`, `user`, `password` and `ssl`; a Data API
 connection exactly one of `workgroupName` and `clusterIdentifier` (checked when it opens), with
-`secretArn` or `dbUser`, `region`, `endpoint` and `pollIntervalMs`. `queryTimeoutMs` serves both.
+`secretArn` or `dbUser`, `region`, `endpoint` and `pollIntervalMs`. `queryTimeoutMs` serves both;
+`connectTimeoutMs` is the cluster pool's.
 The config reads them from `COLUMNAR_REDSHIFT_*` (`COLUMNAR_REDSHIFT_RS_*` for the connection
 named `rs`); `region` falls back to `AWS_REGION` and `endpoint` to `AWS_ENDPOINT_URL_REDSHIFT_DATA`
 and `AWS_ENDPOINT_URL`. Redshift is no PostgreSQL server, so pg's `PG*` variables are not read
@@ -69,8 +70,22 @@ set what the options set, the options win and a warning is logged.
 
 `native` is pg's `Pool` or the `RedshiftDataClient`. On the Data API parameter values are sent as
 text and are never null (write `NULL` into the statement). `insert` writes multi-row `INSERT`s; a
-missing column gets its default. `queryTimeoutMs` is pg's `statement_timeout`, or cancels the
-Data API statement. The Data API is polled until a deadline in any case: `queryTimeoutMs`, or 5
+missing column gets its default. `int8` (`BIGINT`) values come as strings in both modes: pg gives
+them so, and on the Data API the driver reads them from the text of the answer, before the AWS
+client would turn them into numbers that lose digits. `queryTimeoutMs` is pg's
+`statement_timeout`, or cancels the Data API statement.
+
+A cluster pool never waits forever on a server that is gone; each limit is a ceiling that normal
+work never reaches:
+
+| Limit                                                             | Default | Option (key)                                                | Off     |
+| ----------------------------------------------------------------- | ------- | ----------------------------------------------------------- | ------- |
+| getting a connection of the pool (pg's `connectionTimeoutMillis`) | 10 s    | `connectTimeoutMs` (`COLUMNAR_REDSHIFT_CONNECT_TIMEOUT_MS`) | `0`     |
+| one statement (pg's `statement_timeout`)                          | 5 min   | `queryTimeoutMs` (`COLUMNAR_REDSHIFT_QUERY_TIMEOUT_MS`)     | `0`     |
+| TCP keepalive of the pool's sockets (pg's `keepAlive`)            | on      | `.native({ pool: { keepAlive: false } })`                   | `false` |
+
+Where `.native({ pool })` gives `connectionTimeoutMillis` or `statement_timeout` and the options
+do not, the native value is used instead of the default. The Data API is polled until a deadline in any case: `queryTimeoutMs`, or 5
 minutes without it; the check of `connect` waits at most 30 seconds.
 
 <!-- lists:start -->
@@ -94,6 +109,7 @@ minutes without it; the check of `connect` waits at most 30 seconds.
 | `COLUMNAR_REDSHIFT_ENDPOINT`           | text \| undefined                                         | (optional) |        | `AWS_ENDPOINT_URL_REDSHIFT_DATA`, `AWS_ENDPOINT_URL` |
 | `COLUMNAR_REDSHIFT_POLL_INTERVAL_MS`   | integer \| undefined                                      | (optional) |        |                                                      |
 | `COLUMNAR_REDSHIFT_QUERY_TIMEOUT_MS`   | integer \| undefined                                      | (optional) |        |                                                      |
+| `COLUMNAR_REDSHIFT_CONNECT_TIMEOUT_MS` | integer \| undefined                                      | (optional) |        |                                                      |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 

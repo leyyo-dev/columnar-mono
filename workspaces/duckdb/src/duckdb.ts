@@ -77,6 +77,8 @@ const VALUE_MESSAGES = [/^input is not /i, /could not be found/i];
 export class ColumnarDuckdb extends ColumnarBase<DuckDBConnection, ColumnarDuckdbOptions> {
   private readonly _library: ColumnarDuckdbNative;
   private _instance: DuckDBInstance | undefined;
+  /** The calls of the connection, one after another (`_serial`). */
+  private _queue: Promise<unknown> = Promise.resolve();
 
   /** The setup of a DuckDB database. */
   static create(name?: string): ColumnarDuckdbSetup {
@@ -131,7 +133,7 @@ export class ColumnarDuckdb extends ColumnarBase<DuckDBConnection, ColumnarDuckd
     params?: ColumnarParams,
   ): Promise<ColumnarResult<R>> {
     const values = params as DuckDBValue[] | Record<string, DuckDBValue> | undefined;
-    const reader = await this._withTimeout(native, (c) => c.runAndReadAll(sql, values));
+    const reader = await this._serial(native, () => native.runAndReadAll(sql, values));
     switch (reader.returnType) {
       case ResultReturnType.QUERY_RESULT:
         return { rows: reader.getRowObjectsJS().map((r) => this._textIntegers(r)) as R[] };
@@ -143,7 +145,16 @@ export class ColumnarDuckdb extends ColumnarBase<DuckDBConnection, ColumnarDuckd
     }
   }
 
-  protected async append(
+  protected append(
+    native: DuckDBConnection,
+    table: string,
+    rows: readonly ColumnarRow[],
+  ): Promise<void> {
+    return this._serial(native, () => this._append(native, table, rows));
+  }
+
+  /** Loads the rows with DuckDB's appender, in one call of `_serial`. */
+  private async _append(
     native: DuckDBConnection,
     table: string,
     rows: readonly ColumnarRow[],
@@ -226,28 +237,32 @@ export class ColumnarDuckdb extends ColumnarBase<DuckDBConnection, ColumnarDuckd
   }
 
   /**
-   * Runs a statement. With `queryTimeoutMs` it runs on a connection of its own, interrupted and
-   * closed when it takes longer: an interrupt stops whatever its connection runs, so on the shared
-   * one it could stop another caller's statement.
+   * Runs a call on the one connection, after the calls before it: DuckDB runs one statement of a
+   * connection at a time, so the time of `queryTimeoutMs` starts when the call runs, and its
+   * `interrupt()` stops only that call (a connection with nothing running ignores it). A
+   * transaction, temporary tables, `SET` and `USE` stay on the connection; a statement interrupted
+   * inside a transaction aborts it, which the caller rolls back.
    */
-  private async _withTimeout<T>(
-    native: DuckDBConnection,
-    call: (connection: DuckDBConnection) => Promise<T>,
-  ): Promise<T> {
+  private _serial<T>(native: DuckDBConnection, call: () => Promise<T>): Promise<T> {
     const timeoutMs = this.queryTimeoutMs;
-    const instance = this._instance;
-    if (timeoutMs === undefined || instance === undefined) {
-      return call(native);
-    }
-    const own = await instance.connect();
-    const timer = setTimeout(() => {
-      own.interrupt();
-    }, timeoutMs);
-    try {
-      return await call(own);
-    } finally {
-      clearTimeout(timer);
-      own.closeSync();
-    }
+    const timed = async (): Promise<T> => {
+      if (timeoutMs === undefined || timeoutMs <= 0) {
+        return call();
+      }
+      const timer = setTimeout(() => {
+        native.interrupt();
+      }, timeoutMs);
+      try {
+        return await call();
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+    const result = this._queue.then(timed, timed);
+    this._queue = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
   }
 }

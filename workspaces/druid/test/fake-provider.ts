@@ -15,7 +15,8 @@ export class FakeProvider extends HttpClientProvider<undefined> {
   readonly native = undefined;
   /** The requests that were sent, a streamed body read whole. */
   readonly sent: (HttpClientRequest & { readonly body?: Uint8Array })[] = [];
-  readonly replies: { status: number; body: unknown }[] = [];
+  /** The answers to give, in order; `raw` is sent as it is, else `body` as JSON. */
+  readonly replies: { status: number; body?: unknown; raw?: string }[] = [];
   private readonly _defaultBody: unknown;
 
   /** The setup of the fake; `defaultBody` answers (200) when the test gave no reply. */
@@ -40,7 +41,7 @@ export class FakeProvider extends HttpClientProvider<undefined> {
     return {
       status: reply.status,
       headers: { 'content-type': 'application/json' },
-      body: new TextEncoder().encode(JSON.stringify(reply.body)),
+      body: new TextEncoder().encode(reply.raw ?? JSON.stringify(reply.body)),
     };
   }
 

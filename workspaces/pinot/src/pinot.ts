@@ -13,12 +13,20 @@ import {
   type ColumnarSettings,
   type ColumnarHook,
 } from '@leyyo/columnar';
-import { HttpClient, HttpClientNetworkError, HttpClientTimeoutError } from '@leyyo/http';
+import {
+  HttpClient,
+  HttpClientCanceledError,
+  HttpClientNetworkError,
+  HttpClientTimeoutError,
+} from '@leyyo/http';
 import {
   ColumnarPinotConfig,
   type ColumnarPinotConf,
   type ColumnarPinotOptions,
 } from './config/pinot.config.ts';
+
+/** How long a call may take, its body too, when the options give no `timeoutMs`: 5 minutes. */
+const CALL_TIMEOUT_MS = 300_000;
 
 /** The setup of `ColumnarPinot`: `.configure(...)`, `.attach()`. */
 export class ColumnarPinotSetup extends ColumnarSetup<
@@ -30,7 +38,10 @@ export class ColumnarPinotSetup extends ColumnarSetup<
 /** The answer of Pinot's broker. */
 interface PinotAnswer {
   readonly resultTable?: {
-    readonly dataSchema?: { readonly columnNames?: readonly string[] };
+    readonly dataSchema?: {
+      readonly columnNames?: readonly string[];
+      readonly columnDataTypes?: readonly string[];
+    };
     readonly rows?: readonly (readonly unknown[])[];
   };
   readonly exceptions?: readonly { readonly errorCode?: number; readonly message?: string }[];
@@ -114,7 +125,8 @@ export class ColumnarPinot extends ColumnarBase<
       shouldSendCorrelationId: false,
       shouldPropagate: false,
       shouldSendToken: tokenProvider !== undefined || basicAuth !== undefined,
-      ...(timeoutMs === undefined ? {} : { timeoutMs }),
+      // 0 leaves the time until the headers to the client's provider (http needs one).
+      ...(timeoutMs === undefined || timeoutMs === 0 ? {} : { timeoutMs }),
       ...(tokenProvider === undefined ? {} : { tokenProvider }),
       ...(basicAuth === undefined ? {} : { basicAuth }),
       ...(headers === undefined ? {} : { headers }),
@@ -138,7 +150,8 @@ export class ColumnarPinot extends ColumnarBase<
   }
 
   protected errorClassOf(e: unknown): ColumnarErrorClass | undefined {
-    if (e instanceof HttpClientTimeoutError) {
+    // The signal of the call ran out (_query): that call took too long.
+    if (e instanceof HttpClientTimeoutError || e instanceof HttpClientCanceledError) {
       return ColumnarTimeoutError;
     }
     if (e instanceof HttpClientNetworkError) {
@@ -165,11 +178,14 @@ export class ColumnarPinot extends ColumnarBase<
     const queryOptions = Object.entries(options)
       .map(([k, v]) => `${k}=${String(v)}`)
       .join(';');
-    const response = await native.post<PinotAnswer | undefined>('query/sql', {
-      sql,
-      ...(queryOptions === '' ? {} : { queryOptions }),
+    const { timeoutMs } = this.resolved();
+    // Read as it comes, so the body is parsed without losing the digits of a LONG (readJson). The
+    // client's limit runs until the headers came; the signal limits the whole call, the body too.
+    const response = await native.stream('POST', 'query/sql', {
+      body: { sql, ...(queryOptions === '' ? {} : { queryOptions }) },
+      ...this._limitOf(timeoutMs),
     });
-    const answer = response.body ?? {};
+    const answer = ((await this.readJson(response.body)) ?? {}) as PinotAnswer;
     const failure = answer.exceptions?.[0];
     if (failure !== undefined) {
       const cls =
@@ -178,13 +194,34 @@ export class ColumnarPinot extends ColumnarBase<
       throw cls.from(failure, { database: this.name, op });
     }
     const names = answer.resultTable?.dataSchema?.columnNames ?? [];
+    const types = answer.resultTable?.dataSchema?.columnDataTypes ?? [];
     const rows = (answer.resultTable?.rows ?? []).map((r) => {
       const row: Record<string, unknown> = {};
       names.forEach((name, index) => {
-        row[name] = r[index];
+        row[name] = this._valueOf(r[index], types[index]);
       });
       return row as R;
     });
     return { rows };
+  }
+
+  /** A value of a row: a `LONG` (and each one of a `LONG_ARRAY`) as a string, so none loses a digit. */
+  private _valueOf(value: unknown, type: string | undefined): unknown {
+    if (type === 'LONG' && typeof value === 'number') {
+      return String(value);
+    }
+    if (type === 'LONG_ARRAY' && Array.isArray(value)) {
+      return value.map((v: unknown) => (typeof v === 'number' ? String(v) : v));
+    }
+    return value;
+  }
+
+  /**
+   * The signal that limits a whole call, its body too: `timeoutMs`, 5 minutes when it is missing
+   * (a streamed answer is never read without an end); none for `0`.
+   */
+  private _limitOf(timeoutMs: number | undefined): { signal?: AbortSignal } {
+    const limitMs = timeoutMs ?? CALL_TIMEOUT_MS;
+    return limitMs > 0 ? { signal: AbortSignal.timeout(limitMs) } : {};
   }
 }

@@ -184,17 +184,28 @@ interface ColumnarResult<R> {
   until a deadline also without it (5 minutes, 30 seconds for the check of `connect`).
 - Rows come back as the library gives them; only the envelope is the same, and 64-bit and wider
   integers are strings in every driver (ClickHouse quotes them, BigQuery casts INT64 with
-  `wrapIntegers`, DuckDB turns its `bigint`s into text), so a result is plain JSON. `insert` takes
+  `wrapIntegers`, DuckDB turns its `bigint`s into text, Snowflake reads integers as exact big
+  integers with `jsTreatIntegerAsBigInt`, Druid, Pinot and the Data API of Redshift parse their
+  JSON without losing a digit; decision 25), so a result is plain JSON. `insert` takes
   the rows keyed by column name; a missing column gets its default, and DuckDB, whose appender
   takes values by position, refuses a key that is no column (`ColumnarQueryError`).
-- A DuckDB statement with `queryTimeoutMs` runs on a connection of its own: an interrupt stops
-  whatever its connection runs, so on the shared one it could stop another caller's statement.
+- DuckDB keeps one connection: its statements (and `insert`) run one after another, so the time of
+  `queryTimeoutMs` starts when a statement runs and the connection's `interrupt()` stops only that
+  one; transactions, temporary tables, `SET` and `USE` stay on the connection (2026-11-15; before,
+  each timed statement had a connection of its own and lost them). An interrupt inside a
+  transaction aborts it; the caller rolls back.
+- Defaults that only stop waiting forever (2026-11-15), each with its option and `0` to turn it
+  off: Redshift's cluster pool waits 10 s for a connection (`connectTimeoutMs`), lets a statement
+  run 5 minutes (`queryTimeoutMs`, pg's `statement_timeout`) and keeps TCP keepalive on (pg's
+  `keepAlive`, `.native({ pool })` turns it off); a call of Druid or Pinot, its streamed answer
+  too, ends after 5 minutes (`timeoutMs`).
 - `connect` keeps its open in flight: a second `connect` shares it, and `close` waits for it and
   closes the client it gives, so an open that ends after a close leaves nothing behind.
 - A driver with a long-lived session (Snowflake, Databricks) tells a lost one apart
   (`isSessionLost`); the base then opens a new client once for every call that saw it lost and
-  runs the statement again when it only reads (`SELECT`, `SHOW`, `DESCRIBE`, `EXPLAIN`); a write
-  or an insert fails, and the next call uses the new client. Snowflake also keeps its session
+  runs the statement again when it only reads (`SELECT`, `SHOW`, `DESCRIBE`, `EXPLAIN`, but not a
+  `SELECT ... INTO`, which creates a table; a `CREATE TABLE ... AS SELECT` or a `WITH ...` never
+  counts as a read); a write or an insert fails, and the next call uses the new client. Snowflake also keeps its session
   alive with a heartbeat (`clientSessionKeepAlive`, which `.native(...)` may turn off).
 - Everything else (streams, result pages, job objects, `COPY`/stage loads) goes through `native`;
   its errors are the library's, `mapError` maps them.
@@ -204,14 +215,14 @@ interface ColumnarResult<R> {
 One class per kind (`err.1.2`), in `@leyyo/columnar`, extending the base classes of
 `@leyyo/core`. No class carries a code (`err.1.1`).
 
-| Class                         | Extends                   | When                                                                                                                              |
-| ----------------------------- | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `ColumnarUnavailableError`    | `ServiceUnavailableError` | the server or the API cannot be reached, the connection broke; the only class that marks a connection down                        |
-| `ColumnarTimeoutError`        | `GatewayTimeoutError`     | one statement did not finish in time, or was cancelled for it                                                                     |
-| `ColumnarAuthenticationError` | `BaseError`               | the credentials were refused or have no right to the project, warehouse or database (500, a problem of the setup)                 |
-| `ColumnarQuotaError`          | `GatewayTimeoutError`     | a rate limit, a quota, a concurrency or slot limit, a memory or bytes-scanned limit; the database throttled, not the caller (504) |
-| `ColumnarQueryError`          | `BaseError`               | the statement is wrong: syntax, unknown table or column, wrong types                                                              |
-| `ColumnarDatabaseError`       | `BaseError`               | any other failure of the database or its library                                                                                  |
+| Class                         | Extends                   | When                                                                                                              |
+| ----------------------------- | ------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `ColumnarUnavailableError`    | `ServiceUnavailableError` | the server or the API cannot be reached, the connection broke; the only class that marks a connection down        |
+| `ColumnarTimeoutError`        | `GatewayTimeoutError`     | one statement did not finish in time, or was cancelled for it                                                     |
+| `ColumnarAuthenticationError` | `BaseError`               | the credentials were refused or have no right to the project, warehouse or database (500, a problem of the setup) |
+| `ColumnarQuotaError`          | `TooManyRequestsError`    | a rate limit, a quota, a concurrency or slot limit, a memory or bytes-scanned limit (429, decision 24)            |
+| `ColumnarQueryError`          | `BaseError`               | the statement is wrong: syntax, unknown table or column, wrong types                                              |
+| `ColumnarDatabaseError`       | `BaseError`               | any other failure of the database or its library                                                                  |
 
 - Params: `database` (the connection name) and `op` (`execute`, `insert`, `connect`, `close` or
   what the caller gives `mapError`). Never the values of the parameters or rows.
@@ -317,3 +328,28 @@ op, result}` and `columnar_operation_duration_seconds{connection, op}`, measured
     sends `opened` after a successful `connect()` and `closed` from `close()`, through
     `sourceHookTool` of `@leyyo/core`, so every driver has them. Secrets of the driver's config go
     out as HMAC digests; nothing is built without a hook; a hook never fails the work.
+24. **Throttling is a 429** (the user, 2026-11-15). A rate limit, a quota or another limit of a
+    dependency is `ColumnarQuotaError`, a `TooManyRequestsError` (429), in every leyyo package;
+    never a 504 and never a 503. A timeout stays `ColumnarTimeoutError` (504). Neither marks a
+    connection down: only `ColumnarUnavailableError` (503) does, and only for a failure of the
+    transport (a refused, dropped or unreachable connection; a failed DNS lookup, `EAI_AGAIN`
+    too). Before, `ColumnarQuotaError` extended `GatewayTimeoutError` ("a 504 like a timeout"),
+    and the ClickHouse client's `Timeout error.` (a statement over `queryTimeoutMs`) was
+    `ColumnarUnavailableError`, so one slow statement took the connection down; it is
+    `ColumnarTimeoutError` now.
+25. **No integer loses a digit** (2026-11-15). Snowflake connects with `jsTreatIntegerAsBigInt`:
+    an integer column (`NUMBER(p, 0)`; `INTEGER` and `BIGINT` are `NUMBER(38, 0)`) of more than 15
+    digits comes as a string, a narrower one as a number. Druid and Pinot read their answer as a
+    stream and parse it with `readJson` of the base (`JSON.parse` with the source text of each
+    number, Node.js 22 and later): Druid asks for the types of the columns in a header row
+    (`header`, `typesHeader`, `sqlTypesHeader`) and gives `BIGINT` columns as strings, Pinot its
+    `LONG` and `LONG_ARRAY` columns by the `columnDataTypes` of the answer. The AWS client parses
+    the answer of the Redshift Data API with a plain `JSON.parse`, so the driver adds a middleware
+    in front of its parser that turns a `longValue` beyond 2^53 into a `stringValue` of its text;
+    `int8` columns come as strings. Reading as a stream, the client's `timeoutMs` of Druid and
+    Pinot runs only until the headers; a signal of the same `timeoutMs` bounds the whole call and
+    ends as `ColumnarTimeoutError`.
+26. **Snowflake's callbacks** (2026-11-15). snowflake-sdk calls a statement, a connect and a
+    destroy that succeeded back with `null` as the error, not `undefined`; the driver treats only a
+    present error as a failure. It connects with `connect(callback)`, not `connectAsync()`, which
+    without a callback only logs a refused login and resolves.

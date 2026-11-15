@@ -17,6 +17,7 @@ import {
   ColumnarRedshiftConfig,
   type ColumnarRedshiftOptions,
   redshiftData,
+  type RedshiftPool,
   type RedshiftPoolConfig,
 } from '@leyyo/columnar-redshift';
 
@@ -295,6 +296,49 @@ describe('[4.1] Redshift Data API without a server', () => {
       vi.useRealTimers();
     }
   });
+
+  it('[4.1.10] int8 columns come as strings without losing a digit; narrower ones stay numbers', async () => {
+    // The AWS client itself, over a request handler that answers with the JSON text of the Data
+    // API, so the client's own parsing runs.
+    const answers: Record<string, string> = {
+      ExecuteStatement: '{"Id":"s1"}',
+      DescribeStatement: '{"Id":"s1","Status":"FINISHED","HasResultSet":true}',
+      GetStatementResult:
+        '{"ColumnMetadata":[{"name":"id","typeName":"int8"},{"name":"n","typeName":"int4"},' +
+        '{"name":"total","typeName":"int8"},{"name":"name","typeName":"varchar"}],' +
+        '"Records":[[{"longValue":12345678901234567891},{"longValue":7},{"longValue":-9007199254740993},{"stringValue":"a"}],' +
+        '[{"longValue":3},{"isNull":true},{"longValue":0},{"stringValue":"123"}]],"TotalNumRows":2}',
+    };
+    const requestHandler = {
+      handle: (request: { headers: Record<string, string> }) => {
+        const target = (request.headers['x-amz-target'] ?? '').split('.')[1] ?? '';
+        return Promise.resolve({
+          response: {
+            statusCode: 200,
+            headers: { 'content-type': 'application/x-amz-json-1.1' },
+            body: new TextEncoder().encode(answers[target] ?? '{}'),
+          },
+        });
+      },
+    };
+    const db = ColumnarRedshift.create()
+      .configure({ ...DATA, region: 'eu-west-1' })
+      .native({
+        dataApi: {
+          requestHandler: requestHandler as never,
+          credentials: { accessKeyId: 'AKIDEXAMPLE', secretAccessKey: 'secret' },
+        },
+      })
+      .attach();
+    await db.connect();
+    expect(await db.execute('SELECT id, n, total, name FROM t')).toEqual({
+      rows: [
+        { id: '12345678901234567891', n: 7, total: '-9007199254740993', name: 'a' },
+        { id: '3', n: null, total: '0', name: '123' },
+      ],
+    });
+    await db.close();
+  });
 });
 
 describe('[4.2] Redshift errors', () => {
@@ -371,6 +415,8 @@ describe('[4.3] Redshift native options', () => {
       password: 'secret',
       ssl: ca,
       statement_timeout: 2000,
+      connectionTimeoutMillis: 10_000,
+      keepAlive: true,
     });
   });
 
@@ -383,6 +429,35 @@ describe('[4.3] Redshift native options', () => {
       maxAttempts: 2,
       region: 'eu-west-1',
       endpoint: 'http://localhost:4566',
+    });
+  });
+
+  it('[4.3.3] the pool never waits forever: connect 10 s, statements 5 min, TCP keepalive on; 0 turns a limit off', () => {
+    const plain = { host: 'rs', database: 'dev', user: 'ada', password: 'secret' };
+    const defaults = ColumnarRedshift.create('defaults').configure(plain).attach();
+    expect(internals(defaults)._poolConfig()).toMatchObject({
+      connectionTimeoutMillis: 10_000,
+      statement_timeout: 300_000,
+      keepAlive: true,
+    });
+    const native = ColumnarRedshift.create('native')
+      .configure(plain)
+      .native({
+        pool: { connectionTimeoutMillis: 3000, statement_timeout: 4000, keepAlive: false },
+      })
+      .attach();
+    expect(internals(native)._poolConfig()).toMatchObject({
+      connectionTimeoutMillis: 3000,
+      statement_timeout: 4000,
+      keepAlive: false,
+    });
+    const off = ColumnarRedshift.create('off')
+      .configure({ ...plain, connectTimeoutMs: 0, queryTimeoutMs: 0 })
+      .native({ pool: { connectionTimeoutMillis: 3000 } })
+      .attach();
+    expect(internals(off)._poolConfig()).toMatchObject({
+      connectionTimeoutMillis: 0,
+      statement_timeout: 0,
     });
   });
 });
@@ -469,6 +544,15 @@ describe('[4.4] config', () => {
     const error = await testTool.rejectionOf(db.connect());
     expect((error as DeveloperError).code).toBe('leyyo.columnar.redshift.missing-host');
   });
+  it('[4.4.5] COLUMNAR_REDSHIFT_CONNECT_TIMEOUT_MS sets the connect timeout of the pool', () => {
+    clearAws();
+    vi.stubEnv('COLUMNAR_REDSHIFT_HOST', 'rs');
+    vi.stubEnv('COLUMNAR_REDSHIFT_DATABASE', 'dev');
+    vi.stubEnv('COLUMNAR_REDSHIFT_CONNECT_TIMEOUT_MS', '2500');
+    const db = ColumnarRedshift.create().configure(COLUMNAR_REDSHIFT_CONFIG).attach();
+    config.load({ sources: [envSource()] });
+    expect(db.$leyyo.options()).toMatchObject({ connectTimeoutMs: 2500 });
+  });
 });
 
 describe('[4.5] sealed fields', () => {
@@ -492,5 +576,28 @@ describe('[4.5] sealed fields', () => {
       'user',
       'workgroupName',
     ]);
+  });
+});
+
+describe.skipIf(host === undefined)('[4.6] broken connections', () => {
+  afterEach(() => {
+    columnars.$testReset();
+  });
+
+  it('[4.6.1] a client of the pool whose session is ended while checked out never stops the process', async () => {
+    const db = ColumnarRedshift.create('broken').configure(cluster).attach();
+    await db.connect();
+    try {
+      const pool = db.native as RedshiftPool;
+      const client = await pool.connect();
+      const { rows } = await client.query<{ pid: number }>('SELECT pg_backend_pid() AS pid');
+      await db.execute('SELECT pg_terminate_backend($1)', [rows[0]?.pid ?? 0]);
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      await expect(client.query('SELECT 1')).rejects.toBeDefined();
+      client.release(true);
+      await expect(db.execute('SELECT 1')).resolves.toBeDefined();
+    } finally {
+      await db.close();
+    }
   });
 });

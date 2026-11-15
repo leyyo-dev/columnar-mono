@@ -59,10 +59,13 @@ Parameters are `?` or `$1` (an array) or `$name` (an object). `insert` goes thro
 appender: the columns come from the table, a missing one gets its default, and a key that is no
 column of the table is `ColumnarQueryError` (nothing is loaded). `BIGINT`, `HUGEINT` and the other
 integers wider than 53 bits come back as strings, so a result is plain JSON and no digit is lost.
-`native` is the `DuckDBConnection`. With `queryTimeoutMs` each statement runs on a connection of
-its own, interrupted when it takes longer, so the interrupt never stops another caller's statement;
-the state of a connection (`SET`, a temporary table) does not carry from one such statement to the
-next.
+`native` is the `DuckDBConnection`, the one connection of the database. Its statements and
+inserts run one after another (DuckDB runs one at a time on a connection anyway), so a
+transaction, a temporary table, `SET` and `USE` carry from one statement to the next. With
+`queryTimeoutMs` (no limit when missing or `0`) the time of a statement starts when it runs, and
+when it runs longer the connection's `interrupt()` stops it, never one waiting behind it; it fails
+with `ColumnarTimeoutError`. A statement interrupted inside a transaction aborts the transaction:
+run `ROLLBACK` before the next one.
 
 <!-- lists:start -->
 

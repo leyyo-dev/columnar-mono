@@ -61,8 +61,10 @@ and `context` only code gives; the config (`ColumnarDruidConf`) has the rest.
 
 Parameters are positional (`?`, an array) and typed from their values: strings `VARCHAR`,
 integers and bigints `BIGINT`, other numbers `DOUBLE`, booleans `BOOLEAN`, dates `TIMESTAMP`.
-`timeoutMs` is the timeout of every request, `queryTimeoutMs` the `timeout` of the query context.
-Druid loads rows through its own ingestion, so `insert` is refused (`hasInsert` is `false`). The
+`timeoutMs` is the timeout of every request, its body too: 5 minutes when missing, so an answer
+that stops coming never holds the call forever; `0` leaves only the client provider's limit until
+the headers. `queryTimeoutMs` is the `timeout` of the query context (none when missing). The answer comes with a header row of the column types; `BIGINT` columns come as
+strings, parsed from the text of the answer, so no digit is lost. Druid loads rows through its own ingestion, so `insert` is refused (`hasInsert` is `false`). The
 client sends no correlation id; credentials only from `tokenProvider` (a bearer token), or `user`
 and `password` (the cluster's basic security; `basicAuth` in the options, `{ user, password }` or
 a function, to give them late, and it wins over them), never a token and Basic auth together.

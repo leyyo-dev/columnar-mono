@@ -1,11 +1,14 @@
+import { Readable } from 'node:stream';
 import { afterEach, describe, expect, it } from 'vitest';
-import { DeveloperError, Injectable } from '@leyyo/core';
+import { DeveloperError, GatewayTimeoutError, Injectable, TooManyRequestsError } from '@leyyo/core';
 import { testTool } from '@leyyo/core/testing';
 import {
+  ColumnarAuthenticationError,
   ColumnarDatabaseError,
   ColumnarHost,
   ColumnarQueryError,
   ColumnarQuotaError,
+  ColumnarTimeoutError,
   ColumnarUnavailableError,
   InjectColumnar,
   columnars,
@@ -134,6 +137,59 @@ describe('[3.4] execute and errors', () => {
     await expect(db.execute('SELECT 1', [1])).rejects.toThrow(DeveloperError);
     expect(await db.execute('SELECT 1')).toEqual({ rows: [] });
   });
+
+  it('[3.4.6] a temporary DNS failure (EAI_AGAIN) is a network code like a refused connection', () => {
+    const db = FakeDatabase.create().configure({}).attach();
+    const network = (code: unknown): boolean =>
+      (db as unknown as { isNetworkCode(c: unknown): boolean }).isNetworkCode(code);
+    for (const code of ['EAI_AGAIN', 'ECONNREFUSED', 'ENOTFOUND']) {
+      expect(network(code), code).toBe(true);
+    }
+    expect(network('EPERM')).toBe(false);
+  });
+
+  it('[3.4.7] every error class of the package comes back from mapError as it is', () => {
+    const db = FakeDatabase.create().configure({}).attach();
+    const params = { database: 'x', op: 'y' };
+    const own = [
+      new ColumnarUnavailableError(params),
+      new ColumnarAuthenticationError(params),
+      new ColumnarTimeoutError(params),
+      new ColumnarQuotaError(params),
+      new ColumnarQueryError(params),
+      new ColumnarDatabaseError(params),
+    ];
+    for (const error of own) {
+      expect(db.mapError(error), error.name).toBe(error);
+    }
+  });
+
+  it('[3.4.8] a limit of the database is a 429, never a 504 or a 503 (2026-11-15)', () => {
+    const error = new ColumnarQuotaError({ database: 'x', op: 'y' });
+    expect(error).toBeInstanceOf(TooManyRequestsError);
+    expect(error.params['$status']).toBe(429);
+    expect(error).not.toBeInstanceOf(GatewayTimeoutError);
+  });
+
+  it('[3.4.9] readJson keeps the digits of an integer beyond 2^53 as text', async () => {
+    const db = FakeDatabase.create().configure({}).attach();
+    const readJson = (text: string): Promise<unknown> =>
+      (db as unknown as { readJson(body: AsyncIterable<Uint8Array>): Promise<unknown> }).readJson(
+        Readable.from([
+          new TextEncoder().encode(text).subarray(0, 10),
+          new TextEncoder().encode(text).subarray(10),
+        ]),
+      );
+    expect(
+      await readJson('{"big":12345678901234567891,"neg":-9007199254740993,"safe":42,"f":1.5}'),
+    ).toEqual({ big: '12345678901234567891', neg: '-9007199254740993', safe: 42, f: 1.5 });
+    expect(await readJson('[1e300, 9007199254740991, "12345678901234567891"]')).toEqual([
+      1e300,
+      9007199254740991,
+      '12345678901234567891',
+    ]);
+    expect(await readJson('  ')).toBeUndefined();
+  });
 });
 
 describe('[3.5] insert', () => {
@@ -249,5 +305,23 @@ describe('[3.7] lost sessions', () => {
     expect(db.native).not.toBe(first);
     await db.close();
     expect(db.isConnected).toBe(false);
+  });
+
+  it('[3.7.4] a SELECT ... INTO, a CTAS or a WITH ... INTO writes a table and is not run again', async () => {
+    const db = FakeDatabase.create().configure({}).attach();
+    await db.connect();
+    for (const sql of [
+      'SELECT * INTO new_events FROM events',
+      '(SELECT id\nINTO TEMP copy FROM events)',
+      'CREATE TABLE copy AS SELECT * FROM events',
+      'WITH e AS (SELECT 1) SELECT * INTO copy FROM e',
+    ]) {
+      db.native.next = fakeLibraryError('session');
+      await expect(db.execute(sql), sql).rejects.toThrow(ColumnarUnavailableError);
+      expect(db.native.calls, sql).toEqual([]);
+    }
+    // A string with the word into is still a read.
+    db.native.next = fakeLibraryError('session');
+    expect(await db.execute("SELECT 'into' AS word")).toEqual({ rows: [] });
   });
 });

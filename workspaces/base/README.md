@@ -77,8 +77,8 @@ strings in every driver, so a result is plain JSON. A driver whose session can e
 Databricks) opens a new one when it is lost and runs a read (`SELECT`, `SHOW`, `DESCRIBE`,
 `EXPLAIN`) again on it; a write or an insert fails and the next call uses the new session.
 `close` waits for an open still in flight and closes its client. Errors:
-`ColumnarUnavailableError` (503), `ColumnarTimeoutError` and `ColumnarQuotaError` (504: a
-statement that did not finish in time, a limit of the database), `ColumnarAuthenticationError`
+`ColumnarUnavailableError` (503), `ColumnarTimeoutError` (504: a statement that did not finish in
+time), `ColumnarQuotaError` (429: a limit of the database), `ColumnarAuthenticationError`
 (500: refused credentials or rights, a problem of the setup), `ColumnarQueryError` and
 `ColumnarDatabaseError` for anything else. The original error is the
 cause.
@@ -181,7 +181,7 @@ The error classes the package defines.
 | `ColumnarAuthenticationError` | `BaseError`               | Columnar database {{database}} refused the credentials or a right ({{op}})         |
 | `ColumnarDatabaseError`       | `BaseError`               | Columnar database {{database}} failed ({{op}})                                     |
 | `ColumnarQueryError`          | `BaseError`               | Columnar database {{database}} could not run the statement ({{op}})                |
-| `ColumnarQuotaError`          | `GatewayTimeoutError`     | Columnar database {{database}} refused the statement: a limit was reached ({{op}}) |
+| `ColumnarQuotaError`          | `TooManyRequestsError`    | Columnar database {{database}} refused the statement: a limit was reached ({{op}}) |
 | `ColumnarTimeoutError`        | `GatewayTimeoutError`     | Columnar database {{database}} did not finish the statement in time ({{op}})       |
 | `ColumnarUnavailableError`    | `ServiceUnavailableError` | Columnar database {{database}} is unavailable ({{op}})                             |
 

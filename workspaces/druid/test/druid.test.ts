@@ -10,6 +10,7 @@ import {
   ColumnarUnavailableError,
   columnars,
 } from '@leyyo/columnar';
+import { HttpClientCanceledError } from '@leyyo/http';
 import { AxiosProvider } from '@leyyo/http-axios';
 import { COLUMNAR_DRUID_CONFIG, ColumnarDruid, ColumnarDruidConfig } from '@leyyo/columnar-druid';
 import { FakeProvider } from './fake-provider.ts';
@@ -19,8 +20,8 @@ import { FakeProvider } from './fake-provider.ts';
 const env = testTool.envOf('COLUMNAR_DRUID');
 const url = env['url'];
 
-/** The answer of `SELECT 1`, which the fake gives when the test gave none. */
-const SELECT_ONE = [{ EXPR$0: 1 }];
+/** The answer of `SELECT 1`, which the fake gives when the test gave none: the header, the row. */
+const SELECT_ONE = [{ EXPR$0: { type: 'LONG', sqlType: 'INTEGER' } }, { EXPR$0: 1 }];
 
 afterEach(() => {
   columnars.$testReset();
@@ -50,7 +51,13 @@ describe('[3.1] Druid without a server', () => {
       .configure({ url: 'http://druid:8888', context: { priority: 10 }, queryTimeoutMs: 5000 })
       .attach();
     await db.connect();
-    fake.replies.push({ status: 200, body: [{ id: 1, name: 'a' }] });
+    fake.replies.push({
+      status: 200,
+      body: [
+        { id: { type: 'LONG', sqlType: 'INTEGER' }, name: { type: 'STRING', sqlType: 'VARCHAR' } },
+        { id: 1, name: 'a' },
+      ],
+    });
     const result = await db.execute('SELECT id, name FROM t WHERE id = ? AND f > ?', [
       1,
       0.5,
@@ -63,6 +70,9 @@ describe('[3.1] Druid without a server', () => {
     expect(fake.requestBodyOf(1)).toEqual({
       query: 'SELECT id, name FROM t WHERE id = ? AND f > ?',
       resultFormat: 'object',
+      header: true,
+      typesHeader: true,
+      sqlTypesHeader: true,
       parameters: [
         { type: 'BIGINT', value: 1 },
         { type: 'DOUBLE', value: 0.5 },
@@ -136,6 +146,56 @@ describe('[3.1] Druid without a server', () => {
       ([k]) => k.toLowerCase() === 'authorization',
     )?.[1];
     expect(header).toBe(`Basic ${Buffer.from('ada:secret').toString('base64')}`);
+  });
+
+  it('[3.1.6] BIGINT columns come as strings without losing a digit; narrower ones stay numbers', async () => {
+    const fake = FakeProvider.create(SELECT_ONE).client({ timeoutMs: 1000 }).attach();
+    const db = ColumnarDruid.create().configure({ url: 'http://druid:8888' }).attach();
+    await db.connect();
+    fake.replies.push({
+      status: 200,
+      raw:
+        '[{"id":{"type":"LONG","sqlType":"BIGINT"},"n":{"type":"LONG","sqlType":"INTEGER"},' +
+        '"f":{"type":"DOUBLE","sqlType":"DOUBLE"},"__time":{"type":"LONG","sqlType":"TIMESTAMP"}},' +
+        '{"id":12345678901234567891,"n":7,"f":1.5,"__time":"2026-11-15T00:00:00.000Z"},' +
+        '{"id":3,"n":null,"f":null,"__time":"2026-11-15T00:00:00.000Z"},' +
+        '{"id":null,"n":1,"f":2,"__time":"2026-11-15T00:00:00.000Z"}]',
+    });
+    expect(await db.execute('SELECT id, n, f, __time FROM t')).toEqual({
+      rows: [
+        { id: '12345678901234567891', n: 7, f: 1.5, __time: '2026-11-15T00:00:00.000Z' },
+        { id: '3', n: null, f: null, __time: '2026-11-15T00:00:00.000Z' },
+        { id: null, n: 1, f: 2, __time: '2026-11-15T00:00:00.000Z' },
+      ],
+    });
+    fake.replies.push({ status: 200, body: [{ id: { type: 'LONG', sqlType: 'BIGINT' } }] });
+    expect(await db.execute('SELECT id FROM t WHERE 1 = 0')).toEqual({ rows: [] });
+  });
+
+  it('[3.1.7] a call over timeoutMs (the signal that limits the whole call) is ColumnarTimeoutError', () => {
+    const db = ColumnarDruid.create().configure({ url: 'http://druid:8888' }).attach();
+    const error = db.mapError(new HttpClientCanceledError({ url: 'http://druid:8888' }));
+    expect(error).toBeInstanceOf(ColumnarTimeoutError);
+    expect(error).not.toBeInstanceOf(ColumnarUnavailableError);
+  });
+  it('[3.1.8] without timeoutMs a call, its body too, is limited to 5 minutes; 0 turns the limit off', async () => {
+    const fake = FakeProvider.create(SELECT_ONE).client({ timeoutMs: 1000 }).attach();
+    const limits = vi.spyOn(AbortSignal, 'timeout');
+    const db = ColumnarDruid.create().configure({ url: 'http://druid:8888' }).attach();
+    await db.connect();
+    await db.execute('SELECT 1');
+    expect(limits.mock.calls.length).toBeGreaterThan(0);
+    expect(limits.mock.calls.every(([ms]) => ms === 300_000)).toBe(true);
+    expect(fake.sent.every((r) => r.signal !== undefined)).toBe(true);
+    limits.mockClear();
+    const free = ColumnarDruid.create('free')
+      .configure({ url: 'http://druid:8888', timeoutMs: 0 })
+      .attach();
+    await free.connect();
+    await free.execute('SELECT 1');
+    expect(limits).not.toHaveBeenCalled();
+    expect(fake.sent.at(-1)?.signal).toBeUndefined();
+    limits.mockRestore();
   });
 });
 

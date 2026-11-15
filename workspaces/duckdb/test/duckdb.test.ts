@@ -123,7 +123,7 @@ describe('[3.1] DuckDB', () => {
     await db.close();
   });
 
-  it('[3.1.9] a statement that times out stops only itself, not one running beside it', async () => {
+  it('[3.1.9] a statement that times out stops only itself, not one waiting behind it', async () => {
     const db = ColumnarDuckdb.create('beside')
       .configure({ file: ':memory:', queryTimeoutMs: 300 })
       .attach();
@@ -137,8 +137,48 @@ describe('[3.1] DuckDB', () => {
     });
     await expect(slow).rejects.toThrow(ColumnarTimeoutError);
     expect((await quick).rows).toEqual([{ answer: 42 }]);
-    // The quick one did not wait for the slow one, so neither could stop the other.
-    expect(settled).toEqual(['quick', 'slow']);
+    // One connection runs one statement at a time: the quick one waited, and its own time only
+    // started when it ran, so the interrupt of the slow one never reached it.
+    expect(settled).toEqual(['slow', 'quick']);
+    await db.close();
+  });
+
+  it('[3.1.10] with queryTimeoutMs a transaction, a temporary table and SET stay on the one connection', async () => {
+    const db = ColumnarDuckdb.create('session')
+      .configure({ file: ':memory:', queryTimeoutMs: 5000 })
+      .attach();
+    await db.connect();
+    await db.execute('SET threads = 1');
+    expect((await db.execute("SELECT current_setting('threads') AS n")).rows).toEqual([{ n: '1' }]);
+    await db.execute('CREATE TEMP TABLE scratch (id INTEGER)');
+    await db.execute('BEGIN');
+    await db.execute('INSERT INTO scratch VALUES (1)');
+    await db.execute('ROLLBACK');
+    await db.execute('BEGIN');
+    await db.execute('INSERT INTO scratch VALUES (2)');
+    await db.execute('COMMIT');
+    expect((await db.execute('SELECT id FROM scratch')).rows).toEqual([{ id: 2 }]);
+    await db.close();
+  });
+
+  it('[3.1.11] after a statement timed out the same connection goes on; in a transaction it must be rolled back', async () => {
+    const db = ColumnarDuckdb.create('after')
+      .configure({ file: ':memory:', queryTimeoutMs: 100 })
+      .attach();
+    await db.connect();
+    const native = db.native;
+    await db.execute('CREATE TEMP TABLE kept (id INTEGER)');
+    await expect(db.execute('SELECT count(*) FROM range(10000000000) a')).rejects.toThrow(
+      ColumnarTimeoutError,
+    );
+    expect(db.native).toBe(native);
+    expect((await db.execute('SELECT count(*)::INTEGER AS n FROM kept')).rows).toEqual([{ n: 0 }]);
+    await db.execute('BEGIN');
+    await expect(db.execute('SELECT count(*) FROM range(10000000000) a')).rejects.toThrow(
+      ColumnarTimeoutError,
+    );
+    await db.execute('ROLLBACK');
+    expect((await db.execute('SELECT 1 AS one')).rows).toEqual([{ one: 1 }]);
     await db.close();
   });
 });

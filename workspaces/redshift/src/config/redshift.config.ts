@@ -41,6 +41,11 @@ export interface ColumnarRedshiftOptions extends ColumnarOptions {
   readonly endpoint?: string | undefined;
   /** `data-api`: how often a running statement is asked for its status; 100 ms, up to 1 s. */
   readonly pollIntervalMs?: number | undefined;
+  /**
+   * `cluster`: how long getting a connection of the pool may take (pg's
+   * `connectionTimeoutMillis`); 10 seconds when missing, `0` waits without a limit.
+   */
+  readonly connectTimeoutMs?: number | undefined;
 }
 
 /**
@@ -83,6 +88,14 @@ export class ColumnarRedshiftConfig implements ColumnarRedshiftOptions {
   endpoint: string | undefined;
   /** `COLUMNAR_REDSHIFT_POLL_INTERVAL_MS`: how often a running statement is asked for its status. */
   @Field('integer | undefined') pollIntervalMs: number | undefined;
-  /** `COLUMNAR_REDSHIFT_QUERY_TIMEOUT_MS`: how long a statement may run; no limit when missing. */
+  /**
+   * `COLUMNAR_REDSHIFT_QUERY_TIMEOUT_MS`: how long a statement may run; 5 minutes when missing,
+   * `0` without a limit (cluster mode; the Data API always stops polling at 5 minutes).
+   */
   @Field('integer | undefined') queryTimeoutMs: number | undefined;
+  /**
+   * `COLUMNAR_REDSHIFT_CONNECT_TIMEOUT_MS`: `cluster`, how long getting a connection may take;
+   * 10 seconds when missing, `0` without a limit.
+   */
+  @Field('integer | undefined') connectTimeoutMs: number | undefined;
 }
