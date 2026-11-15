@@ -10,6 +10,7 @@ import {
 import {
   ColumnarAuthenticationError,
   ColumnarBase,
+  ColumnarDatabaseError,
   ColumnarQueryError,
   ColumnarQuotaError,
   ColumnarSetup,
@@ -95,11 +96,11 @@ const CODES: Readonly<Record<string, ColumnarErrorClass>> = {
   '252': ColumnarQuotaError, // TOO_MANY_PARTS
   '160': ColumnarQuotaError, // TOO_SLOW
   '159': ColumnarTimeoutError, // TIMEOUT_EXCEEDED
-  '209': ColumnarUnavailableError, // SOCKET_TIMEOUT
+  '209': ColumnarTimeoutError, // SOCKET_TIMEOUT
   '210': ColumnarUnavailableError, // NETWORK_ERROR
   '279': ColumnarUnavailableError, // ALL_CONNECTION_TRIES_FAILED
   '394': ColumnarTimeoutError, // QUERY_WAS_CANCELLED
-  '236': ColumnarUnavailableError, // ABORTED
+  '236': ColumnarDatabaseError, // ABORTED
 };
 
 /** Messages of the client for a request whose connection broke. */

@@ -59,7 +59,7 @@ const CODES: Readonly<Record<number, ColumnarErrorClass>> = {
   240: ColumnarTimeoutError, // QUERY_SCHEDULING_TIMEOUT
   250: ColumnarTimeoutError, // EXECUTION_TIMEOUT
   400: ColumnarTimeoutError, // BROKER_TIMEOUT
-  410: ColumnarUnavailableError, // BROKER_RESOURCE_MISSING
+  410: ColumnarQueryError, // BROKER_RESOURCE_MISSING: the table has no broker resource
   427: ColumnarUnavailableError, // SERVER_NOT_RESPONDING
   503: ColumnarTimeoutError, // QUERY_CANCELLATION
 };

@@ -115,6 +115,8 @@ describe('[4.1] ClickHouse without a server', () => {
       ['202', ColumnarQuotaError],
       ['241', ColumnarQuotaError],
       ['159', ColumnarTimeoutError],
+      ['209', ColumnarTimeoutError],
+      ['236', ColumnarDatabaseError],
       ['394', ColumnarTimeoutError],
       ['49', ColumnarDatabaseError],
     ];

@@ -99,6 +99,7 @@ describe('[3.1] Pinot without a server', () => {
         [failed(180), ColumnarAuthenticationError],
         [failed(429), ColumnarQuotaError],
         [failed(250), ColumnarTimeoutError],
+        [failed(410), ColumnarQueryError],
         [failed(200), ColumnarDatabaseError],
         [{ status: 403, body: {} }, ColumnarAuthenticationError],
         [{ status: 503, body: {} }, ColumnarUnavailableError],
