@@ -200,7 +200,9 @@ describe('[3.1] Pinot without a server', () => {
     await free.connect();
     await free.execute('SELECT 1');
     assert.equal(limits.mock.calls.length, 0);
-    assert.equal(fake.sent.at(-1)?.signal, undefined);
+    // @leyyo/http gives every stream a signal of its own (to end a slow error body); without a
+    // limit it is never aborted by time.
+    assert.equal(fake.sent.at(-1)?.signal?.aborted ?? false, false);
     limits.mockRestore();
   });
 });
