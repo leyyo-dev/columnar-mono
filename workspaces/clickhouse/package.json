@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/columnar-clickhouse",
-  "version": "4.1.19",
+  "version": "2.0.0",
   "description": "The ClickHouse driver of the Leyyo columnar base, on @clickhouse/client",
   "keywords": [
     "leyyo",
@@ -55,13 +55,13 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^4.1.188",
-    "@leyyo/columnar": "^4.1.0"
+    "@leyyo/core": "^2.0.0",
+    "@leyyo/columnar": "^2.0.0"
   },
   "devDependencies": {
-    "@leyyo/core": "^4.1.223",
+    "@leyyo/core": "^2.0.0",
     "@leyyo/columnar": "*",
-    "@leyyo/test": "^0.1.10"
+    "@leyyo/test": "^2.0.0"
   },
   "dependencies": {
     "@clickhouse/client": "^1.25.0"
