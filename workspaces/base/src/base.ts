@@ -3,6 +3,7 @@ import {
   connections,
   DeveloperError,
   logger,
+  networkErrors,
   sourceHookTool,
   sourceSettings,
   type HookSet,
@@ -16,6 +17,7 @@ import { ColumnarTimeoutError } from './errors/columnar-timeout.error.ts';
 import { ColumnarUnavailableError } from './errors/columnar-unavailable.error.ts';
 import { columnarHooks, type ColumnarHook } from './hooks.ts';
 import { columnarMetrics, type ColumnarOperation } from './metrics.ts';
+import { columnarLimits } from './limits.ts';
 
 /** One of the error classes of the package; a driver maps the errors of its library to them. */
 export type ColumnarErrorClass =
@@ -63,9 +65,15 @@ export const COLUMNAR_LIMIT_DEFAULTS: Readonly<{
   queryTimeoutMs: number;
   /** The most bytes of an HTTP answer a driver reads whole (`maxResponseBytes`): 64 MiB. */
   maxResponseBytes: number;
+  /**
+   * How long stopping a timed-out statement on the server may take (`cancelTimeoutMs`): 5 s, for
+   * the drivers that stop it with a call of their own (ClickHouse, Druid, Redshift's Data API).
+   */
+  cancelTimeoutMs: number;
 }> = {
   queryTimeoutMs: 300_000,
   maxResponseBytes: 64 * 1024 * 1024,
+  cancelTimeoutMs: 5_000,
 };
 
 /** The options every driver shares; a driver's options extend them. */
@@ -82,6 +90,13 @@ export interface ColumnarOptions {
    * missing, no limit with `0`.
    */
   readonly maxResponseBytes?: number | undefined;
+  /**
+   * How long stopping a statement on the server may take, after the client gave up on it: the
+   * drivers whose server would go on working (ClickHouse, Druid, Redshift's Data API) send a
+   * cancel of their own then, without the caller waiting for it.
+   * `COLUMNAR_LIMIT_DEFAULTS.cancelTimeoutMs` (5 s) when missing, no limit with `0`.
+   */
+  readonly cancelTimeoutMs?: number | undefined;
 }
 
 /**
@@ -104,17 +119,6 @@ export interface ColumnarBaseLeyyo<O> {
 const NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 
 const log = logger.named('leyyo.columnar');
-
-/** Error codes of Node.js sockets that could not connect or broke. */
-const NETWORK_CODES: ReadonlySet<string> = new Set([
-  'ECONNREFUSED',
-  'ECONNRESET',
-  'ENOTFOUND',
-  'EHOSTUNREACH',
-  'ETIMEDOUT',
-  'EPIPE',
-  'EAI_AGAIN', // a temporary failure of the DNS lookup
-]);
 
 /** The text of a JSON number that is an integer: no fraction, no exponent. */
 const INTEGER_TEXT = /^-?\d+$/;
@@ -219,6 +223,10 @@ export abstract class ColumnarBase<
     this._columnarSettings = settings;
     this._columnarLibrary = library;
     this._columnarHooks = hooks;
+    // Options given in code are checked at attach; a config section checks itself at its load.
+    if ('options' in settings) {
+      columnarLimits.check(settings.options);
+    }
   }
 
   /**
@@ -241,7 +249,14 @@ export abstract class ColumnarBase<
         area: 'columnar',
         name: this.name,
       });
-      this._columnarResolved = 'options' in read ? read.options : this.toOptions(read.config);
+      if ('options' in read) {
+        this._columnarResolved = read.options;
+      } else {
+        // Checked once more after `toOptions`: a driver may turn the config's values.
+        const options = this.toOptions(read.config);
+        columnarLimits.check(options);
+        this._columnarResolved = options;
+      }
     }
     return this._columnarResolved;
   }
@@ -256,7 +271,7 @@ export abstract class ColumnarBase<
 
   /** Whether `code` is an error code of a Node.js socket that could not connect or broke. */
   protected isNetworkCode(code: unknown): boolean {
-    return typeof code === 'string' && NETWORK_CODES.has(code);
+    return typeof code === 'string' && networkErrors.codes.has(code);
   }
 
   /**
@@ -321,6 +336,27 @@ export abstract class ColumnarBase<
   protected get queryLimitMs(): number | undefined {
     const given = this.resolved().queryTimeoutMs ?? COLUMNAR_LIMIT_DEFAULTS.queryTimeoutMs;
     return given > 0 ? given : undefined;
+  }
+
+  /**
+   * How long stopping a timed-out statement on the server may take: `cancelTimeoutMs` of the
+   * options, `COLUMNAR_LIMIT_DEFAULTS.cancelTimeoutMs` (5 s) when missing, `undefined` (no limit)
+   * when `0` (`dsr.10.3`).
+   */
+  protected get cancelLimitMs(): number | undefined {
+    const given = this.resolved().cancelTimeoutMs ?? COLUMNAR_LIMIT_DEFAULTS.cancelTimeoutMs;
+    return given > 0 ? given : undefined;
+  }
+
+  /**
+   * Logs a cancel of a timed-out statement that failed, as a warning: the statement may still run
+   * on the server. The caller's error stays as it was; a cancel never throws.
+   */
+  protected warnNotStopped(e: unknown, params: Readonly<Record<string, unknown>>): void {
+    logger.named(this).warn('A timed-out statement could not be stopped on the server', e, {
+      database: this.name,
+      ...params,
+    });
   }
 
   /** Whether statements take parameters; a driver whose database has none sets `false`. */
@@ -582,11 +618,11 @@ export abstract class ColumnarBase<
           this._native = await this.open();
         } catch (e) {
           this._native = lost;
-          log.warn('A lost session of a columnar connection could not be renewed', {
-            database: this.name,
-            op,
-            error: this.mapError(e, op),
-          });
+          log.warn(
+            'A lost session of a columnar connection could not be renewed',
+            this.mapError(e, op),
+            { database: this.name, op },
+          );
         }
       })();
       this._connecting = renewing;

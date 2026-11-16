@@ -1,5 +1,5 @@
 import { Config, Field, Sealed, Secret } from '@leyyo/core';
-import type { ColumnarOptions } from '@leyyo/columnar';
+import { columnarLimits, type ColumnarOptions } from '@leyyo/columnar';
 
 /** The FQN of `ColumnarClickhouseConfig`, its token in `.configure(...)`. */
 export const COLUMNAR_CLICKHOUSE_CONFIG = 'leyyo.columnar.clickhouse.ColumnarClickhouseConfig';
@@ -24,7 +24,11 @@ export interface ColumnarClickhouseOptions extends ColumnarOptions {
  * (`.configure(COLUMNAR_CLICKHOUSE_CONFIG)`). `@clickhouse/client` reads no environment variable,
  * so there are no aliases.
  */
-@Config(COLUMNAR_CLICKHOUSE_CONFIG, { prefix: 'COLUMNAR_CLICKHOUSE', onDemand: true })
+@Config(COLUMNAR_CLICKHOUSE_CONFIG, {
+  prefix: 'COLUMNAR_CLICKHOUSE',
+  onDemand: true,
+  validate: (values) => columnarLimits.check(values),
+})
 export class ColumnarClickhouseConfig implements ColumnarClickhouseOptions {
   /** `COLUMNAR_CLICKHOUSE_URL`: the URL of the HTTP interface. */
   @Field('text') @Sealed() url!: string;
@@ -39,4 +43,9 @@ export class ColumnarClickhouseConfig implements ColumnarClickhouseOptions {
    * limit with `0`.
    */
   @Field('integer | undefined') queryTimeoutMs: number | undefined;
+  /**
+   * `COLUMNAR_CLICKHOUSE_CANCEL_TIMEOUT_MS`: how long the `KILL QUERY` of a statement the client gave
+   * up on may take; 5 s when missing, no limit with `0`.
+   */
+  @Field('integer | undefined') cancelTimeoutMs: number | undefined;
 }

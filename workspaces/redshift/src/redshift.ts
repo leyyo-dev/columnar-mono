@@ -381,10 +381,12 @@ export class ColumnarRedshift extends ColumnarBase<RedshiftNative, ColumnarRedsh
     op: string,
   ): Promise<ColumnarResult<R>> {
     const data = this.resolved();
+    // `0` sets no limit of its own: the polling still stops at the deadline of the Data API.
+    const given = this.queryTimeoutMs === 0 ? undefined : this.queryTimeoutMs;
     const timeoutMs =
       op === 'connect'
-        ? Math.min(this.queryTimeoutMs ?? DATA_TIMEOUT_MS.connect, DATA_TIMEOUT_MS.connect)
-        : (this.queryTimeoutMs ?? DATA_TIMEOUT_MS.statement);
+        ? Math.min(given ?? DATA_TIMEOUT_MS.connect, DATA_TIMEOUT_MS.connect)
+        : (given ?? DATA_TIMEOUT_MS.statement);
     const { Id: id } = await native.send(
       new ExecuteStatementCommand({
         Sql: sql,
@@ -421,11 +423,36 @@ export class ColumnarRedshift extends ColumnarBase<RedshiftNative, ColumnarRedsh
           break;
       }
       if (Date.now() - started > timeoutMs) {
-        await native.send(new CancelStatementCommand({ Id: id })).catch(() => undefined);
+        // The statement runs on in Redshift after the polling stopped: it is cancelled there,
+        // without the caller waiting for it.
+        void this._cancelData(native, id);
         throw this._failure({ status: 'TIMEOUT', message: 'statement timed out' }, op);
       }
       await new Promise((resolve) => setTimeout(resolve, waitMs));
       waitMs = Math.min(waitMs * 2, MAX_POLL_MS);
+    }
+  }
+
+  /**
+   * Cancels the Data API statement `id` (`CancelStatement`), within `cancelTimeoutMs` (5 s by
+   * default, `0` for no limit). It never rejects: a failure is logged as a warning; a statement
+   * that already ended (the service refuses to cancel it) is no failure.
+   */
+  private async _cancelData(native: RedshiftDataClient, id: string | undefined): Promise<void> {
+    if (id === undefined) {
+      return;
+    }
+    const limitMs = this.cancelLimitMs;
+    try {
+      await native.send(
+        new CancelStatementCommand({ Id: id }),
+        limitMs === undefined ? {} : { abortSignal: AbortSignal.timeout(limitMs) },
+      );
+    } catch (e) {
+      const name = typeof e === 'object' && e !== null && 'name' in e ? e.name : undefined;
+      if (name !== 'ValidationException' && name !== 'ResourceNotFoundException') {
+        this.warnNotStopped(e, { statementId: id });
+      }
     }
   }
 

@@ -18,7 +18,8 @@ export { ColumnarQuotaError } from './errors/columnar-quota.error.ts';
 export { ColumnarTimeoutError } from './errors/columnar-timeout.error.ts';
 export { ColumnarUnavailableError } from './errors/columnar-unavailable.error.ts';
 export type { ColumnarErrorClass } from './base.ts';
-export { ColumnarHost } from './host.ts';
+export { COLUMNAR_CLOSE_TIMEOUT_MS, ColumnarHost } from './host.ts';
+export { COLUMNAR_MAX_TIMER_MS, columnarLimits, type ColumnarLimits } from './limits.ts';
 export type { ColumnarHook } from './hooks.ts';
 export {
   columnarMetrics,

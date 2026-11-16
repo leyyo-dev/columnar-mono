@@ -72,6 +72,13 @@ after such an error. Parameters are `:name` (an object) or
 missing, none with `0`. The library
 logs nothing of its own.
 
+`BIGINT` values come back as their exact text, as in every columnar driver: the connection turns on
+the library's `preserveBigNumericPrecision`, which gives them as exact big integers instead of
+numbers that lose digits beyond 2^53. `DECIMAL` values stay numbers, as before. This holds for
+answers in Arrow (SQL warehouses and current clusters); an older cluster that answers in Thrift
+columns, or `.native({ preserveBigNumericPrecision: false })`, gives `BIGINT` as a number again,
+which loses precision beyond 2^53: select such a column as `CAST(id AS STRING)` there.
+
 <!-- lists:start -->
 
 ## Environment variables

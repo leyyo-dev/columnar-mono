@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { BaseError, DeveloperError, type HookSet } from '@leyyo/core';
 import {
   ColumnarAuthenticationError,
@@ -28,6 +29,9 @@ import {
 
 /** How long a call may take, its body too, when the options give no `timeoutMs`: 5 minutes. */
 const CALL_TIMEOUT_MS = 300_000;
+
+/** The status of a cancel whose statement already ended. */
+const NOT_FOUND = 404;
 
 /** The setup of `ColumnarDruid`: `.configure(...)`, `.attach()`. */
 export class ColumnarDruidSetup extends ColumnarSetup<
@@ -152,31 +156,42 @@ export class ColumnarDruid extends ColumnarBase<
         },
       );
     }
-    const queryTimeoutMs = this.queryTimeoutMs;
+    const { timeoutMs } = this.resolved();
+    const limit = this._limitOf(timeoutMs);
+    const sqlQueryId = randomUUID();
     const context = {
       ...this.resolved().context,
-      ...(queryTimeoutMs === undefined ? {} : { timeout: queryTimeoutMs }),
+      ...this._serverLimitOf(this.queryTimeoutMs, limit.ms),
+      sqlQueryId,
     };
-    const { timeoutMs } = this.resolved();
-    // Read as it comes, so the body is parsed without losing the digits of a BIGINT (readJson);
-    // the header row gives the type of each column. The client's limit runs until the headers
-    // came; the signal limits the whole call, the body too.
-    const response = await native.stream('POST', 'druid/v2/sql', {
-      body: {
-        query: sql,
-        resultFormat: 'object',
-        header: true,
-        typesHeader: true,
-        sqlTypesHeader: true,
-        ...(params === undefined
-          ? {}
-          : { parameters: (params as readonly unknown[]).map((v) => this._parameterOf(v)) }),
-        ...(Object.keys(context).length === 0 ? {} : { context }),
-      },
-      ...this._limitOf(timeoutMs),
-    });
-    const answer = await this.readJson(response.body);
-    return { rows: this._rowsOf<R>(Array.isArray(answer) ? answer : []) };
+    try {
+      // Read as it comes, so the body is parsed without losing the digits of a BIGINT (readJson);
+      // the header row gives the type of each column. The client's limit runs until the headers
+      // came; the signal limits the whole call, the body too.
+      const response = await native.stream('POST', 'druid/v2/sql', {
+        body: {
+          query: sql,
+          resultFormat: 'object',
+          header: true,
+          typesHeader: true,
+          sqlTypesHeader: true,
+          ...(params === undefined
+            ? {}
+            : { parameters: (params as readonly unknown[]).map((v) => this._parameterOf(v)) }),
+          context,
+        },
+        ...(limit.signal === undefined ? {} : { signal: limit.signal }),
+      });
+      const answer = await this.readJson(response.body);
+      return { rows: this._rowsOf<R>(Array.isArray(answer) ? answer : []) };
+    } catch (e) {
+      // The client gave up: Druid goes on with the statement until its own `timeout` (5 minutes
+      // by default), whatever the closed request, so it is cancelled there too.
+      if (e instanceof HttpClientTimeoutError || e instanceof HttpClientCanceledError) {
+        void this._cancel(native, sqlQueryId);
+      }
+      throw e;
+    }
   }
 
   protected append(): Promise<void> {
@@ -272,11 +287,48 @@ export class ColumnarDruid extends ColumnarBase<
   }
 
   /**
-   * The signal that limits a whole call, its body too: `timeoutMs`, 5 minutes when it is missing
-   * (a streamed answer is never read without an end); none for `0`.
+   * The `timeout` of the query context: `queryTimeoutMs`, never longer than the client waits
+   * (`limitMs`), so the server never works on after the client gave up; none (the server's own)
+   * when `queryTimeoutMs` is missing.
    */
-  private _limitOf(timeoutMs: number | undefined): { signal?: AbortSignal } {
+  private _serverLimitOf(
+    queryTimeoutMs: number | undefined,
+    limitMs: number | undefined,
+  ): { timeout?: number } {
+    if (queryTimeoutMs === undefined) {
+      return {};
+    }
+    if (limitMs === undefined || (queryTimeoutMs > 0 && queryTimeoutMs <= limitMs)) {
+      return { timeout: queryTimeoutMs };
+    }
+    return { timeout: limitMs };
+  }
+
+  /**
+   * Cancels the statement `sqlQueryId` on the server (`DELETE /druid/v2/sql/{sqlQueryId}`), within
+   * `cancelTimeoutMs` (5 s by default, `0` for no limit). It never rejects: a failure is logged as
+   * a warning; a statement that already ended (404) is no failure.
+   */
+  private async _cancel(native: HttpClient, sqlQueryId: string): Promise<void> {
+    const limitMs = this.cancelLimitMs;
+    try {
+      await native.delete(`druid/v2/sql/${encodeURIComponent(sqlQueryId)}`, {
+        retry: false,
+        ...(limitMs === undefined ? {} : { signal: AbortSignal.timeout(limitMs) }),
+      });
+    } catch (e) {
+      if (!(e instanceof BaseError) || e.params['status'] !== NOT_FOUND) {
+        this.warnNotStopped(e, { sqlQueryId });
+      }
+    }
+  }
+
+  /**
+   * The signal that limits a whole call, its body too, and its time: `timeoutMs`, 5 minutes when
+   * it is missing (a streamed answer is never read without an end); none for `0`.
+   */
+  private _limitOf(timeoutMs: number | undefined): { signal?: AbortSignal; ms?: number } {
     const limitMs = timeoutMs ?? CALL_TIMEOUT_MS;
-    return limitMs > 0 ? { signal: AbortSignal.timeout(limitMs) } : {};
+    return limitMs > 0 ? { signal: AbortSignal.timeout(limitMs), ms: limitMs } : {};
   }
 }

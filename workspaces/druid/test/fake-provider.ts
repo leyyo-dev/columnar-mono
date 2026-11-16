@@ -15,8 +15,11 @@ export class FakeProvider extends HttpClientProvider<undefined> {
   readonly native = undefined;
   /** The requests that were sent, a streamed body read whole. */
   readonly sent: (HttpClientRequest & { readonly body?: Uint8Array })[] = [];
-  /** The answers to give, in order; `raw` is sent as it is, else `body` as JSON. */
-  readonly replies: { status: number; body?: unknown; raw?: string }[] = [];
+  /**
+   * The answers to give, in order; `raw` is sent as it is, else `body` as JSON. `hang` never
+   * answers: the request fails only when its signal aborts, as a server that works on.
+   */
+  readonly replies: { status: number; body?: unknown; raw?: string; hang?: boolean }[] = [];
   private readonly _defaultBody: unknown;
 
   /** The setup of the fake; `defaultBody` answers (200) when the test gave no reply. */
@@ -38,6 +41,14 @@ export class FakeProvider extends HttpClientProvider<undefined> {
   async send(request: HttpClientRequest): Promise<HttpClientReply> {
     this.sent.push(await this.wholeBody(request));
     const reply = this.replies.shift() ?? { status: 200, body: this._defaultBody };
+    if (reply.hang === true) {
+      const { signal } = request;
+      await new Promise<never>((_resolve, reject) => {
+        signal?.addEventListener('abort', () => {
+          reject(this.failure(signal.reason, request, { isTimeout: false }));
+        });
+      });
+    }
     return {
       status: reply.status,
       headers: { 'content-type': 'application/json' },

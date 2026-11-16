@@ -1,5 +1,5 @@
 import { Config, Field, Sealed, Secret } from '@leyyo/core';
-import type { ColumnarOptions } from '@leyyo/columnar';
+import { columnarLimits, type ColumnarOptions } from '@leyyo/columnar';
 
 /** The FQN of `ColumnarDatabricksConfig`, its token in `.configure(...)`. */
 export const COLUMNAR_DATABRICKS_CONFIG = 'leyyo.columnar.databricks.ColumnarDatabricksConfig';
@@ -34,7 +34,11 @@ export interface ColumnarDatabricksOptions extends ColumnarDatabricksConf {
  * it (`.configure(COLUMNAR_DATABRICKS_CONFIG)`). `@databricks/sql` reads no environment variable,
  * so there are no aliases.
  */
-@Config(COLUMNAR_DATABRICKS_CONFIG, { prefix: 'COLUMNAR_DATABRICKS', onDemand: true })
+@Config(COLUMNAR_DATABRICKS_CONFIG, {
+  prefix: 'COLUMNAR_DATABRICKS',
+  onDemand: true,
+  validate: (values) => columnarLimits.check(values),
+})
 export class ColumnarDatabricksConfig implements ColumnarDatabricksConf {
   /** `COLUMNAR_DATABRICKS_HOST`: the host of the workspace. */
   @Field('text') @Sealed() host!: string;

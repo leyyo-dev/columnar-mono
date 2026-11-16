@@ -1,6 +1,6 @@
 import { Config, Field, Sealed, Secret } from '@leyyo/core';
 import type { BasicAuthProvider, BasicCredentials, TokenProvider } from '@leyyo/http';
-import type { ColumnarOptions } from '@leyyo/columnar';
+import { columnarLimits, type ColumnarOptions } from '@leyyo/columnar';
 
 /** The FQN of `ColumnarPinotConfig`, its token in `.configure(...)`. */
 export const COLUMNAR_PINOT_CONFIG = 'leyyo.columnar.pinot.ColumnarPinotConfig';
@@ -44,7 +44,11 @@ export interface ColumnarPinotOptions extends ColumnarPinotConf {
  * (`.configure(COLUMNAR_PINOT_CONFIG)`). The broker's SQL API has no client library reading the
  * environment, so there are no aliases.
  */
-@Config(COLUMNAR_PINOT_CONFIG, { prefix: 'COLUMNAR_PINOT', onDemand: true })
+@Config(COLUMNAR_PINOT_CONFIG, {
+  prefix: 'COLUMNAR_PINOT',
+  onDemand: true,
+  validate: (values) => columnarLimits.check(values),
+})
 export class ColumnarPinotConfig implements ColumnarPinotConf {
   /** `COLUMNAR_PINOT_URL`: the address of a broker. */
   @Field('text') @Sealed() url!: string;
@@ -54,7 +58,10 @@ export class ColumnarPinotConfig implements ColumnarPinotConf {
   @Field('text | undefined') @Secret() @Sealed() password: string | undefined;
   /** `COLUMNAR_PINOT_TIMEOUT_MS`: how long one call may take, its answer too; 5 minutes when missing. */
   @Field('integer | undefined') timeoutMs: number | undefined;
-  /** `COLUMNAR_PINOT_QUERY_TIMEOUT_MS`: the `timeoutMs` query option; no limit when missing. */
+  /**
+   * `COLUMNAR_PINOT_QUERY_TIMEOUT_MS`: the `timeoutMs` query option, never longer than `timeoutMs`;
+   * the broker's own when missing.
+   */
   @Field('integer | undefined') queryTimeoutMs: number | undefined;
   /**
    * `COLUMNAR_PINOT_MAX_RESPONSE_BYTES`: the most bytes of an answer read whole; a larger one fails

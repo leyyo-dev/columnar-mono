@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { DeveloperError, logger, type HookSet } from '@leyyo/core';
 import {
   ClickHouseError,
@@ -181,16 +182,20 @@ export class ColumnarClickhouse extends ColumnarBase<ClickHouseClient, ColumnarC
       );
     }
     const queryParams = params as Record<string, unknown> | undefined;
+    const queryId = randomUUID();
     const statement = {
       query: sql,
+      query_id: queryId,
       ...(queryParams === undefined ? {} : { query_params: queryParams }),
     };
-    if (READ.test(sql.replace(LEADING_COMMENTS, ''))) {
-      const result = await native.query({ ...statement, format: 'JSONEachRow' });
-      return { rows: await result.json<R>() };
-    }
-    await native.command(statement);
-    return { rows: [] };
+    return this._stoppable(native, queryId, async () => {
+      if (READ.test(sql.replace(LEADING_COMMENTS, ''))) {
+        const result = await native.query({ ...statement, format: 'JSONEachRow' });
+        return { rows: await result.json<R>() };
+      }
+      await native.command(statement);
+      return { rows: [] };
+    });
   }
 
   protected async append(
@@ -203,7 +208,55 @@ export class ColumnarClickhouse extends ColumnarBase<ClickHouseClient, ColumnarC
       .split('.')
       .map((p) => `\`${p.replaceAll('\\', '\\\\').replaceAll('`', '\\`')}\``)
       .join('.');
-    await native.insert({ table: quoted, values: [...rows], format: 'JSONEachRow' });
+    const queryId = randomUUID();
+    await this._stoppable(native, queryId, () =>
+      native.insert({ table: quoted, values: [...rows], format: 'JSONEachRow', query_id: queryId }),
+    );
+  }
+
+  /**
+   * Runs a call of the statement `queryId`. When the client gives up on it (its `request_timeout`,
+   * also the client's own 30 s with `queryTimeoutMs: 0`), it only closes the HTTP request: ClickHouse
+   * goes on with a statement that writes (and with a read, unless
+   * `cancel_http_readonly_queries_on_client_close` is on) until `max_execution_time`, or for good
+   * without one. The statement is then stopped on the server (`_kill`), without the caller
+   * waiting for it; the caller's error stays as it is.
+   */
+  private async _stoppable<T>(
+    native: ClickHouseClient,
+    queryId: string,
+    call: () => Promise<T>,
+  ): Promise<T> {
+    try {
+      return await call();
+    } catch (e) {
+      if (
+        e instanceof Error &&
+        !(e instanceof ClickHouseError) &&
+        TIMEOUT_MESSAGE.test(e.message)
+      ) {
+        void this._kill(native, queryId);
+      }
+      throw e;
+    }
+  }
+
+  /**
+   * Stops the statement `queryId` on the server (`KILL QUERY ... ASYNC`), within `cancelTimeoutMs`
+   * (5 s by default, `0` for no limit). It never rejects: a failure is logged as a warning; a
+   * statement that already ended is no failure (`KILL QUERY` finds nothing then).
+   */
+  private async _kill(native: ClickHouseClient, queryId: string): Promise<void> {
+    const limitMs = this.cancelLimitMs;
+    try {
+      // The id is the driver's own UUID (randomUUID), never a value of the caller.
+      await native.command({
+        query: `KILL QUERY WHERE query_id = '${queryId}' ASYNC`,
+        ...(limitMs === undefined ? {} : { abort_signal: AbortSignal.timeout(limitMs) }),
+      });
+    } catch (e) {
+      this.warnNotStopped(e, { queryId });
+    }
   }
 
   protected errorClassOf(e: unknown): ColumnarErrorClass | undefined {

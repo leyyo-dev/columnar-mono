@@ -1,5 +1,5 @@
 import { Config, Field, Sealed } from '@leyyo/core';
-import type { ColumnarOptions } from '@leyyo/columnar';
+import { columnarLimits, type ColumnarOptions } from '@leyyo/columnar';
 
 /** The FQN of `ColumnarDuckdbConfig`, its token in `.configure(...)`. */
 export const COLUMNAR_DUCKDB_CONFIG = 'leyyo.columnar.duckdb.ColumnarDuckdbConfig';
@@ -20,7 +20,11 @@ export interface ColumnarDuckdbOptions extends ColumnarOptions {
  * (`.configure(COLUMNAR_DUCKDB_CONFIG)`). DuckDB reads no environment variable, so there are no
  * aliases.
  */
-@Config(COLUMNAR_DUCKDB_CONFIG, { prefix: 'COLUMNAR_DUCKDB', onDemand: true })
+@Config(COLUMNAR_DUCKDB_CONFIG, {
+  prefix: 'COLUMNAR_DUCKDB',
+  onDemand: true,
+  validate: (values) => columnarLimits.check(values),
+})
 export class ColumnarDuckdbConfig implements ColumnarDuckdbOptions {
   /** `COLUMNAR_DUCKDB_FILE`: the path of the database file; `:memory:` for one in memory. */
   @Field('text') @Sealed() file!: string;

@@ -1,5 +1,5 @@
 import { Alias, Config, Field, Sealed, Secret } from '@leyyo/core';
-import type { ColumnarOptions } from '@leyyo/columnar';
+import { columnarLimits, type ColumnarOptions } from '@leyyo/columnar';
 import type { ColumnarRedshiftMode } from '../columnar-redshift-mode.ts';
 
 /** The FQN of `ColumnarRedshiftConfig`, its token in `.configure(...)`. */
@@ -54,7 +54,11 @@ export interface ColumnarRedshiftOptions extends ColumnarOptions {
  * variables are no aliases; the AWS SDK's own are: `AWS_REGION`, and
  * `AWS_ENDPOINT_URL_REDSHIFT_DATA` or `AWS_ENDPOINT_URL`.
  */
-@Config(COLUMNAR_REDSHIFT_CONFIG, { prefix: 'COLUMNAR_REDSHIFT', onDemand: true })
+@Config(COLUMNAR_REDSHIFT_CONFIG, {
+  prefix: 'COLUMNAR_REDSHIFT',
+  onDemand: true,
+  validate: (values) => columnarLimits.check(values),
+})
 export class ColumnarRedshiftConfig implements ColumnarRedshiftOptions {
   /** `COLUMNAR_REDSHIFT_MODE`: `cluster` or `data-api`; `cluster` when missing. */
   @Field('leyyo.columnar.redshift.ColumnarRedshiftMode | undefined') @Sealed() mode:
@@ -98,4 +102,9 @@ export class ColumnarRedshiftConfig implements ColumnarRedshiftOptions {
    * 10 seconds when missing, `0` without a limit.
    */
   @Field('integer | undefined') connectTimeoutMs: number | undefined;
+  /**
+   * `COLUMNAR_REDSHIFT_CANCEL_TIMEOUT_MS`: `data-api`, how long the cancel of a statement the
+   * polling gave up on may take; 5 s when missing, no limit with `0`.
+   */
+  @Field('integer | undefined') cancelTimeoutMs: number | undefined;
 }

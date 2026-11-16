@@ -254,16 +254,22 @@ export class ColumnarSnowflake extends ColumnarBase<Connection, ColumnarSnowflak
         ...(timeoutMs === undefined
           ? {}
           : { parameters: { STATEMENT_TIMEOUT_IN_SECONDS: Math.ceil(timeoutMs / 1000) } }),
+        // The SDK calls it from its own code: a throw here would end the process, so a result
+        // that cannot be read fails the statement instead.
         complete: (e, statement, rows) => {
           if (this._isFailure(e)) {
             reject(e);
             return;
           }
-          const columns = 'getColumns' in statement ? statement.getColumns() : undefined;
-          resolve({
-            rows: this._integersOf(rows ?? [], columns ?? []),
-            updated: statement.getNumUpdatedRows(),
-          });
+          try {
+            const columns = 'getColumns' in statement ? statement.getColumns() : undefined;
+            resolve({
+              rows: this._integersOf(rows ?? [], columns ?? []),
+              updated: statement.getNumUpdatedRows(),
+            });
+          } catch (failure) {
+            reject(this.mapError(failure));
+          }
         },
       });
     });

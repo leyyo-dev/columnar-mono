@@ -67,7 +67,12 @@ from the text of the answer, so no digit is lost. An error of the statement, whi
 answers with 200 and an `exceptions` list, is mapped by its code. `timeoutMs` is the timeout of
 every request, its body too: 5 minutes when missing, so an answer that stops coming never holds the
 call forever; `0` leaves only the client provider's limit until the headers. `queryTimeoutMs` is
-the `timeoutMs` query option (the broker's own when missing). An answer is read up to
+the `timeoutMs` query option, never longer than `timeoutMs` (the broker's own, 10 s by default,
+when missing). The driver cancels nothing on the server: closing a request does not stop its
+statement, and Pinot's cancel API (`DELETE /query/{id}` of the broker) needs
+`pinot.broker.enable.query.cancellation`, off by default. A statement the client gave up on runs
+on until the `timeoutMs` query option, which is why it never exceeds the client's limit; with
+`queryTimeoutMs` missing it runs until the broker's own limit. An answer is read up to
 `maxResponseBytes` (64 MiB, none with `0`); a larger one fails with `ColumnarQueryError`. Pinot loads rows through its own
 ingestion, so `insert` is refused (`hasInsert` is `false`). The client sends no correlation id;
 credentials only from `tokenProvider` (a bearer token), or `user` and `password` (the cluster's

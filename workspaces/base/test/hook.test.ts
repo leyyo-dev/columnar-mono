@@ -60,10 +60,11 @@ describe('[7.1] hooks (docs/hooks.md)', () => {
     await db.connect();
     await db.close();
     await testTool.settle();
-    testMatch.same(reads, 0);
+    // Only the range check of the options at attach reads them.
+    testMatch.same(reads, 1);
     columnars.hook({});
     await db.connect();
     await testTool.settle();
-    assert.ok(reads > 0);
+    assert.ok(reads > 1);
   });
 });

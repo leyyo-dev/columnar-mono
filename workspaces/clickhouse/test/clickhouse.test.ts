@@ -6,6 +6,7 @@ import {
   ConfigLoadError,
   DeveloperError,
   envSource,
+  logger,
   registry,
   Sealed,
   sourceHookTool,
@@ -93,6 +94,38 @@ describe.skipIf(url === undefined)('[3] ClickHouse server, own behaviour', () =>
     await db.connect();
     await assert.rejects(db.execute('SELECT {a:UInt8}', [1]), DeveloperError);
     await db.close();
+  });
+
+  test('[3.5] a statement the client gave up on is killed on the server', async () => {
+    // Only the client limits it: no max_execution_time, so the server alone would run it 30 s.
+    const db = ColumnarClickhouse.create('given-up')
+      .configure({ ...options, queryTimeoutMs: 0 })
+      .native({ request_timeout: 1000 })
+      .attach();
+    await db.connect();
+    const marker = `leyyo-kill-${String(Date.now())}`;
+    const running = async (): Promise<number> => {
+      const { rows } = await db.execute<{ total: string }>(
+        `SELECT count() AS total FROM system.processes WHERE query LIKE '%${marker}%' AND query NOT LIKE '%system.processes%'`,
+      );
+      return Number(rows[0]?.total);
+    };
+    try {
+      await assert.rejects(
+        db.execute(
+          `SELECT sleepEachRow(1) /* ${marker} */ FROM numbers(30) SETTINGS max_block_size = 1`,
+        ),
+        ColumnarTimeoutError,
+      );
+      await vi.waitFor(
+        async () => {
+          assert.equal(await running(), 0);
+        },
+        { timeout: 5000, interval: 100 },
+      );
+    } finally {
+      await db.close();
+    }
   });
 });
 
@@ -248,5 +281,166 @@ describe('[4.4] sealed fields', () => {
       .map((e) => e.member)
       .sort();
     testMatch.same(sealed, ['database', 'password', 'url', 'user']);
+  });
+});
+
+describe('[4.5] stopping a timed-out statement', () => {
+  afterEach(() => {
+    columnars.$testReset();
+    vi.restoreAllMocks();
+  });
+
+  /** A call of the client's parameters, as the fake got it. */
+  interface Sent {
+    readonly query?: string;
+    readonly table?: string;
+    readonly query_id?: string;
+    readonly abort_signal?: AbortSignal;
+  }
+
+  /**
+   * A fake client: a statement or table with `slow` in it fails as the client's own timeout does,
+   * `KILL QUERY` fails with `kill` when given; every call is kept.
+   */
+  const fakeClient = (kill?: Error): { native: object; sent: Sent[] } => {
+    const sent: Sent[] = [];
+    const answer = (params: Sent): Promise<never> | undefined => {
+      sent.push(params);
+      if (params.query?.startsWith('KILL') === true && kill !== undefined) {
+        return Promise.reject(kill);
+      }
+      if ((params.query ?? params.table ?? '').includes('slow')) {
+        return Promise.reject(new Error('Timeout error.'));
+      }
+      return undefined;
+    };
+    const native = {
+      command: (params: Sent) => answer(params) ?? Promise.resolve({ query_id: params.query_id }),
+      query: (params: Sent) =>
+        answer(params) ?? Promise.resolve({ json: () => Promise.resolve([]) }),
+      insert: (params: Sent) => answer(params) ?? Promise.resolve({ query_id: params.query_id }),
+    };
+    return { native, sent };
+  };
+
+  /** The protected calls of the driver, on a fake client; errors mapped as `execute` maps them. */
+  const callsOf = (db: ColumnarClickhouse, native: object) => {
+    const calls = db as unknown as {
+      run(n: unknown, sql: string): Promise<unknown>;
+      append(n: unknown, table: string, rows: readonly Record<string, unknown>[]): Promise<void>;
+    };
+    const mapped = async (work: Promise<unknown>): Promise<unknown> => {
+      try {
+        return await work;
+      } catch (e) {
+        throw db.mapError(e);
+      }
+    };
+    return {
+      run: (sql: string) => mapped(calls.run(native, sql)),
+      append: (table: string) => mapped(calls.append(native, table, [{ id: 1 }])),
+    };
+  };
+
+  const kills = (sent: readonly Sent[]): Sent[] =>
+    sent.filter((i) => i.query?.startsWith('KILL') === true);
+
+  test('[4.5.1] a read, a command and an insert the client gave up on are killed by their query_id; the caller keeps its timeout', async () => {
+    const db = ColumnarClickhouse.create().configure({ url: 'http://localhost:8123' }).attach();
+    const { native, sent } = fakeClient();
+    const { run, append } = callsOf(db, native);
+    await assert.rejects(run('SELECT slow()'), ColumnarTimeoutError);
+    await assert.rejects(run('OPTIMIZE TABLE slow FINAL'), ColumnarTimeoutError);
+    await assert.rejects(append('slow'), ColumnarTimeoutError);
+    await testTool.settle(10);
+    const ids = sent.filter((i) => i.query?.startsWith('KILL') !== true).map((i) => i.query_id);
+    assert.equal(ids.length, 3);
+    assert.equal(new Set(ids).size, 3);
+    testMatch.same(
+      kills(sent).map((i) => i.query),
+      ids.map((id) => `KILL QUERY WHERE query_id = '${String(id)}' ASYNC`),
+    );
+  });
+
+  test('[4.5.2] a statement that ended, or that the server stopped itself, runs no kill', async () => {
+    const db = ColumnarClickhouse.create().configure({ url: 'http://localhost:8123' }).attach();
+    const { native, sent } = fakeClient();
+    const { run, append } = callsOf(db, native);
+    await run('SELECT 1');
+    await run('CREATE TABLE t (id UInt8) ENGINE = Memory');
+    await append('t');
+    const stopped = new ClickHouseError({ message: 'Timeout exceeded', code: '159', type: 'X' });
+    const failing = {
+      ...native,
+      command: () => Promise.reject(stopped),
+    };
+    await assert.rejects(callsOf(db, failing).run('OPTIMIZE TABLE t'), ColumnarTimeoutError);
+    await testTool.settle(10);
+    assert.equal(kills(sent).length, 0);
+    assert.equal(
+      sent.every((i) => typeof i.query_id === 'string'),
+      true,
+    );
+  });
+
+  test('[4.5.3] a kill that fails is logged as a warning and never reaches the caller', async () => {
+    const warn = vi.fn();
+    vi.spyOn(logger, 'named').mockReturnValue({ warn } as unknown as ReturnType<
+      typeof logger.named
+    >);
+    const db = ColumnarClickhouse.create('stuck')
+      .configure({ url: 'http://localhost:8123' })
+      .attach();
+    const refused = new Error('socket hang up');
+    const { native } = fakeClient(refused);
+    await assert.rejects(callsOf(db, native).run('SELECT slow()'), ColumnarTimeoutError);
+    await testTool.settle(10);
+    testMatch.same(warn.mock.calls, [
+      [
+        'A timed-out statement could not be stopped on the server',
+        refused,
+        { database: 'stuck', queryId: testMatch.anyOf(String) },
+      ],
+    ]);
+  });
+
+  test('[4.5.4] cancelTimeoutMs bounds the kill, 5 s by default; 0 sets no limit', async () => {
+    const limits = vi.spyOn(AbortSignal, 'timeout');
+    const given = ColumnarClickhouse.create('given')
+      .configure({ url: 'http://localhost:8123', cancelTimeoutMs: 1234 })
+      .attach();
+    const byDefault = ColumnarClickhouse.create()
+      .configure({ url: 'http://localhost:8123' })
+      .attach();
+    const free = ColumnarClickhouse.create('free')
+      .configure({ url: 'http://localhost:8123', cancelTimeoutMs: 0 })
+      .attach();
+    const signals: (AbortSignal | undefined)[] = [];
+    for (const db of [given, byDefault, free]) {
+      const { native, sent } = fakeClient();
+      await assert.rejects(callsOf(db, native).run('SELECT slow()'), ColumnarTimeoutError);
+      await testTool.settle(10);
+      signals.push(kills(sent)[0]?.abort_signal);
+    }
+    testMatch.same(
+      limits.mock.calls.map(([ms]) => ms),
+      [1234, 5000],
+    );
+    assert.ok(signals[0] instanceof AbortSignal);
+    assert.ok(signals[1] instanceof AbortSignal);
+    assert.equal(signals[2], undefined);
+  });
+
+  test('[4.5.5] COLUMNAR_CLICKHOUSE_CANCEL_TIMEOUT_MS sets cancelTimeoutMs, a tuning field', () => {
+    vi.stubEnv('COLUMNAR_CLICKHOUSE_URL', 'http://localhost:8123');
+    vi.stubEnv('COLUMNAR_CLICKHOUSE_CANCEL_TIMEOUT_MS', '2500');
+    try {
+      const db = ColumnarClickhouse.create().configure(COLUMNAR_CLICKHOUSE_CONFIG).attach();
+      config.load({ sources: [envSource()] });
+      testMatch.like(db.$leyyo.options(), { cancelTimeoutMs: 2500 });
+    } finally {
+      config.$testReset();
+      vi.unstubAllEnvs();
+    }
   });
 });

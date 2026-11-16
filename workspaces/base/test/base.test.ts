@@ -10,6 +10,7 @@ import {
 } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
+  COLUMNAR_CLOSE_TIMEOUT_MS,
   COLUMNAR_LIMIT_DEFAULTS,
   ColumnarAuthenticationError,
   ColumnarDatabaseError,
@@ -343,6 +344,25 @@ describe('[3.7] lost sessions', () => {
     db.native.next = fakeLibraryError('session');
     testMatch.same(await db.execute("SELECT 'into' AS word"), { rows: [] });
   });
+  test('[3.7.5] a renewal that cannot open is logged with its error as the error of the line, not as a field', async () => {
+    const db = FakeDatabase.create().configure({}).attach();
+    await db.connect();
+    db.native.next = fakeLibraryError('session');
+    db.failOpen = fakeLibraryError('unavailable');
+    const lines = logger.$testCapture();
+    try {
+      await assert.rejects(db.execute('SELECT 1'), ColumnarUnavailableError);
+      const renewal = lines.filter(
+        (l) => l.message === 'A lost session of a columnar connection could not be renewed',
+      );
+      assert.equal(renewal.length, 1);
+      testMatch.same(renewal[0]?.fields, { database: 'main', op: 'execute' });
+      assert.notEqual(renewal[0]?.error, undefined);
+    } finally {
+      logger.$testReset();
+      db.failOpen = undefined;
+    }
+  });
 });
 
 describe('[3.8] default limits', () => {
@@ -385,6 +405,33 @@ describe('[3.8] default limits', () => {
     );
     assert.equal(COLUMNAR_LIMIT_DEFAULTS.maxResponseBytes, 64 * 1024 * 1024);
   });
+
+  test('[3.8.3] a cancel has a 5-second limit by default, the options change it, 0 turns it off; a failed one is a warning', () => {
+    assert.equal(COLUMNAR_LIMIT_DEFAULTS.cancelTimeoutMs, 5000);
+    const plain = FakeDatabase.create('plain').configure({}).attach();
+    assert.equal(plain.cancelMs, 5000);
+    const short = FakeDatabase.create('short').configure({ cancelTimeoutMs: 1234 }).attach();
+    assert.equal(short.cancelMs, 1234);
+    const off = FakeDatabase.create('off').configure({ cancelTimeoutMs: 0 }).attach();
+    assert.equal(off.cancelMs, undefined);
+    const warn = vi.fn();
+    vi.spyOn(logger, 'named').mockReturnValue({ warn } as unknown as ReturnType<
+      typeof logger.named
+    >);
+    const refused = new ColumnarDatabaseError({ database: 'plain', op: 'cancel' });
+    try {
+      plain.notStopped(refused, { queryId: 'q1' });
+    } finally {
+      vi.restoreAllMocks();
+    }
+    testMatch.same(warn.mock.calls, [
+      [
+        'A timed-out statement could not be stopped on the server',
+        refused,
+        { database: 'plain', queryId: 'q1' },
+      ],
+    ]);
+  });
 });
 
 describe('[3.9] host close', () => {
@@ -408,5 +455,54 @@ describe('[3.9] host close', () => {
     testMatch.same(warn.mock.calls, [
       ['A columnar connection failed to close', broken, { database: 'one' }],
     ]);
+  });
+
+  test('[3.9.2] a connection that never closes is given up after the close budget, 8 s by default, and named once', async () => {
+    assert.equal(COLUMNAR_CLOSE_TIMEOUT_MS, 8000);
+    const stuck = FakeDatabase.create('stuck').configure({}).attach();
+    const other = FakeDatabase.create('other').configure({}).attach();
+    const host = new ColumnarHost();
+    await host.connect();
+    stuck.shutGate = new Promise(() => undefined);
+    const lines = logger.$testCapture();
+    try {
+      const startedAt = Date.now();
+      await host.close(50);
+      assert.ok(Date.now() - startedAt < 1000);
+      assert.equal(other.isConnected, false);
+      assert.equal(stuck.isConnected, false);
+      testMatch.same(
+        lines
+          .filter((l) => l.message.startsWith('A columnar connection did not close in time'))
+          .map((l) => l.fields),
+        [{ database: 'stuck', timeoutMs: 50 }],
+      );
+    } finally {
+      logger.$testReset();
+    }
+  });
+});
+
+describe('[3.10] settings out of range', () => {
+  test('[3.10.1] a time outside 0..2147483647 ms, a fraction or a negative size in the options is refused at attach', () => {
+    for (const options of [
+      { queryTimeoutMs: -1 },
+      { queryTimeoutMs: 2_147_483_648 },
+      { cancelTimeoutMs: 1.5 },
+      { cancelTimeoutMs: Number.NaN },
+      { maxResponseBytes: -1 },
+    ]) {
+      assert.throws(
+        () => FakeDatabase.create('bad').configure(options).attach(),
+        testMatch.error({ code: 'leyyo.columnar.invalid-options' }),
+        JSON.stringify(options),
+      );
+      columnars.$testReset();
+    }
+    assert.ok(
+      FakeDatabase.create('edge')
+        .configure({ queryTimeoutMs: 0, cancelTimeoutMs: 2_147_483_647, maxResponseBytes: 0 })
+        .attach(),
+    );
   });
 });

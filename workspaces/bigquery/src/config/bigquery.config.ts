@@ -1,5 +1,5 @@
 import { Alias, Config, Field, Sealed } from '@leyyo/core';
-import type { ColumnarOptions } from '@leyyo/columnar';
+import { columnarLimits, type ColumnarOptions } from '@leyyo/columnar';
 
 /** The FQN of `ColumnarBigqueryConfig`, its token in `.configure(...)`. */
 export const COLUMNAR_BIGQUERY_CONFIG = 'leyyo.columnar.bigquery.ColumnarBigqueryConfig';
@@ -28,7 +28,11 @@ export interface ColumnarBigqueryOptions extends ColumnarOptions {
  * (`.configure(COLUMNAR_BIGQUERY_CONFIG)`). The variable the Google library reads itself is an
  * alias: `GOOGLE_CLOUD_PROJECT`.
  */
-@Config(COLUMNAR_BIGQUERY_CONFIG, { prefix: 'COLUMNAR_BIGQUERY', onDemand: true })
+@Config(COLUMNAR_BIGQUERY_CONFIG, {
+  prefix: 'COLUMNAR_BIGQUERY',
+  onDemand: true,
+  validate: (values) => columnarLimits.check(values),
+})
 export class ColumnarBigqueryConfig implements ColumnarBigqueryOptions {
   /** `COLUMNAR_BIGQUERY_PROJECT_ID`, else `GOOGLE_CLOUD_PROJECT`: the Google Cloud project. */
   @Field('text | undefined') @Alias('GOOGLE_CLOUD_PROJECT') @Sealed() projectId: string | undefined;

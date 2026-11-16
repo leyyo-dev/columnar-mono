@@ -1,7 +1,7 @@
 import { afterEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import type { DeveloperError } from '@leyyo/core';
-import { config, envSource, registry, Sealed } from '@leyyo/core';
+import { config, envSource, logger, registry, Sealed } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   ColumnarQueryError,
@@ -185,6 +185,34 @@ describe('[3.1] DuckDB', () => {
     testMatch.same((await db.execute('SELECT 1 AS one')).rows, [{ one: 1 }]);
     await db.close();
   });
+
+  test('[3.1.12] an interrupt that throws in the timer is logged as a warning and never ends the process', async () => {
+    const db = ColumnarDuckdb.create('closing')
+      .configure({ file: ':memory:', queryTimeoutMs: 10 })
+      .attach();
+    const internals = db as unknown as {
+      _serial<T>(native: unknown, call: () => Promise<T>): Promise<T>;
+    };
+    // A connection closed while its call runs: DuckDB refuses the interrupt then.
+    const native = {
+      interrupt: (): never => {
+        throw new ColumnarQueryError({ database: 'closing', op: 'interrupt' });
+      },
+    };
+    const lines = logger.$testCapture();
+    try {
+      const answer = await internals._serial(native, () => testTool.settle(50).then(() => 7));
+      assert.equal(answer, 7);
+      assert.equal(
+        lines.filter(
+          (l) => l.message === 'A timed-out statement could not be stopped on the server',
+        ).length,
+        1,
+      );
+    } finally {
+      logger.$testReset();
+    }
+  });
 });
 
 describe('[3.2] config', () => {
@@ -234,5 +262,24 @@ describe('[3.3] sealed fields', () => {
       .map((e) => e.member)
       .sort();
     testMatch.same(sealed, ['file', 'isReadOnly']);
+  });
+});
+
+describe('[3.4] settings out of range', () => {
+  afterEach(() => {
+    columnars.$testReset();
+    config.$testReset();
+  });
+
+  test('[3.4.1] a time outside 0..2147483647 ms fails the config load', () => {
+    config.load({
+      sources: [
+        testTool.source(
+          { COLUMNAR_DUCKDB_FILE: ':memory:', COLUMNAR_DUCKDB_QUERY_TIMEOUT_MS: '2147483648' },
+          'env',
+        ),
+      ],
+    });
+    assert.throws(() => config.get(ColumnarDuckdbConfig));
   });
 });

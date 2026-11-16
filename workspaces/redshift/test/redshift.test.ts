@@ -1,6 +1,14 @@
 import { afterEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { config, ConfigLoadError, DeveloperError, envSource, registry, Sealed } from '@leyyo/core';
+import {
+  config,
+  ConfigLoadError,
+  DeveloperError,
+  envSource,
+  logger,
+  registry,
+  Sealed,
+} from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   ColumnarAuthenticationError,
@@ -101,15 +109,28 @@ interface FakeStatement {
  * Replaces the Data API with a fake: `respond` gives the answers of each statement in order.
  * Gives the inputs of every command sent.
  */
-function fakeDataApi(statements: FakeStatement[]): { sent: { name: string; input: unknown }[] } {
-  const sent: { name: string; input: unknown }[] = [];
+function fakeDataApi(
+  statements: FakeStatement[],
+  cancel?: () => Promise<unknown>,
+): { sent: { name: string; input: unknown; options?: { abortSignal?: AbortSignal } }[] } {
+  const sent: { name: string; input: unknown; options?: { abortSignal?: AbortSignal } }[] = [];
   let current: FakeStatement | undefined;
   let polls = 0;
-  vi.spyOn(RedshiftDataClient.prototype, 'send').mockImplementation(((command: {
-    constructor: { name: string };
-    input: unknown;
-  }) => {
-    sent.push({ name: command.constructor.name, input: command.input });
+  vi.spyOn(RedshiftDataClient.prototype, 'send').mockImplementation(((
+    command: {
+      constructor: { name: string };
+      input: unknown;
+    },
+    options?: { abortSignal?: AbortSignal },
+  ) => {
+    sent.push({
+      name: command.constructor.name,
+      input: command.input,
+      ...(options === undefined ? {} : { options }),
+    });
+    if (command instanceof CancelStatementCommand && cancel !== undefined) {
+      return cancel();
+    }
     if (command instanceof ExecuteStatementCommand) {
       current = statements.shift();
       polls = 0;
@@ -345,6 +366,96 @@ describe('[4.1] Redshift Data API without a server', () => {
       ],
     });
     await db.close();
+  });
+
+  test('[4.1.11] a cancel that fails is logged as a warning and never holds or reaches the caller; a statement already ended is no failure', async () => {
+    const warn = vi.fn();
+    vi.spyOn(logger, 'named').mockReturnValue({ warn } as unknown as ReturnType<
+      typeof logger.named
+    >);
+    const ended = Object.assign(
+      new Error('Could not cancel a query that is already in FINISHED state'),
+      {
+        name: 'ValidationException',
+      },
+    );
+    const denied = Object.assign(new Error('not authorized'), { name: 'AccessDeniedException' });
+    const answers: (() => Promise<unknown>)[] = [
+      // Never answers: the caller still gets its timeout at once.
+      () => new Promise(() => undefined),
+      () => Promise.reject(ended),
+      () => Promise.reject(denied),
+    ];
+    fakeDataApi(
+      [
+        { statuses: ['FINISHED'], pages: [] },
+        { statuses: ['STARTED'] },
+        { statuses: ['STARTED'] },
+        { statuses: ['STARTED'] },
+      ],
+      () => answers.shift()?.() ?? Promise.resolve({}),
+    );
+    const db = ColumnarRedshift.create('stuck')
+      .configure({ ...DATA, queryTimeoutMs: 20 })
+      .attach();
+    await db.connect();
+    for (let index = 0; index < 3; index += 1) {
+      await assert.rejects(db.execute('SELECT slow()'), ColumnarTimeoutError);
+    }
+    await testTool.settle(10);
+    testMatch.same(warn.mock.calls, [
+      [
+        'A timed-out statement could not be stopped on the server',
+        denied,
+        { database: 'stuck', statementId: testMatch.anyOf(String) },
+      ],
+    ]);
+    vi.restoreAllMocks();
+  });
+
+  test('[4.1.12] cancelTimeoutMs bounds the cancel, 5 s by default; 0 sets no limit', async () => {
+    const limits = vi.spyOn(AbortSignal, 'timeout');
+    const signals: (AbortSignal | undefined)[] = [];
+    for (const [name, cancelTimeoutMs] of [
+      ['given', 1234],
+      ['default', undefined],
+      ['free', 0],
+    ] as const) {
+      const { sent } = fakeDataApi([
+        { statuses: ['FINISHED'], pages: [] },
+        { statuses: ['STARTED'] },
+      ]);
+      const db = ColumnarRedshift.create(name)
+        .configure({ ...DATA, queryTimeoutMs: 20, cancelTimeoutMs })
+        .attach();
+      await db.connect();
+      await assert.rejects(db.execute('SELECT slow()'), ColumnarTimeoutError);
+      signals.push(sent.find((i) => i.name === CancelStatementCommand.name)?.options?.abortSignal);
+    }
+    testMatch.same(
+      limits.mock.calls.map(([ms]) => ms),
+      [1234, 5000],
+    );
+    assert.ok(signals[0] instanceof AbortSignal);
+    assert.ok(signals[1] instanceof AbortSignal);
+    assert.equal(signals[2], undefined);
+    limits.mockRestore();
+  });
+
+  test('[4.1.13] queryTimeoutMs 0 sets no limit of its own: the statement is awaited, never cancelled at once', async () => {
+    const { sent } = fakeDataApi([
+      { statuses: ['FINISHED'], pages: [] },
+      { statuses: ['STARTED', 'STARTED', 'STARTED', 'FINISHED'], resultRows: 2 },
+    ]);
+    const db = ColumnarRedshift.create()
+      .configure({ ...DATA, queryTimeoutMs: 0 })
+      .attach();
+    await db.connect();
+    testMatch.same(await db.execute('DELETE FROM t'), { rows: [], affected: 2 });
+    assert.equal(
+      sent.some((i) => i.name === CancelStatementCommand.name),
+      false,
+    );
   });
 });
 
@@ -606,5 +717,56 @@ describe.skipIf(host === undefined)('[4.6] broken connections', () => {
     } finally {
       await db.close();
     }
+  });
+
+  test('[4.6.2] a statement over queryTimeoutMs is stopped by the server itself (statement_timeout), not only given up on', async () => {
+    const db = ColumnarRedshift.create('slow')
+      .configure({ ...cluster, queryTimeoutMs: 500 })
+      .attach();
+    await db.connect();
+    const marker = `leyyo-timeout-${String(Date.now())}`;
+    try {
+      await assert.rejects(db.execute(`SELECT pg_sleep(5) /* ${marker} */`), ColumnarTimeoutError);
+      const { rows } = await db.execute<{ total: string }>(
+        `SELECT count(*) AS total FROM pg_stat_activity WHERE state = 'active' AND query LIKE '%${marker}%' AND pid <> pg_backend_pid()`,
+      );
+      assert.equal(Number(rows[0]?.total), 0);
+    } finally {
+      await db.close();
+    }
+  });
+});
+
+describe('[4.7] settings out of range', () => {
+  afterEach(() => {
+    columnars.$testReset();
+    config.$testReset();
+  });
+
+  test('[4.7.1] a poll interval below 1 ms or a time above 2147483647 ms is refused in the options and at the config load', () => {
+    for (const options of [{ pollIntervalMs: 0 }, { connectTimeoutMs: 2_147_483_648 }]) {
+      assert.throws(
+        () =>
+          ColumnarRedshift.create('bad')
+            .configure({ ...DATA, ...options })
+            .attach(),
+        testMatch.error({ code: 'leyyo.columnar.invalid-options' }),
+        JSON.stringify(options),
+      );
+      columnars.$testReset();
+    }
+    config.load({
+      sources: [
+        testTool.source(
+          {
+            COLUMNAR_REDSHIFT_MODE: 'data-api',
+            COLUMNAR_REDSHIFT_DATABASE: 'dev',
+            COLUMNAR_REDSHIFT_POLL_INTERVAL_MS: '0',
+          },
+          'env',
+        ),
+      ],
+    });
+    assert.throws(() => config.get(ColumnarRedshiftConfig));
   });
 });

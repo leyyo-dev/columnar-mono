@@ -1,6 +1,6 @@
 import { afterEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { config, DeveloperError, envSource, provider, registry, Sealed } from '@leyyo/core';
+import { config, DeveloperError, envSource, logger, provider, registry, Sealed } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   ColumnarAuthenticationError,
@@ -81,7 +81,7 @@ describe('[3.1] Druid without a server', () => {
         { type: 'BOOLEAN', value: true },
         { type: 'TIMESTAMP', value: '2026-11-07 10:00:00.000' },
       ],
-      context: { priority: 10, timeout: 5000 },
+      context: { priority: 10, timeout: 5000, sqlQueryId: testMatch.anyOf(String) },
     });
     assert.ok(
       !Object.keys(fake.sent[1].headers)
@@ -208,6 +208,100 @@ describe('[3.1] Druid without a server', () => {
     assert.equal(fake.sent.at(-1)?.signal?.aborted ?? false, false);
     limits.mockRestore();
   });
+
+  test('[3.1.9] a statement the client gave up on is cancelled on the server by its sqlQueryId; the caller keeps its timeout', async () => {
+    const fake = FakeProvider.create(SELECT_ONE).client({ timeoutMs: 10_000 }).attach();
+    const db = ColumnarDruid.create()
+      .configure({ url: 'http://druid:8888', timeoutMs: 50 })
+      .attach();
+    await db.connect();
+    fake.replies.push({ status: 200, hang: true }, { status: 202, body: {} });
+    await assert.rejects(db.execute('SELECT slow()'), ColumnarTimeoutError);
+    await testTool.settle(10);
+    const { sqlQueryId } = (fake.requestBodyOf(1) as { context: { sqlQueryId: string } }).context;
+    assert.match(sqlQueryId, /^[0-9a-f-]{36}$/);
+    assert.notEqual(
+      sqlQueryId,
+      (fake.requestBodyOf(0) as { context: { sqlQueryId: string } }).context.sqlQueryId,
+    );
+    assert.equal(fake.sent.length, 3);
+    testMatch.like(fake.sent[2], {
+      method: 'DELETE',
+      url: `http://druid:8888/druid/v2/sql/${sqlQueryId}`,
+    });
+  });
+
+  test('[3.1.10] the timeout of the context is queryTimeoutMs, never longer than the client waits', async () => {
+    const fake = FakeProvider.create(SELECT_ONE).client({ timeoutMs: 1000 }).attach();
+    const timeoutOf = async (options: { queryTimeoutMs?: number; timeoutMs?: number }) => {
+      const db = ColumnarDruid.create(`limits-${String(fake.sent.length)}`)
+        .configure({ url: 'http://druid:8888', ...options })
+        .attach();
+      await db.connect();
+      return (fake.requestBodyOf(fake.sent.length - 1) as { context: { timeout?: number } }).context
+        .timeout;
+    };
+    assert.equal(await timeoutOf({ queryTimeoutMs: 500, timeoutMs: 2000 }), 500);
+    assert.equal(await timeoutOf({ queryTimeoutMs: 5000, timeoutMs: 2000 }), 2000);
+    assert.equal(await timeoutOf({ queryTimeoutMs: 600_000 }), 300_000);
+    assert.equal(await timeoutOf({ queryTimeoutMs: 0, timeoutMs: 2000 }), 2000);
+    assert.equal(await timeoutOf({ queryTimeoutMs: 0, timeoutMs: 0 }), 0);
+    assert.equal(await timeoutOf({ queryTimeoutMs: 5000, timeoutMs: 0 }), 5000);
+    // Without queryTimeoutMs the server keeps its own.
+    assert.equal(await timeoutOf({ timeoutMs: 2000 }), undefined);
+  });
+
+  test('[3.1.11] a cancel that fails is logged as a warning and never reaches the caller; a statement already gone (404) is no failure', async () => {
+    const warn = vi.fn();
+    vi.spyOn(logger, 'named').mockReturnValue({ warn } as unknown as ReturnType<
+      typeof logger.named
+    >);
+    const fake = FakeProvider.create(SELECT_ONE).client({ timeoutMs: 10_000 }).attach();
+    const db = ColumnarDruid.create('stuck')
+      .configure({ url: 'http://druid:8888', timeoutMs: 50 })
+      .attach();
+    await db.connect();
+    fake.replies.push({ status: 200, hang: true }, { status: 404, body: {} });
+    await assert.rejects(db.execute('SELECT slow()'), ColumnarTimeoutError);
+    await testTool.settle(10);
+    assert.equal(warn.mock.calls.length, 0);
+    fake.replies.push({ status: 200, hang: true }, { status: 500, body: {} });
+    await assert.rejects(db.execute('SELECT slow()'), ColumnarTimeoutError);
+    await testTool.settle(10);
+    testMatch.like(warn.mock.calls, [
+      [
+        'A timed-out statement could not be stopped on the server',
+        testMatch.anyOf(Error),
+        { database: 'stuck', sqlQueryId: testMatch.anyOf(String) },
+      ],
+    ]);
+    vi.restoreAllMocks();
+  });
+
+  test('[3.1.12] cancelTimeoutMs bounds the cancel, 5 s by default; 0 sets no limit', async () => {
+    const fake = FakeProvider.create(SELECT_ONE).client({ timeoutMs: 10_000 }).attach();
+    const limits = vi.spyOn(AbortSignal, 'timeout');
+    for (const [name, cancelTimeoutMs] of [
+      ['given', 1234],
+      ['default', undefined],
+      ['free', 0],
+    ] as const) {
+      const db = ColumnarDruid.create(name)
+        .configure({ url: 'http://druid:8888', timeoutMs: 50, cancelTimeoutMs })
+        .attach();
+      await db.connect();
+      fake.replies.push({ status: 200, hang: true }, { status: 202, body: {} });
+      limits.mockClear();
+      await assert.rejects(db.execute('SELECT slow()'), ColumnarTimeoutError);
+      await testTool.settle(10);
+      // The first is the limit of the statement (timeoutMs), the second the cancel's.
+      testMatch.same(
+        limits.mock.calls.map(([ms]) => ms),
+        cancelTimeoutMs === 0 ? [50] : [50, cancelTimeoutMs ?? 5000],
+      );
+    }
+    limits.mockRestore();
+  });
 });
 
 describe('[4.1] config', () => {
@@ -236,6 +330,14 @@ describe('[4.1] config', () => {
       user: 'ada',
       password: 'secret',
     });
+  });
+
+  test('[4.1.2] COLUMNAR_DRUID_CANCEL_TIMEOUT_MS sets cancelTimeoutMs, a tuning field', () => {
+    vi.stubEnv('COLUMNAR_DRUID_URL', 'http://druid-router:8888');
+    vi.stubEnv('COLUMNAR_DRUID_CANCEL_TIMEOUT_MS', '2500');
+    const db = ColumnarDruid.create().configure(COLUMNAR_DRUID_CONFIG).attach();
+    config.load({ sources: [envSource()] });
+    testMatch.like(db.$leyyo.options(), { cancelTimeoutMs: 2500 });
   });
 });
 

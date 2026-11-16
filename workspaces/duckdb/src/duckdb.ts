@@ -70,9 +70,9 @@ const VALUE_MESSAGES = [/^input is not /i, /could not be found/i];
  * `ColumnarDuckdb.create().configure(COLUMNAR_DUCKDB_CONFIG).attach()` reads `COLUMNAR_DUCKDB_*`,
  * `.configure({ file: ':memory:' })` takes the options. Parameters are `?` or `$1` (an array) or
  * `$name` (an object); `insert` goes through DuckDB's appender and refuses a key that is no column
- * of the table. 64-bit and larger integers come back as strings. With `queryTimeoutMs` every
- * statement runs on a connection of its own (state of a connection, such as `SET` or a temporary
- * table, does not carry from one statement to the next); without it they share one.
+ * of the table. 64-bit and larger integers come back as strings. Statements run one after another
+ * on one connection; one over `queryTimeoutMs` is stopped in the engine by the connection's
+ * `interrupt()`, so no work goes on after its timeout.
  */
 export class ColumnarDuckdb extends ColumnarBase<DuckDBConnection, ColumnarDuckdbOptions> {
   private readonly _library: ColumnarDuckdbNative;
@@ -250,7 +250,12 @@ export class ColumnarDuckdb extends ColumnarBase<DuckDBConnection, ColumnarDuckd
         return call();
       }
       const timer = setTimeout(() => {
-        native.interrupt();
+        // A throw in a timer would end the process (a connection closed while its call ran).
+        try {
+          native.interrupt();
+        } catch (e) {
+          this.warnNotStopped(e, {});
+        }
       }, timeoutMs);
       try {
         return await call();

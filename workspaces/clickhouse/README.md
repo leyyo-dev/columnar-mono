@@ -56,8 +56,9 @@ await events.execute('SELECT count() AS total FROM events WHERE kind = {kind:Str
 await events.insert('events', [{ id: 1, kind: 'click' }]);
 ```
 
-The options are `url`, `user`, `password`, `database` and `queryTimeoutMs`; from the config they
-are `COLUMNAR_CLICKHOUSE_URL`, `_USER`, `_PASSWORD`, `_DATABASE` and `_QUERY_TIMEOUT_MS`, read at
+The options are `url`, `user`, `password`, `database`, `queryTimeoutMs` and `cancelTimeoutMs`;
+from the config they are `COLUMNAR_CLICKHOUSE_URL`, `_USER`, `_PASSWORD`, `_DATABASE`,
+`_QUERY_TIMEOUT_MS` and `_CANCEL_TIMEOUT_MS`, read at
 bootstrap (a connection named other than `main` reads `COLUMNAR_CLICKHOUSE_{NAME}_*`).
 `.native(...)` takes the other config options of `@clickhouse/client` (TLS, compression,
 `clickhouse_settings`, keep-alive, headers); the options win over it, with a warning.
@@ -69,7 +70,13 @@ come back as `JSONEachRow`; 64-bit integers come as strings unless
 `queryTimeoutMs` sets the client's `request_timeout` and the server's `max_execution_time`, over
 those of `.native(...)`; 5 minutes when missing (unless `.native(...)` sets one of them), none with
 `0`; a statement over it fails with `ColumnarTimeoutError` (504), which never
-marks the connection down.
+marks the connection down. Every statement and insert is sent with a `query_id` of its own. When
+the client gives up on one (its `request_timeout`, also the client's own 30 s with
+`queryTimeoutMs: 0`), closing the request does not stop it: ClickHouse goes on with a write, and
+with a read unless `cancel_http_readonly_queries_on_client_close` is on, until
+`max_execution_time` or for good. The driver then sends `KILL QUERY WHERE query_id = '...' ASYNC`
+without the caller waiting for it, within `cancelTimeoutMs` (5 s when missing, none with `0`); a
+kill that fails is logged as a warning, and the caller's error stays as it is.
 `native` is the ClickHouse client; the client logs nothing of its own, its errors reach the caller
 mapped.
 
@@ -77,13 +84,14 @@ mapped.
 
 ## Environment variables
 
-| Key                                    | Type                 | Default    | Secret | Aliases |
-| -------------------------------------- | -------------------- | ---------- | ------ | ------- |
-| `COLUMNAR_CLICKHOUSE_URL`              | text                 | (required) |        |         |
-| `COLUMNAR_CLICKHOUSE_USER`             | text \| undefined    | (optional) |        |         |
-| `COLUMNAR_CLICKHOUSE_PASSWORD`         | text \| undefined    | (optional) | secret |         |
-| `COLUMNAR_CLICKHOUSE_DATABASE`         | text \| undefined    | (optional) |        |         |
-| `COLUMNAR_CLICKHOUSE_QUERY_TIMEOUT_MS` | integer \| undefined | (optional) |        |         |
+| Key                                     | Type                 | Default    | Secret | Aliases |
+| --------------------------------------- | -------------------- | ---------- | ------ | ------- |
+| `COLUMNAR_CLICKHOUSE_URL`               | text                 | (required) |        |         |
+| `COLUMNAR_CLICKHOUSE_USER`              | text \| undefined    | (optional) |        |         |
+| `COLUMNAR_CLICKHOUSE_PASSWORD`          | text \| undefined    | (optional) | secret |         |
+| `COLUMNAR_CLICKHOUSE_DATABASE`          | text \| undefined    | (optional) |        |         |
+| `COLUMNAR_CLICKHOUSE_QUERY_TIMEOUT_MS`  | integer \| undefined | (optional) |        |         |
+| `COLUMNAR_CLICKHOUSE_CANCEL_TIMEOUT_MS` | integer \| undefined | (optional) |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 

@@ -1,6 +1,6 @@
 import { Config, Field, Sealed, Secret } from '@leyyo/core';
 import type { BasicAuthProvider, BasicCredentials, TokenProvider } from '@leyyo/http';
-import type { ColumnarOptions } from '@leyyo/columnar';
+import { columnarLimits, type ColumnarOptions } from '@leyyo/columnar';
 
 /** The FQN of `ColumnarDruidConfig`, its token in `.configure(...)`. */
 export const COLUMNAR_DRUID_CONFIG = 'leyyo.columnar.druid.ColumnarDruidConfig';
@@ -44,7 +44,11 @@ export interface ColumnarDruidOptions extends ColumnarDruidConf {
  * (`.configure(COLUMNAR_DRUID_CONFIG)`). The SQL API has no client library reading the
  * environment, so there are no aliases.
  */
-@Config(COLUMNAR_DRUID_CONFIG, { prefix: 'COLUMNAR_DRUID', onDemand: true })
+@Config(COLUMNAR_DRUID_CONFIG, {
+  prefix: 'COLUMNAR_DRUID',
+  onDemand: true,
+  validate: (values) => columnarLimits.check(values),
+})
 export class ColumnarDruidConfig implements ColumnarDruidConf {
   /** `COLUMNAR_DRUID_URL`: the address of the router or a broker. */
   @Field('text') @Sealed() url!: string;
@@ -54,11 +58,19 @@ export class ColumnarDruidConfig implements ColumnarDruidConf {
   @Field('text | undefined') @Secret() @Sealed() password: string | undefined;
   /** `COLUMNAR_DRUID_TIMEOUT_MS`: how long one call may take, its answer too; 5 minutes when missing. */
   @Field('integer | undefined') timeoutMs: number | undefined;
-  /** `COLUMNAR_DRUID_QUERY_TIMEOUT_MS`: the `timeout` of the query context; no limit when missing. */
+  /**
+   * `COLUMNAR_DRUID_QUERY_TIMEOUT_MS`: the `timeout` of the query context, never longer than
+   * `timeoutMs`; the server's own when missing.
+   */
   @Field('integer | undefined') queryTimeoutMs: number | undefined;
   /**
    * `COLUMNAR_DRUID_MAX_RESPONSE_BYTES`: the most bytes of an answer read whole; a larger one fails
    * with `ColumnarQueryError`; 64 MiB when missing, no limit with `0`.
    */
   @Field('integer | undefined') maxResponseBytes: number | undefined;
+  /**
+   * `COLUMNAR_DRUID_CANCEL_TIMEOUT_MS`: how long the cancel of a statement the client gave up on
+   * may take; 5 s when missing, no limit with `0`.
+   */
+  @Field('integer | undefined') cancelTimeoutMs: number | undefined;
 }

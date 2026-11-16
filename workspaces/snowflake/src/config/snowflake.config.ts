@@ -1,5 +1,5 @@
 import { Config, Field, Sealed, Secret } from '@leyyo/core';
-import type { ColumnarOptions } from '@leyyo/columnar';
+import { columnarLimits, type ColumnarOptions } from '@leyyo/columnar';
 
 /** The FQN of `ColumnarSnowflakeConfig`, its token in `.configure(...)`. */
 export const COLUMNAR_SNOWFLAKE_CONFIG = 'leyyo.columnar.snowflake.ColumnarSnowflakeConfig';
@@ -32,7 +32,11 @@ export interface ColumnarSnowflakeOptions extends ColumnarOptions {
  * it (`.configure(COLUMNAR_SNOWFLAKE_CONFIG)`). The driver gives snowflake-sdk every value itself,
  * so there are no aliases.
  */
-@Config(COLUMNAR_SNOWFLAKE_CONFIG, { prefix: 'COLUMNAR_SNOWFLAKE', onDemand: true })
+@Config(COLUMNAR_SNOWFLAKE_CONFIG, {
+  prefix: 'COLUMNAR_SNOWFLAKE',
+  onDemand: true,
+  validate: (values) => columnarLimits.check(values),
+})
 export class ColumnarSnowflakeConfig implements ColumnarSnowflakeOptions {
   /** `COLUMNAR_SNOWFLAKE_ACCOUNT`: the account identifier. */
   @Field('text') @Sealed() account!: string;

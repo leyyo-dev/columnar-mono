@@ -145,6 +145,7 @@ describe('[3.1] Databricks without a server', () => {
       .native({ socketTimeout: 5000, authType: 'databricks-oauth', ...{ host: 'other' } })
       .attach();
     testMatch.same(internals(db)._connectionOptions(), {
+      preserveBigNumericPrecision: true,
       host: 'x',
       path: '/p',
       socketTimeout: 5000,
@@ -157,6 +158,7 @@ describe('[3.1] Databricks without a server', () => {
       .native({ authType: 'databricks-oauth', oauthClientId: 'id' })
       .attach();
     testMatch.same(internals(oauth)._connectionOptions(), {
+      preserveBigNumericPrecision: true,
       host: 'x',
       path: '/p',
       authType: 'databricks-oauth',
@@ -185,6 +187,36 @@ describe('[3.1] Databricks without a server', () => {
     assert.equal(lost(new Error('Invalid SessionHandle: SessionHandle [0a1b]')), true);
     assert.equal(lost(new Error('Table not found')), false);
     assert.equal(lost(undefined), false);
+  });
+  test('[3.1.7] BIGINT comes as its exact text, never a number that lost digits; a DECIMAL stays a number; .native(...) may turn it off', async () => {
+    const db = ColumnarDatabricks.create().configure(OPTIONS).attach();
+    const native = {
+      executeStatement: () =>
+        Promise.resolve({
+          // As the library gives an answer with preserveBigNumericPrecision.
+          fetchAll: () =>
+            Promise.resolve([
+              { id: 9007199254740993n, small: 42n, price: '12.50', name: 'a', n: 1 },
+            ]),
+          getSchema: () =>
+            Promise.resolve({
+              columns: [
+                { columnName: 'price', typeDesc: { types: [{ primitiveEntry: { type: 15 } }] } },
+                { columnName: 'name', typeDesc: { types: [{ primitiveEntry: { type: 7 } }] } },
+              ],
+            }),
+          close: () => Promise.resolve(),
+        }),
+    };
+    testMatch.same(await internals(db).run(native, 'SELECT * FROM t'), {
+      rows: [{ id: '9007199254740993', small: '42', price: 12.5, name: 'a', n: 1 }],
+    });
+    columnars.$testReset();
+    const off = ColumnarDatabricks.create()
+      .configure(OPTIONS)
+      .native({ preserveBigNumericPrecision: false })
+      .attach();
+    testMatch.like(internals(off)._connectionOptions(), { preserveBigNumericPrecision: false });
   });
 });
 

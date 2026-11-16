@@ -105,6 +105,19 @@ const AFFECTED_COLUMN = 'num_affected_rows';
 /** A logger that writes nothing: the driver's errors reach the caller, mapped. */
 const silent = { log: (): void => undefined };
 
+/** `TTypeId.DECIMAL_TYPE` of the Thrift protocol of Databricks. */
+const DECIMAL_TYPE = 15;
+
+/** The part of the schema of an answer (`getSchema` of an operation) the driver reads. */
+interface DatabricksSchema {
+  readonly columns: readonly {
+    readonly columnName: string;
+    readonly typeDesc: {
+      readonly types: readonly { readonly primitiveEntry?: { readonly type: number } | null }[];
+    };
+  }[];
+}
+
 const SQL_STATE = /^[0-9A-Z]{5}$/;
 
 /** Messages of a session that is gone, of the driver and of the server. */
@@ -289,10 +302,59 @@ export class ColumnarDatabricks extends ColumnarBase<
       ...(timeoutMs === undefined ? {} : { queryTimeout: Math.ceil(timeoutMs / 1000) }),
     });
     try {
-      return (await operation.fetchAll()) as Record<string, unknown>[];
+      const rows = (await operation.fetchAll()) as Record<string, unknown>[];
+      return this._exact(rows, await this._decimalsOf(operation, rows));
     } finally {
       await operation.close().catch(() => undefined);
     }
+  }
+
+  /**
+   * The rows in the shape of the contract of the base: a 64-bit integer (a `bigint` of
+   * `preserveBigNumericPrecision`) as its exact text, like every driver; a DECIMAL as a number, as
+   * the library gave it before the flag (its exact text would change the type the callers get).
+   */
+  private _exact(
+    rows: Record<string, unknown>[],
+    decimals: ReadonlySet<string>,
+  ): Record<string, unknown>[] {
+    return rows.map((r) => {
+      let copy: Record<string, unknown> | undefined;
+      for (const [key, value] of Object.entries(r)) {
+        const exact =
+          typeof value === 'bigint'
+            ? value.toString()
+            : decimals.has(key) && typeof value === 'string'
+              ? Number(value)
+              : value;
+        if (exact !== value) {
+          copy ??= { ...r };
+          copy[key] = exact;
+        }
+      }
+      return copy ?? r;
+    });
+  }
+
+  /** The names of the DECIMAL columns of an answer; none for an answer without text values. */
+  private async _decimalsOf(
+    operation: { getSchema?: () => Promise<DatabricksSchema | null> },
+    rows: readonly Record<string, unknown>[],
+  ): Promise<ReadonlySet<string>> {
+    const first = rows[0];
+    if (
+      first === undefined ||
+      typeof operation.getSchema !== 'function' ||
+      !Object.values(first).some((v) => typeof v === 'string')
+    ) {
+      return new Set();
+    }
+    const schema = await operation.getSchema();
+    return new Set(
+      (schema?.columns ?? [])
+        .filter((c) => c.typeDesc.types[0]?.primitiveEntry?.type === DECIMAL_TYPE)
+        .map((c) => c.columnName),
+    );
   }
 
   /**
@@ -304,8 +366,12 @@ export class ColumnarDatabricks extends ColumnarBase<
     const { host, path, token } = this.resolved();
     const library = this._library as Record<string, unknown>;
     this.warnOverridden(library, OWN_KEYS);
+    // BIGINT values come as exact `bigint`s (and DECIMALs as exact text), not as numbers that lose
+    // digits beyond 2^53; `_exact` gives them the shape of the contract. `.native(...)` may turn it
+    // off.
+    const exact = { preserveBigNumericPrecision: true };
     if (token === undefined) {
-      return { ...this._library, host, path } as DatabricksConnectionOptions;
+      return { ...exact, ...this._library, host, path } as DatabricksConnectionOptions;
     }
     if (library['authType'] !== undefined && library['authType'] !== 'access-token') {
       log.warn('authType of .native(...) is overridden by the token of the options', {
@@ -313,6 +379,7 @@ export class ColumnarDatabricks extends ColumnarBase<
       });
     }
     return {
+      ...exact,
       ...this._library,
       host,
       path,

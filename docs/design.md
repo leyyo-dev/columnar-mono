@@ -110,6 +110,7 @@ Every driver follows the leyyo `dsr` rule (since 2026-11-08):
 interface ColumnarOptions {
   queryTimeoutMs?: number; // per statement, the driver's way: DuckDB interrupts, ClickHouse sets request_timeout and max_execution_time
   maxResponseBytes?: number; // the most bytes of an HTTP answer Druid and Pinot read whole
+  cancelTimeoutMs?: number; // how long the cancel of a statement the client gave up on may take
 }
 ```
 
@@ -125,9 +126,24 @@ without end; `0` turns each off.
   own defaults (5 minutes per statement).
 - `maxResponseBytes`: 64 MiB; `readJson` (Druid, Pinot) stops reading a larger answer and fails
   with `ColumnarQueryError`.
+- `cancelTimeoutMs`: 5 s (2026-11-16). A client-side timeout also stops the work on the server.
+  Where the limit is the server's own, sent with the statement, the server stops it itself:
+  Snowflake (`STATEMENT_TIMEOUT_IN_SECONDS`), Databricks (`STATEMENT_TIMEOUT` and `queryTimeout`;
+  the operation is closed in any case, which cancels it), BigQuery (`jobTimeoutMs`), Redshift in a
+  cluster (`statement_timeout`); DuckDB runs in the process and `interrupt()` stops the engine.
+  Where the client gives up first, the driver cancels the statement without the caller waiting,
+  within `cancelTimeoutMs`, and logs a cancel that fails as a warning (`warnNotStopped` of the
+  base): ClickHouse sends every statement with a `query_id` and runs `KILL QUERY ... ASYNC` on the
+  client's timeout (closing the HTTP request stops neither a write nor, by default, a read), Druid
+  sends a `sqlQueryId` and cancels with `DELETE /druid/v2/sql/{id}`, Redshift's Data API with
+  `CancelStatement`. Druid's and Pinot's server-side limit is never longer than the client's
+  `timeoutMs`; Pinot cancels nothing (its cancel API needs a broker setting that is off by
+  default).
 
 `ColumnarHost` closes every connection at shutdown; one that fails to close is logged as a warning
-with its name, and the others still close.
+with its name, and the others still close. One that has not closed within
+`COLUMNAR_CLOSE_TIMEOUT_MS` (8 s, below the 10 s core gives a shutdown hook) is named once in a
+warning and goes on closing in the background (2026-11-16).
 
 Every driver's options extend it, and every config has `COLUMNAR_{DRIVER}_QUERY_TIMEOUT_MS`. BigQuery passes it as `jobTimeoutMs`, Snowflake as `STATEMENT_TIMEOUT_IN_SECONDS` of
 every statement, Redshift as pg's `statement_timeout` or by cancelling a Data API statement.
@@ -202,7 +218,7 @@ interface ColumnarResult<R> {
 - Rows come back as the library gives them; only the envelope is the same, and 64-bit and wider
   integers are strings in every driver (ClickHouse quotes them, BigQuery casts INT64 with
   `wrapIntegers`, DuckDB turns its `bigint`s into text, Snowflake reads integers as exact big
-  integers with `jsTreatIntegerAsBigInt`, Druid, Pinot and the Data API of Redshift parse their
+  integers with `jsTreatIntegerAsBigInt`, Databricks with `preserveBigNumericPrecision` (2026-11-16; Arrow answers only, `DECIMAL` kept as a number), Druid, Pinot and the Data API of Redshift parse their
   JSON without losing a digit; decision 25), so a result is plain JSON. `insert` takes
   the rows keyed by column name; a missing column gets its default, and DuckDB, whose appender
   takes values by position, refuses a key that is no column (`ColumnarQueryError`).
@@ -370,3 +386,11 @@ op, result}` and `columnar_operation_duration_seconds{connection, op}`, measured
     destroy that succeeded back with `null` as the error, not `undefined`; the driver treats only a
     present error as a failure. It connects with `connect(callback)`, not `connectAsync()`, which
     without a callback only logs a refused login and resolves.
+
+## Range checks of the settings (2026-11-16)
+
+Every time setting (`*Ms`) is a whole number of milliseconds from 0 (no limit) to 2147483647, the
+longest timer of Node.js (a longer one, `Infinity` or `NaN` fires at once); an interval
+(`*IntervalMs`, Redshift's `pollIntervalMs`) from 1, since 0 would poll without a pause; a size
+(`*Bytes`) a whole number from 0. `columnarLimits` of `@leyyo/columnar` checks them: options in code
+at `.attach()`, a config section at its load (`validate`), with `leyyo.columnar.invalid-options`.

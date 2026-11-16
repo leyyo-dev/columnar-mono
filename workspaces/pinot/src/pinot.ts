@@ -170,20 +170,20 @@ export class ColumnarPinot extends ColumnarBase<
    * the statement with 200 and an `exceptions` list: the first one is mapped by its code.
    */
   private async _query<R>(native: HttpClient, sql: string, op: string): Promise<ColumnarResult<R>> {
-    const queryTimeoutMs = this.queryTimeoutMs;
+    const { timeoutMs } = this.resolved();
+    const limit = this._limitOf(timeoutMs);
     const options = {
       ...this.resolved().queryOptions,
-      ...(queryTimeoutMs === undefined ? {} : { timeoutMs: queryTimeoutMs }),
+      ...this._serverLimitOf(this.queryTimeoutMs, limit.ms),
     };
     const queryOptions = Object.entries(options)
       .map(([k, v]) => `${k}=${String(v)}`)
       .join(';');
-    const { timeoutMs } = this.resolved();
     // Read as it comes, so the body is parsed without losing the digits of a LONG (readJson). The
     // client's limit runs until the headers came; the signal limits the whole call, the body too.
     const response = await native.stream('POST', 'query/sql', {
       body: { sql, ...(queryOptions === '' ? {} : { queryOptions }) },
-      ...this._limitOf(timeoutMs),
+      ...(limit.signal === undefined ? {} : { signal: limit.signal }),
     });
     const answer = ((await this.readJson(response.body, op)) ?? {}) as PinotAnswer;
     const failure = answer.exceptions?.[0];
@@ -217,11 +217,31 @@ export class ColumnarPinot extends ColumnarBase<
   }
 
   /**
-   * The signal that limits a whole call, its body too: `timeoutMs`, 5 minutes when it is missing
-   * (a streamed answer is never read without an end); none for `0`.
+   * The `timeoutMs` query option: `queryTimeoutMs`, never longer than the client waits (`limitMs`).
+   * Pinot goes on with a statement whose request the client closed until this limit (its
+   * cancel API needs `pinot.broker.enable.query.cancellation`, off by default), so the server never
+   * works on after the client gave up. None (the broker's own, 10 s by default) when
+   * `queryTimeoutMs` is missing; `0` is no limit of the driver, so the client's applies.
    */
-  private _limitOf(timeoutMs: number | undefined): { signal?: AbortSignal } {
+  private _serverLimitOf(
+    queryTimeoutMs: number | undefined,
+    limitMs: number | undefined,
+  ): { timeoutMs?: number } {
+    if (queryTimeoutMs === undefined) {
+      return {};
+    }
+    if (queryTimeoutMs > 0 && (limitMs === undefined || queryTimeoutMs <= limitMs)) {
+      return { timeoutMs: queryTimeoutMs };
+    }
+    return limitMs === undefined ? {} : { timeoutMs: limitMs };
+  }
+
+  /**
+   * The signal that limits a whole call, its body too, and its time: `timeoutMs`, 5 minutes when
+   * it is missing (a streamed answer is never read without an end); none for `0`.
+   */
+  private _limitOf(timeoutMs: number | undefined): { signal?: AbortSignal; ms?: number } {
     const limitMs = timeoutMs ?? CALL_TIMEOUT_MS;
-    return limitMs > 0 ? { signal: AbortSignal.timeout(limitMs) } : {};
+    return limitMs > 0 ? { signal: AbortSignal.timeout(limitMs), ms: limitMs } : {};
   }
 }

@@ -332,6 +332,29 @@ describe('[3.1] Snowflake without a server', () => {
       rows: [['12345678901234567891', 42, 'a']],
     });
   });
+
+  test('[3.1.12] a result the driver cannot read fails the statement; the callback of the SDK never throws', async () => {
+    const db = ColumnarSnowflake.create().configure({ account: 'x' }).attach();
+    const unreadable = new ColumnarQueryError({ database: 'main', op: 'columns' });
+    // The SDK completes a statement later, from its own code.
+    const native = {
+      execute: (options: StatementOption): void => {
+        setImmediate(() => {
+          const statement = {
+            getNumUpdatedRows: () => -1,
+            getColumns: () => {
+              throw unreadable;
+            },
+          };
+          options.complete?.(null as never, statement as never, []);
+        });
+      },
+    };
+    await assert.rejects(internals(db).run(native, 'SELECT 1'), (e: unknown) => {
+      assert.equal(e, unreadable);
+      return true;
+    });
+  });
 });
 
 describe('[3.2] config', () => {

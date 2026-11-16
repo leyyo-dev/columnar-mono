@@ -63,6 +63,8 @@ export class FakeDatabase extends ColumnarBase<FakeClient> {
   failOpen: Error | undefined;
   /** When set, `open` waits for it before it gives the client. */
   openGate: Promise<void> | undefined;
+  /** When set, `shut` waits for it before the client counts as closed. */
+  shutGate: Promise<void> | undefined;
   /** Every client `open` gave. */
   readonly opened: FakeClient[] = [];
   /** The options the setup collected. */
@@ -93,6 +95,16 @@ export class FakeDatabase extends ColumnarBase<FakeClient> {
     return this.queryLimitMs;
   }
 
+  /** The time limit of a cancel, as a driver reads it (`cancelLimitMs` of the base). */
+  get cancelMs(): number | undefined {
+    return this.cancelLimitMs;
+  }
+
+  /** Logs a cancel that failed, as a driver does (`warnNotStopped` of the base). */
+  notStopped(e: unknown, params: Readonly<Record<string, unknown>>): void {
+    this.warnNotStopped(e, params);
+  }
+
   /** The options, as the driver reads them when it opens. */
   get options(): ColumnarOptions {
     return this.resolved();
@@ -108,9 +120,9 @@ export class FakeDatabase extends ColumnarBase<FakeClient> {
     return client;
   }
 
-  protected shut(native: FakeClient): Promise<void> {
+  protected async shut(native: FakeClient): Promise<void> {
+    await this.shutGate;
     native.isClosed = true;
-    return Promise.resolve();
   }
 
   protected run<R>(

@@ -205,6 +205,25 @@ describe('[3.1] Pinot without a server', () => {
     assert.equal(fake.sent.at(-1)?.signal?.aborted ?? false, false);
     limits.mockRestore();
   });
+
+  test('[3.1.9] the timeoutMs query option is queryTimeoutMs, never longer than the client waits', async () => {
+    const fake = FakeProvider.create(SELECT_ONE).client({ timeoutMs: 1000 }).attach();
+    const optionsOf = async (options: { queryTimeoutMs?: number; timeoutMs?: number }) => {
+      const db = ColumnarPinot.create(`limits-${String(fake.sent.length)}`)
+        .configure({ url: 'http://pinot:8099', ...options })
+        .attach();
+      await db.connect();
+      return (fake.requestBodyOf(fake.sent.length - 1) as { queryOptions?: string }).queryOptions;
+    };
+    assert.equal(await optionsOf({ queryTimeoutMs: 500, timeoutMs: 2000 }), 'timeoutMs=500');
+    assert.equal(await optionsOf({ queryTimeoutMs: 5000, timeoutMs: 2000 }), 'timeoutMs=2000');
+    assert.equal(await optionsOf({ queryTimeoutMs: 600_000 }), 'timeoutMs=300000');
+    assert.equal(await optionsOf({ queryTimeoutMs: 0, timeoutMs: 2000 }), 'timeoutMs=2000');
+    assert.equal(await optionsOf({ queryTimeoutMs: 5000, timeoutMs: 0 }), 'timeoutMs=5000');
+    // Without a limit on either side, or without queryTimeoutMs, the broker keeps its own.
+    assert.equal(await optionsOf({ queryTimeoutMs: 0, timeoutMs: 0 }), undefined);
+    assert.equal(await optionsOf({ timeoutMs: 2000 }), undefined);
+  });
 });
 
 describe('[4.1] config', () => {

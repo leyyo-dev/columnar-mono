@@ -78,8 +78,11 @@ Databricks) opens a new one when it is lost and runs a read (`SELECT`, `SHOW`, `
 `EXPLAIN`) again on it; a write or an insert fails and the next call uses the new session.
 `close` waits for an open still in flight and closes its client; a connection that fails to close
 at shutdown is logged as a warning. The shared limits have defaults (`COLUMNAR_LIMIT_DEFAULTS`,
-`0` turns each off): `queryTimeoutMs` 5 minutes where the database has no bound of its own, and
-`maxResponseBytes` 64 MiB for the answers of the drivers over HTTP. Errors:
+`0` turns each off): `queryTimeoutMs` 5 minutes where the database has no bound of its own,
+`maxResponseBytes` 64 MiB for the answers of the drivers over HTTP, and `cancelTimeoutMs` 5 s for
+the cancel a driver sends when the client gave up on a statement the server would go on with
+(ClickHouse, Druid, Redshift's Data API); the caller never waits for it, and one that fails is
+logged as a warning. Errors:
 `ColumnarUnavailableError` (503), `ColumnarTimeoutError` (504: a statement that did not finish in
 time), `ColumnarQuotaError` (429: a limit of the database), `ColumnarAuthenticationError`
 (500: refused credentials or rights, a problem of the setup), `ColumnarQueryError` and

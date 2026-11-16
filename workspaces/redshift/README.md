@@ -60,7 +60,7 @@ await rsData.execute('SELECT * FROM orders WHERE id = :id', { id: 7 });
 `database`. A cluster connection takes `host`, `port`, `user`, `password` and `ssl`; a Data API
 connection exactly one of `workgroupName` and `clusterIdentifier` (checked when it opens), with
 `secretArn` or `dbUser`, `region`, `endpoint` and `pollIntervalMs`. `queryTimeoutMs` serves both;
-`connectTimeoutMs` is the cluster pool's.
+`connectTimeoutMs` is the cluster pool's, `cancelTimeoutMs` the Data API's.
 The config reads them from `COLUMNAR_REDSHIFT_*` (`COLUMNAR_REDSHIFT_RS_*` for the connection
 named `rs`); `region` falls back to `AWS_REGION` and `endpoint` to `AWS_ENDPOINT_URL_REDSHIFT_DATA`
 and `AWS_ENDPOINT_URL`. Redshift is no PostgreSQL server, so pg's `PG*` variables are not read
@@ -75,6 +75,15 @@ them so, and on the Data API the driver reads them from the text of the answer, 
 client would turn them into numbers that lose digits. `queryTimeoutMs` is pg's
 `statement_timeout`, or cancels the Data API statement.
 
+A statement over `queryTimeoutMs` never runs on in Redshift. In a cluster `statement_timeout` is
+sent with every connection, so the server stops the statement itself (SQLSTATE `57014`), and the
+driver sets no client-side limit that could give up first (a `query_timeout` of
+`.native({ pool })` would: pg then only stops waiting, so leave it out). On the Data API the
+driver stops polling at its deadline and cancels the statement (`CancelStatement`) without the
+caller waiting for it, within `cancelTimeoutMs` (5 s when missing, none with `0`); a cancel that
+fails is logged as a warning (one whose statement already ended is not), and the caller's error
+stays as it is.
+
 A cluster pool never waits forever on a server that is gone; each limit is a ceiling that normal
 work never reaches:
 
@@ -86,7 +95,7 @@ work never reaches:
 
 Where `.native({ pool })` gives `connectionTimeoutMillis` or `statement_timeout` and the options
 do not, the native value is used instead of the default. The Data API is polled until a deadline in any case: `queryTimeoutMs`, or 5
-minutes without it; the check of `connect` waits at most 30 seconds.
+minutes without it or with `0`; the check of `connect` waits at most 30 seconds.
 
 <!-- lists:start -->
 
@@ -110,6 +119,7 @@ minutes without it; the check of `connect` waits at most 30 seconds.
 | `COLUMNAR_REDSHIFT_POLL_INTERVAL_MS`   | integer \| undefined                                      | (optional) |        |                                                      |
 | `COLUMNAR_REDSHIFT_QUERY_TIMEOUT_MS`   | integer \| undefined                                      | (optional) |        |                                                      |
 | `COLUMNAR_REDSHIFT_CONNECT_TIMEOUT_MS` | integer \| undefined                                      | (optional) |        |                                                      |
+| `COLUMNAR_REDSHIFT_CANCEL_TIMEOUT_MS`  | integer \| undefined                                      | (optional) |        |                                                      |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 
