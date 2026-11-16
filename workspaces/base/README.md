@@ -143,9 +143,9 @@ and `usedBy` lists the classes that inject it (`@InjectColumnar`).
 
 ## Health and metrics
 
-When the application has imported `@leyyo/app-infra`, `ColumnarHost` gives every connection a
-non-critical health check, `columnar-<name>` (`ping()`, `SELECT 1`), and `columnarMetrics`
-measures the operations on the metrics endpoint:
+`ColumnarHost` registers a non-critical health check per connection, `columnar-<name>` (`ping()`,
+`SELECT 1`), in `healthChecks` of `@leyyo/core`, and `columnarMetrics` measures the operations
+through `metricFactory` of `@leyyo/core`, creating its metrics at their first use:
 
 | Metric                                | Labels                       |
 | ------------------------------------- | ---------------------------- |
@@ -154,7 +154,11 @@ measures the operations on the metrics endpoint:
 
 `op` is `connect`, `execute`, `insert` or `ping` (the health check, kept apart from `execute`);
 `result` is `ok` or `error`. They are measured in the base, so every driver has them. The labels
-never hold the statement, its values or a table. Without `@leyyo/app-infra` nothing is measured.
+never hold the statement, its values or a table.
+
+The package never depends on `@leyyo/app-infra`: when the application imports it, it plugs
+itself into these contracts, runs the checks and serves the metrics; without it nothing is checked
+or measured. A test plugs the recorder of `testTool.infra()` (`@leyyo/core/testing`) instead.
 
 ## Testing without a server
 

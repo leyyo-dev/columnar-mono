@@ -168,9 +168,10 @@ class ReportService {
 - `ColumnarHost` is `@Injectable` and joins the application when `@leyyo/columnar` is imported:
   it opens every connection at bootstrap (one that fails stops the start) and closes them at
   shutdown.
-- When the application has imported `@leyyo/app-infra`, every connection gets a non-critical
-  health check, `columnar-<name>`, which runs `ping()` (`SELECT 1`). On BigQuery that is a query
-  job per check.
+- Every connection gets a non-critical health check in `healthChecks` of `@leyyo/core`,
+  `columnar-<name>`, which runs `ping()` (`SELECT 1`) once the application plugs a health package
+  into the core (`@leyyo/app-infra` does it when imported). On BigQuery that is a query job per
+  check.
 
 ## 7. The connection
 
@@ -346,7 +347,8 @@ Taken on 2026-11-07:
     `file: ':memory:'` stands in for it, named in the base's README, as SQLite `:memory:` does for
     leyyo/sql-mono; the shared suite runs against it always. Its SQL is DuckDB's: tests that need
     another dialect run against that system.
-21. **Metrics** (2026-11-07, through `@leyyo/app-infra`). `columnar_operations_total{connection,
+21. **Metrics** (2026-11-07; through `metricFactory` of `@leyyo/core` since 2026-11-16, no longer
+    through `@leyyo/app-infra`). `columnar_operations_total{connection,
 op, result}` and `columnar_operation_duration_seconds{connection, op}`, measured in the base
     around `connect`, `execute`, `insert` and `ping`, so every driver has them; `ping` is its own
     `op`, so health checks do not count as statements. `result` is `ok` or `error`. The labels

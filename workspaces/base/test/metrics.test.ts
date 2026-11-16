@@ -1,23 +1,22 @@
 import { afterEach, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { config } from '@leyyo/core';
+import { config, testResets } from '@leyyo/core';
 import { testTool } from '@leyyo/core/testing';
-import { MetricsService } from '@leyyo/app-infra';
 import { columnarMetrics, columnars } from '@leyyo/columnar';
 import { FakeDatabase, fakeLibraryError } from './fake.ts';
+import { recordedCount, recordedLabelValues, recordedTotal } from './recorded.ts';
 
-afterEach(() => {
+afterEach(async () => {
   columnarMetrics.$testReset();
   columnars.$testReset();
   config.$testReset();
+  await testResets.$testRun();
 });
 
 describe('[6.1] metrics', () => {
   test('[6.1.1] operations are counted by result and timed, labelled by connection and op', async () => {
     config.load({ sources: [testTool.source()] });
-    const service = new MetricsService();
-    columnarMetrics.attach(service);
-    columnarMetrics.attach(service);
+    const infra = testTool.infra();
     const db = FakeDatabase.create('main').configure({}).attach();
     await db.connect();
     await db.execute('SELECT id FROM t WHERE id = ?', [7]);
@@ -25,27 +24,17 @@ describe('[6.1] metrics', () => {
     await assert.rejects(db.execute('SELECT * FROM missing'));
     await db.insert('events', [{ id: 1 }]);
     await db.ping();
-    const text = await service.render();
-    assert.ok(
-      text.includes('columnar_operations_total{connection="main",op="connect",result="ok"} 1'),
-    );
-    assert.ok(
-      text.includes('columnar_operations_total{connection="main",op="execute",result="ok"} 1'),
-    );
-    assert.ok(
-      text.includes('columnar_operations_total{connection="main",op="execute",result="error"} 1'),
-    );
-    assert.ok(
-      text.includes('columnar_operations_total{connection="main",op="insert",result="ok"} 1'),
-    );
-    assert.ok(
-      text.includes('columnar_operations_total{connection="main",op="ping",result="ok"} 1'),
-    );
-    assert.ok(
-      text.includes('columnar_operation_duration_seconds_count{connection="main",op="execute"} 2'),
-    );
+    const total = (op: string, result: string): number =>
+      recordedTotal(infra, 'columnar_operations_total', { connection: 'main', op, result });
+    assert.equal(total('connect', 'ok'), 1);
+    assert.equal(total('execute', 'ok'), 1);
+    assert.equal(total('execute', 'error'), 1);
+    assert.equal(total('insert', 'ok'), 1);
+    assert.equal(total('ping', 'ok'), 1);
+    const duration = 'columnar_operation_duration_seconds';
+    assert.equal(recordedCount(infra, duration, { connection: 'main', op: 'execute' }), 2);
     // Never the statement or its values (nam.10.6).
-    assert.ok(!text.includes('SELECT'));
+    assert.ok(!recordedLabelValues(infra).some((v) => v.includes('SELECT')));
     await db.close();
   });
 });

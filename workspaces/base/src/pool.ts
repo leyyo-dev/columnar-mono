@@ -49,11 +49,6 @@ export interface ColumnarPool {
 export class ColumnarPoolImpl implements ColumnarPool {
   private readonly _databases = new Map<string, ColumnarBase>();
   private readonly _pending = new Set<object>();
-  /**
-   * Names of the health checks the host registered; a check is registered once per process.
-   * `$testReset` forgets them with the connections, so a test that resets the checks gets new ones.
-   */
-  readonly checked = new Set<string>();
 
   /** The connection of the name. */
   get(name?: string): ColumnarBase;
@@ -102,7 +97,6 @@ export class ColumnarPoolImpl implements ColumnarPool {
   }
 
   $testReset(): void {
-    this.checked.clear();
     this._databases.clear();
     this._pending.clear();
     columnarHooks.$testReset();

@@ -1,6 +1,4 @@
 import { connections } from '@leyyo/core';
-import '@leyyo/app-infra';
-import { health, metrics, MetricsService } from '@leyyo/app-infra';
 import {
   ColumnarHost,
   columnarMetrics,
@@ -26,20 +24,11 @@ dataSourceContractSuite(8, {
       ? fakeLibraryError('unavailable', 'refused')
       : undefined;
   },
-  health,
   inject: (name) => InjectColumnar(name),
-  metrics: {
-    service: () => new MetricsService(),
-    attach: (service) => {
-      columnarMetrics.attach(service);
-    },
-    render: (service) => service.render(),
-  },
+  infra: true,
   reset: () => {
     connections.$testReset();
-    health.$testReset();
+    // Forgets the metrics; they are created again at their first use.
     columnarMetrics.$testReset();
-    // The host attaches the metrics to the service of the process; a new attach needs it empty.
-    metrics.registry.clear();
   },
 });

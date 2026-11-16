@@ -25,7 +25,6 @@ export {
   columnarMetrics,
   type ColumnarMetrics,
   type ColumnarOperation,
-  type MetricFactory,
   type OperationResult,
 } from './metrics.ts';
 export { InjectColumnar } from './inject.ts';

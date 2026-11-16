@@ -1,9 +1,7 @@
 import { afterEach, describe, onTestFinished, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { config, connections } from '@leyyo/core';
+import { config, connections, testResets } from '@leyyo/core';
 import { testTool } from '@leyyo/core/testing';
-import '@leyyo/app-infra';
-import { health } from '@leyyo/app-infra';
 import {
   ColumnarAuthenticationError,
   ColumnarHost,
@@ -14,12 +12,12 @@ import {
 } from '@leyyo/columnar';
 import { FakeDatabase, fakeLibraryError, type FakeLibraryError } from './fake.ts';
 
-afterEach(() => {
+afterEach(async () => {
   vi.useRealTimers();
   connections.$testReset();
   columnars.$testReset();
   config.$testReset();
-  health.$testReset();
+  await testResets.$testRun();
 });
 
 describe('[5.1] health checks', () => {

@@ -5,10 +5,9 @@ import {
   type Connection,
   OnBootstrap,
   OnShutdown,
-  packageGuard,
+  healthChecks,
 } from '@leyyo/core';
 import { ColumnarUnavailableError } from './errors/columnar-unavailable.error.ts';
-import { columnarMetrics } from './metrics.ts';
 import { columnars, type ColumnarPoolImpl } from './pool.ts';
 import type { ColumnarBase } from './base.ts';
 
@@ -24,9 +23,9 @@ const databasePool = columnars as ColumnarPoolImpl;
 
 /**
  * Puts the columnar connections into the lifecycle: they open at bootstrap and close at shutdown.
- * When the application has imported `@leyyo/app-infra`, every connection gets a non-critical
- * health check, `columnar-<name>`, and `columnarMetrics` measures the operations. Joins the application when the package is imported; never
- * call it yourself.
+ * Every connection gets a non-critical health check, `columnar-<name>`, through `healthChecks` of
+ * `@leyyo/core`; it runs once the application plugs a health package into the core. Joins the
+ * application when the package is imported; never call it yourself.
  */
 @Injectable()
 export class ColumnarHost {
@@ -48,7 +47,7 @@ export class ColumnarHost {
         }),
       ),
     );
-    await this._attachInfra();
+    this._registerChecks();
   }
 
   /**
@@ -112,27 +111,17 @@ export class ColumnarHost {
     }
   }
 
-  /**
-   * A check per connection and the metrics of `columnarMetrics`, when the application has imported
-   * `@leyyo/app-infra`; it is never loaded from here, so an application without it gets no infra
-   * endpoints.
-   */
-  private async _attachInfra(): Promise<void> {
-    if (!packageGuard.has('@leyyo/app-infra')) {
-      return;
-    }
-    const infra = await import('@leyyo/app-infra');
-    columnarMetrics.attach(infra.metrics);
+  /** A non-critical check per connection, `columnar-<name>`, registered once per process. */
+  private _registerChecks(): void {
     for (const connection of databasePool.list()) {
       const name = `columnar-${connection.name}`;
-      if (!databasePool.checked.has(name)) {
-        infra.health.register({
+      if (!healthChecks.has(name)) {
+        healthChecks.register({
           name,
           critical: false,
           ...this._connectionOf(connection.name),
           check: () => connection.ping(),
         });
-        databasePool.checked.add(name);
       }
     }
   }

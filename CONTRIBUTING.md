@@ -47,12 +47,14 @@ standard TC39 decorators, `@leyyo/core` imported first.
   `warnOverridden(library, keys, path?)` (the fields of `.native(...)` the options win over), so
   drivers keep no copies of them. The tests of the HTTP drivers share the fake HTTP provider of
   `workspaces/druid/test/fake-provider.ts`.
-- When the application has imported `@leyyo/app-infra`, `ColumnarHost` registers a non-critical
-  health check per connection (`columnar-<name>`, running `ping()`, `SELECT 1`); the package never
-  loads it itself. `@leyyo/app-infra` is an optional peer dependency of the base. The host also
-  attaches `columnarMetrics` (`columnar_operations_total{connection, op, result}`,
-  `columnar_operation_duration_seconds{connection, op}`), measured in the base for every driver;
-  labels never hold SQL, values or ids (`nam.10.6`).
+- `ColumnarHost` registers a non-critical health check per connection (`columnar-<name>`, running
+  `ping()`, `SELECT 1`) in `healthChecks` of `@leyyo/core`, and `columnarMetrics`
+  (`columnar_operations_total{connection, op, result}`,
+  `columnar_operation_duration_seconds{connection, op}`) creates its metrics through
+  `metricFactory` of `@leyyo/core` at their first use, measured in the base for every driver;
+  labels never hold SQL, values or ids (`nam.10.6`). The package never depends on
+  `@leyyo/app-infra` (`inf.8.1`); it plugs into those contracts when the application imports it.
+  Tests read them from the recorder of `testTool.infra()` (`infra: true` in the contract suite).
 - A driver whose database loads rows only through its own ingestion (Druid, Pinot) sets
   `hasInsert` to `false`; the base refuses `insert`.
 - Druid and Pinot call their HTTP APIs through `HttpClient` of `@leyyo/http`; the application
