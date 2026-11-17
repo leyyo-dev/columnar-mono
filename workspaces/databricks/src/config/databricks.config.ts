@@ -41,18 +41,18 @@ export interface ColumnarDatabricksOptions extends ColumnarDatabricksConf {
 })
 export class ColumnarDatabricksConfig implements ColumnarDatabricksConf {
   /** `COLUMNAR_DATABRICKS_HOST`: the host of the workspace. */
-  @Field('text') @Sealed() host!: string;
+  @Field('leyyo.core.PlainText') @Sealed() host!: string;
   /** `COLUMNAR_DATABRICKS_PATH`: the HTTP path of the SQL warehouse or cluster. */
-  @Field('text') @Sealed() path!: string;
+  @Field('leyyo.core.PlainText') @Sealed() path!: string;
   /** `COLUMNAR_DATABRICKS_TOKEN`: a personal access token. */
-  @Field('text | undefined') @Secret() @Sealed() token: string | undefined;
+  @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() token: string | undefined;
   /** `COLUMNAR_DATABRICKS_CATALOG`: the catalog; the workspace's default when missing. */
-  @Field('text | undefined') @Sealed() catalog: string | undefined;
+  @Field('leyyo.core.PlainText | undefined') @Sealed() catalog: string | undefined;
   /** `COLUMNAR_DATABRICKS_SCHEMA`: the schema; the catalog's default when missing. */
-  @Field('text | undefined') @Sealed() schema: string | undefined;
+  @Field('leyyo.core.PlainText | undefined') @Sealed() schema: string | undefined;
   /**
    * `COLUMNAR_DATABRICKS_QUERY_TIMEOUT_MS`: how long a statement may run; 5 minutes when missing, no
    * limit with `0`.
    */
-  @Field('integer | undefined') queryTimeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined') queryTimeoutMs: number | undefined;
 }

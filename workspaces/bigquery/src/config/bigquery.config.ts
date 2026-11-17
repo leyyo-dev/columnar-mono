@@ -35,16 +35,17 @@ export interface ColumnarBigqueryOptions extends ColumnarOptions {
 })
 export class ColumnarBigqueryConfig implements ColumnarBigqueryOptions {
   /** `COLUMNAR_BIGQUERY_PROJECT_ID`, else `GOOGLE_CLOUD_PROJECT`: the Google Cloud project. */
-  @Field('text | undefined') @Alias('GOOGLE_CLOUD_PROJECT') @Sealed() projectId: string | undefined;
+  @Field('leyyo.core.PlainText | undefined') @Alias('GOOGLE_CLOUD_PROJECT') @Sealed() projectId:
+    string | undefined;
   /** `COLUMNAR_BIGQUERY_LOCATION`: where the jobs run; BigQuery's default when missing. */
-  @Field('text | undefined') @Sealed() location: string | undefined;
+  @Field('leyyo.core.PlainText | undefined') @Sealed() location: string | undefined;
   /** `COLUMNAR_BIGQUERY_DATASET`: the dataset of tables named without one. */
-  @Field('text | undefined') @Sealed() dataset: string | undefined;
+  @Field('leyyo.core.PlainText | undefined') @Sealed() dataset: string | undefined;
   /** `COLUMNAR_BIGQUERY_API_ENDPOINT`: another endpoint, e.g. the emulator's; Google's when missing. */
-  @Field('text | undefined') @Sealed() apiEndpoint: string | undefined;
+  @Field('leyyo.core.PlainText | undefined') @Sealed() apiEndpoint: string | undefined;
   /**
    * `COLUMNAR_BIGQUERY_QUERY_TIMEOUT_MS`: how long a statement may run; 5 minutes when missing, no
    * limit with `0`.
    */
-  @Field('integer | undefined') queryTimeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined') queryTimeoutMs: number | undefined;
 }

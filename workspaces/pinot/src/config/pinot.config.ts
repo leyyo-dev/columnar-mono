@@ -51,21 +51,21 @@ export interface ColumnarPinotOptions extends ColumnarPinotConf {
 })
 export class ColumnarPinotConfig implements ColumnarPinotConf {
   /** `COLUMNAR_PINOT_URL`: the address of a broker. */
-  @Field('text') @Sealed() url!: string;
+  @Field('leyyo.core.PlainText') @Sealed() url!: string;
   /** `COLUMNAR_PINOT_USER`: the user of Basic auth; none when missing. */
-  @Field('text | undefined') @Sealed() user: string | undefined;
+  @Field('leyyo.core.PlainText | undefined') @Sealed() user: string | undefined;
   /** `COLUMNAR_PINOT_PASSWORD`: the password of Basic auth. */
-  @Field('text | undefined') @Secret() @Sealed() password: string | undefined;
+  @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() password: string | undefined;
   /** `COLUMNAR_PINOT_TIMEOUT_MS`: how long one call may take, its answer too; 5 minutes when missing. */
-  @Field('integer | undefined') timeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined') timeoutMs: number | undefined;
   /**
    * `COLUMNAR_PINOT_QUERY_TIMEOUT_MS`: the `timeoutMs` query option, never longer than `timeoutMs`;
    * the broker's own when missing.
    */
-  @Field('integer | undefined') queryTimeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined') queryTimeoutMs: number | undefined;
   /**
    * `COLUMNAR_PINOT_MAX_RESPONSE_BYTES`: the most bytes of an answer read whole; a larger one fails
    * with `ColumnarQueryError`; 64 MiB when missing, no limit with `0`.
    */
-  @Field('integer | undefined') maxResponseBytes: number | undefined;
+  @Field('leyyo.core.Integer | undefined') maxResponseBytes: number | undefined;
 }
