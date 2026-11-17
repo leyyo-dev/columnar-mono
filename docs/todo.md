@@ -23,3 +23,9 @@
 
 - [10][low] databricks: `new DBSQLClient({ logger: silent })` with no `'error'` listener
   (`databricks/src/databricks.ts` near 164) silences its errors (audit 3, L8).
+
+## Docs out of date (user, 2026-11-17)
+
+Found while writing `docs/use-cases.md`; the code is right, the docs follow it.
+
+- [11][mid] `docs/design.md` puts metrics out of scope; `base/src/metrics.ts` makes them.

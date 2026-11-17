@@ -1,0 +1,231 @@
+# Use cases
+
+The reasons behind features, written down when they were decided, so the examples, the tutorials
+and the getting-started guide (Phase 6 of `common-mono/docs/todo.md`) can tell the story behind
+each API. One section per feature: the situation, what NestJS does, what Leyyo offers, what it
+brings and why it is shaped this way.
+
+## Eight analytical databases behind one thin layer (2026-11-07)
+
+**Situation.** A product writes its events to ClickHouse, the finance team keeps its warehouse in
+BigQuery, and a customer insists on Snowflake. Each client opens, closes, times out and fails in
+its own way, and the reporting service needs all three.
+
+**In NestJS.** There is no official module. Teams use `@clickhouse/client`,
+`@google-cloud/bigquery` or `snowflake-sdk` directly, or a community module that wraps a single
+client, and write the lifecycle, the health check and the error mapping for each.
+
+**What Leyyo offers.** `@leyyo/columnar` and eight drivers (DuckDB, ClickHouse, BigQuery,
+Snowflake, Redshift, Databricks, Druid, Pinot), each a `ColumnarBase` with the same three ways in:
+`execute` for statements, `insert` for bulk loads, `native` for everything else.
+
+```ts
+const events = ColumnarClickhouse.create('events').configure(COLUMNAR_CLICKHOUSE_CONFIG).attach();
+const dwh = ColumnarBigquery.create('dwh').configure({ projectId, location: 'EU' }).attach();
+
+const { rows } = await events.execute('SELECT count() AS n FROM hits WHERE day = {day:Date}', {
+  day: '2026-11-07',
+});
+await dwh.insert('analytics.daily', [{ day: '2026-11-07', hits: rows[0].n }]);
+```
+
+**What it brings.**
+
+- One way to set up, inject, test and monitor every analytical store of a company.
+- The SQL stays the database's own: parameters are written as each database writes them
+  (`{name:Type}`, `@name`, `$1`, `:name`), with no rewriting layer to learn or to fight.
+- Snowflake, the Redshift Data API and Databricks have not run their suites on a real account
+  yet, and BigQuery only on its emulator (todo [2], `acc`).
+
+**Why it is shaped this way.** It is a thin layer on purpose, not a query builder or an ORM: an
+analytical query is written for its engine, and what the drivers share is the connection, the
+envelope of the result and the errors.
+
+## A base of its own, not the SQL base (2026-11-07)
+
+**Situation.** It is tempting to treat ClickHouse or BigQuery as one more SQL database.
+
+**In NestJS.** TypeORM and Sequelize reach some analytical engines through dialects of uneven
+quality, with transactions, constraints and migrations that these engines do not have.
+
+**What Leyyo offers.** `@leyyo/columnar` has the shape of `@leyyo/sql` (setup, pool, host,
+`@InjectColumnar`) but its own methods and errors: no constraints, deadlocks or row counts to
+promise, but quotas, slot limits, bytes-scanned limits and bulk inserts.
+
+**What it brings.**
+
+- The API promises only what analytical engines do: `affected` is there only where the system
+  tells it (BigQuery, Snowflake, Databricks DML).
+- A team that knows `@leyyo/sql` knows how to set up a columnar connection.
+
+## Bulk insert as a first-class call (2026-11-07)
+
+**Situation.** Analytical databases want rows in bulk: one row per `INSERT` is slow everywhere and
+costly on BigQuery. Each engine has its own bulk path (ClickHouse `JSONEachRow`, the DuckDB
+appender, BigQuery `insertAll`, multi-row `INSERT`s).
+
+**In NestJS.** Each team finds the bulk path of its client and writes it.
+
+**What Leyyo offers.** `insert(table, rows)` takes plain objects keyed by column name and uses
+each engine's bulk path. The table name is checked in the base (one to three dotted parts) and
+quoted by the driver, so it never becomes part of the statement's text. Druid and Pinot load rows
+only through their own ingestion; they set `hasInsert` to `false`, and the base refuses `insert`
+with `leyyo.columnar.no-insert`.
+
+**What it brings.**
+
+- The fast path is the default path.
+- A missing column gets its default; a table name cannot inject SQL.
+- A call that the engine cannot do fails at once with a clear key, not with a confusing answer of
+  the server.
+
+## No integer loses a digit (2026-11-15)
+
+**Situation.** A count or an id in a 64-bit column comes back as a JavaScript number and silently
+loses its last digits beyond 2^53. Every client handles it differently, and some not at all.
+
+**In NestJS.** Each team finds the setting of its client, if the client has one.
+
+**What Leyyo offers.** In every driver, 64-bit and wider integers come back as strings, so a
+result is plain JSON: ClickHouse quotes them, BigQuery uses `wrapIntegers`, DuckDB turns its
+`bigint`s into text, Snowflake uses `jsTreatIntegerAsBigInt`, Databricks
+`preserveBigNumericPrecision`, Druid and Pinot parse their answers with the source text of each
+number, and the Redshift Data API gets a middleware in front of the AWS parser.
+
+**What it brings.**
+
+- No silent data loss, whichever engine answers.
+- Results can be sent on as JSON without a custom serializer for `bigint`.
+
+## Timeouts that also stop the work on the server (2026-11-16)
+
+**Situation.** A report query is given 30 seconds. The client gives up, but the query keeps
+running on the warehouse, holding a slot and costing money, and the next retry starts a second
+copy.
+
+**In NestJS.** Most clients stop waiting but leave the statement running; cancelling it is left to
+the team.
+
+**What Leyyo offers.** `queryTimeoutMs` (5 minutes by default where the engine has no bound of its
+own) is sent to the server where it can take it (Snowflake, Databricks, BigQuery `jobTimeoutMs`,
+Redshift `statement_timeout`); where the client gives up first, the driver cancels the statement
+in the background within `cancelTimeoutMs`: ClickHouse with `KILL QUERY ... ASYNC` on the
+statement's `query_id`, Druid by its `sqlQueryId`, the Redshift Data API with `CancelStatement`.
+A cancel that fails is logged as a warning.
+
+**What it brings.**
+
+- A timeout frees the warehouse too, not only the caller.
+- One option name on every engine; `0` turns a limit off.
+- Shutdown never hangs: a connection that has not closed within 8 seconds is named in a warning
+  and goes on closing in the background.
+
+## Lost sessions come back on their own (2026-11-07)
+
+**Situation.** Snowflake and Databricks keep a session per connection. After a network blip or an
+idle expiry, every call fails until someone restarts the pod.
+
+**In NestJS.** A team writes reconnect logic around its client, and often retries writes that
+must not run twice.
+
+**What Leyyo offers.** A driver tells a lost session apart (`isSessionLost`); the base opens a new
+client once and runs the statement again only when it only reads (`SELECT`, `SHOW`, `DESCRIBE`,
+`EXPLAIN`). A write or an insert fails, and the next call uses the new client. Snowflake also
+keeps its session alive with a heartbeat.
+
+**What it brings.**
+
+- Reads heal without a restart.
+- Writes are never run twice behind the caller's back.
+
+## One set of errors, throttling a 429 (2026-11-07, 429 since 2026-11-15)
+
+**Situation.** BigQuery reports a quota, Snowflake a concurrency limit, ClickHouse a memory limit,
+Druid an HTTP status. A team that wants to back off has to know them all.
+
+**In NestJS.** Library errors pass through as they are.
+
+**What Leyyo offers.** Six classes in `@leyyo/columnar`: `ColumnarUnavailableError` (503),
+`ColumnarTimeoutError` (504), `ColumnarQuotaError` (429), `ColumnarAuthenticationError`,
+`ColumnarQueryError` and `ColumnarDatabaseError`. ClickHouse errors are mapped by their numeric
+codes, since the client's type is not always the name of the code.
+
+**What it brings.**
+
+- One handler for quotas and slot limits on every engine.
+- Only a failure of the transport marks a connection down; a slow statement fails alone. Before
+  this decision a ClickHouse statement over its timeout took the connection down.
+
+## DuckDB in memory as the test database (2026-11-07)
+
+**Situation.** Tests of a reporting service need an analytical database. A cloud warehouse per
+test run is slow and costly; a hand-written fake would need a SQL parser.
+
+**In NestJS.** Teams mock the client or skip the tests.
+
+**What Leyyo offers.** `@leyyo/columnar-duckdb` with `file: ':memory:'` stands in for a memory
+database, as SQLite `:memory:` does for `@leyyo/sql`. `@leyyo/columnar/testing` ships
+`columnarSuite`, which every driver runs: against DuckDB always, against each server when its keys
+are set, with `gaps` for the known differences (the BigQuery emulator, for one).
+
+```ts
+const local = ColumnarDuckdb.create('scratch').configure({ file: ':memory:' }).attach();
+```
+
+**What it brings.**
+
+- Real SQL in tests, in the process, with no container.
+- Every driver is held to the same behaviour.
+
+**Why it is shaped this way.** A store of its own would cover far less than an embedded engine;
+the price is that DuckDB's dialect is used, and tests of another dialect run against that system.
+
+## Redshift over the protocol or the Data API, in one package (2026-11-07)
+
+**Situation.** A service inside the VPC talks to a Redshift cluster over the PostgreSQL protocol;
+a Lambda-style job outside it can only use the Redshift Data API.
+
+**In NestJS.** Two clients (`pg` and `@aws-sdk/client-redshift-data`), two code paths.
+
+**What Leyyo offers.** `ColumnarRedshift` with `mode: 'cluster'` (the default, on the `pg` of
+`@leyyo/sql-postgres`, so the process keeps one copy) or `mode: 'data-api'`, which polls the
+statement until it ends.
+
+```ts
+const rs = ColumnarRedshift.create('rs').configure({ host, database, user, password }).attach();
+const rsData = ColumnarRedshift.create('rs-data')
+  .configure({ mode: 'data-api', workgroupName, database, region })
+  .attach();
+```
+
+**What it brings.**
+
+- One class and one config for both ways in; the caller's code does not change.
+- Long-running statements are awaited inside `execute`, bounded by `queryTimeoutMs`.
+
+## Named connections in the lifecycle (2026-11-08)
+
+**Situation.** A service reads from ClickHouse and BigQuery; each connection must open at start,
+close at shutdown and be visible in health checks and metrics.
+
+**In NestJS.** A provider per client and the lifecycle hooks, Terminus indicators and metrics by
+hand.
+
+**What Leyyo offers.** The `dsr` pattern: `create(name)`, `.configure(...)`, `.native(...)`,
+`.attach()`; the pool `columnars`; `@InjectColumnar`; `ColumnarHost` opens and closes every
+connection.
+
+```ts
+class ReportService {
+  @InjectColumnar('events') accessor events!: ColumnarBase;
+  @InjectColumnar(ColumnarBigquery, 'dwh') accessor dwh!: ColumnarBigquery;
+}
+```
+
+**What it brings.**
+
+- A health check per connection (`columnar-<name>`) and the metrics `columnar_operations_total`
+  and `columnar_operation_duration_seconds`, without code.
+- `columnars.hook(...)` tells hooks and transports when a connection opened or closed, with
+  secrets as HMAC digests.
+- A connection named `dwh` reads `COLUMNAR_BIGQUERY_DWH_*`; nothing connects before bootstrap.
