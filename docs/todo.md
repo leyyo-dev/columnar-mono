@@ -18,3 +18,8 @@
   `execute`.
 - [9][nth] **ClickHouse `affected`**: the summary of a command has `written_rows`; mutations
   (`ALTER ... UPDATE`) run in the background and tell nothing.
+
+## From the notes (user, 2026-11-17)
+
+- [10][low] databricks: `new DBSQLClient({ logger: silent })` with no `'error'` listener
+  (`databricks/src/databricks.ts` near 164) silences its errors (audit 3, L8).
