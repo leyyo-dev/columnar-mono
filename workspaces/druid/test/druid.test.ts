@@ -1,6 +1,6 @@
 import { afterEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { config, DeveloperError, envSource, logger, provider, registry, Sealed } from '@leyyo/core';
+import { config, DeveloperError, envSource, provider, registry, Sealed, Logger } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   ColumnarAuthenticationError,
@@ -253,9 +253,9 @@ describe('[3.1] Druid without a server', () => {
 
   test('[3.1.11] a cancel that fails is logged as a warning and never reaches the caller; a statement already gone (404) is no failure', async () => {
     const warn = vi.fn();
-    vi.spyOn(logger, 'named').mockReturnValue({ warn } as unknown as ReturnType<
-      typeof logger.named
-    >);
+    vi.spyOn(Logger.prototype as unknown as Record<'warn', unknown>, 'warn', 'get').mockReturnValue(
+      warn,
+    );
     const fake = FakeProvider.create(SELECT_ONE).client({ timeoutMs: 10_000 }).attach();
     const db = ColumnarDruid.create('stuck')
       .configure({ url: 'http://druid:8888', timeoutMs: 50 })
@@ -272,7 +272,7 @@ describe('[3.1] Druid without a server', () => {
       [
         'A timed-out statement could not be stopped on the server',
         testMatch.anyOf(Error),
-        { database: 'stuck', sqlQueryId: testMatch.anyOf(String) },
+        { database: 'stuck', driver: 'druid', sqlQueryId: testMatch.anyOf(String) },
       ],
     ]);
     vi.restoreAllMocks();

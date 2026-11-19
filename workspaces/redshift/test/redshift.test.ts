@@ -5,9 +5,9 @@ import {
   ConfigLoadError,
   DeveloperError,
   envSource,
-  logger,
   registry,
   Sealed,
+  Logger,
 } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
@@ -370,9 +370,9 @@ describe('[4.1] Redshift Data API without a server', () => {
 
   test('[4.1.11] a cancel that fails is logged as a warning and never holds or reaches the caller; a statement already ended is no failure', async () => {
     const warn = vi.fn();
-    vi.spyOn(logger, 'named').mockReturnValue({ warn } as unknown as ReturnType<
-      typeof logger.named
-    >);
+    vi.spyOn(Logger.prototype as unknown as Record<'warn', unknown>, 'warn', 'get').mockReturnValue(
+      warn,
+    );
     const ended = Object.assign(
       new Error('Could not cancel a query that is already in FINISHED state'),
       {
@@ -407,7 +407,7 @@ describe('[4.1] Redshift Data API without a server', () => {
       [
         'A timed-out statement could not be stopped on the server',
         denied,
-        { database: 'stuck', statementId: testMatch.anyOf(String) },
+        { database: 'stuck', driver: 'redshift', statementId: testMatch.anyOf(String) },
       ],
     ]);
     vi.restoreAllMocks();

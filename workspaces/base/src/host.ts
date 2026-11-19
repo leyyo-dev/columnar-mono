@@ -11,6 +11,8 @@ import { ColumnarUnavailableError } from './errors/columnar-unavailable.error.ts
 import { columnars, type ColumnarPoolImpl } from './pool.ts';
 import type { ColumnarBase } from './base.ts';
 
+const log = logger.named('leyyo.columnar.ColumnarHost');
+
 /**
  * How long `ColumnarHost` waits at shutdown for one connection to close before it says so and
  * goes on, in milliseconds: below the 10 s core gives a shutdown hook, so a connection that hangs
@@ -63,9 +65,9 @@ export class ColumnarHost {
     const results = await Promise.allSettled(list.map((d) => this._closeWithin(d, timeoutMs)));
     results.forEach((r, index) => {
       if (r.status === 'rejected') {
-        logger
-          .named(this)
-          .warn('A columnar connection failed to close', r.reason, { database: list[index]?.name });
+        log.warn('A columnar connection failed to close', r.reason, {
+          database: list[index]?.name,
+        });
       }
     });
   }
@@ -94,7 +96,7 @@ export class ColumnarHost {
       if (!wait.isLate) {
         throw e;
       }
-      logger.named(this).warn('A columnar connection failed to close', e, fields);
+      log.warn('A columnar connection failed to close', e, fields);
     });
     try {
       await Promise.race([closed, late]);
@@ -102,12 +104,13 @@ export class ColumnarHost {
       clearTimeout(timer);
     }
     if (wait.isLate) {
-      logger
-        .named(this)
-        .warn('A columnar connection did not close in time; it goes on closing in the background', {
+      log.warn(
+        'A columnar connection did not close in time; it goes on closing in the background',
+        {
           ...fields,
           timeoutMs,
-        });
+        },
+      );
     }
   }
 

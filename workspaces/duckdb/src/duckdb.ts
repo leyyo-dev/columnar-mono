@@ -40,7 +40,7 @@ export class ColumnarDuckdbSetup extends ColumnarSetup<
   ColumnarDuckdbNative
 > {}
 
-const log = logger.named('leyyo.columnar.duckdb');
+const log = logger.named('leyyo.columnar.ColumnarDuckdb');
 
 /** The error types of DuckDB, the start of its messages (`Parser Error: ...`). */
 const TYPES: Readonly<Record<string, ColumnarErrorClass>> = {

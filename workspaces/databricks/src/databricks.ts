@@ -60,7 +60,7 @@ export class ColumnarDatabricksSetup extends ColumnarSetup<
   ColumnarDatabricksNative
 > {}
 
-const log = logger.named('leyyo.columnar.databricks');
+const log = logger.named('leyyo.columnar.ColumnarDatabricks');
 
 /** Single SQLSTATE codes; they win over the classes of their two-letter class. */
 const SQL_STATES: Readonly<Record<string, ColumnarErrorClass>> = {

@@ -7,6 +7,7 @@ import {
   Injectable,
   logger,
   TooManyRequestsError,
+  Logger,
 } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
@@ -356,7 +357,7 @@ describe('[3.7] lost sessions', () => {
         (l) => l.message === 'A lost session of a columnar connection could not be renewed',
       );
       assert.equal(renewal.length, 1);
-      testMatch.same(renewal[0]?.fields, { database: 'main', op: 'execute' });
+      testMatch.same(renewal[0]?.fields, { database: 'main', driver: 'fake', op: 'execute' });
       assert.notEqual(renewal[0]?.error, undefined);
     } finally {
       logger.$testReset();
@@ -415,9 +416,9 @@ describe('[3.8] default limits', () => {
     const off = FakeDatabase.create('off').configure({ cancelTimeoutMs: 0 }).attach();
     assert.equal(off.cancelMs, undefined);
     const warn = vi.fn();
-    vi.spyOn(logger, 'named').mockReturnValue({ warn } as unknown as ReturnType<
-      typeof logger.named
-    >);
+    vi.spyOn(Logger.prototype as unknown as Record<'warn', unknown>, 'warn', 'get').mockReturnValue(
+      warn,
+    );
     const refused = new ColumnarDatabaseError({ database: 'plain', op: 'cancel' });
     try {
       plain.notStopped(refused, { queryId: 'q1' });
@@ -428,7 +429,7 @@ describe('[3.8] default limits', () => {
       [
         'A timed-out statement could not be stopped on the server',
         refused,
-        { database: 'plain', queryId: 'q1' },
+        { database: 'plain', driver: 'fake', queryId: 'q1' },
       ],
     ]);
   });
@@ -443,9 +444,9 @@ describe('[3.9] host close', () => {
     const broken = new ColumnarDatabaseError({ database: 'one', op: 'close' });
     vi.spyOn(one, 'close').mockRejectedValue(broken);
     const warn = vi.fn();
-    vi.spyOn(logger, 'named').mockReturnValue({ warn } as unknown as ReturnType<
-      typeof logger.named
-    >);
+    vi.spyOn(Logger.prototype as unknown as Record<'warn', unknown>, 'warn', 'get').mockReturnValue(
+      warn,
+    );
     try {
       await host.close();
     } finally {

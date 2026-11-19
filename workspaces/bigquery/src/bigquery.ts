@@ -38,7 +38,7 @@ export class ColumnarBigquerySetup extends ColumnarSetup<
   ColumnarBigqueryNative
 > {}
 
-const log = logger.named('leyyo.columnar.bigquery');
+const log = logger.named('leyyo.columnar.ColumnarBigquery');
 
 /** The keys of the client's options that the options of the connection set. */
 const OWN_KEYS = ['projectId', 'apiEndpoint', 'location'] as const;

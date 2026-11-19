@@ -74,7 +74,7 @@ export class ColumnarRedshiftSetup extends ColumnarSetup<
 /** The client of a Redshift connection: pg's pool, or the client of the Data API. */
 export type RedshiftNative = RedshiftPool | RedshiftDataClient;
 
-const log = logger.named('leyyo.columnar.redshift');
+const log = logger.named('leyyo.columnar.ColumnarRedshift');
 
 /** Single SQLSTATE codes; they win over the classes of their two-letter class. */
 const SQL_STATES: Readonly<Record<string, ColumnarErrorClass>> = {

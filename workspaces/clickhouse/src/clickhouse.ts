@@ -50,7 +50,7 @@ export class ColumnarClickhouseSetup extends ColumnarSetup<
   ColumnarClickhouseNative
 > {}
 
-const log = logger.named('leyyo.columnar.clickhouse');
+const log = logger.named('leyyo.columnar.ColumnarClickhouse');
 
 /** The keys of the client's options that the options of the connection set. */
 const OWN_KEYS = ['url', 'username', 'password', 'database'] as const;

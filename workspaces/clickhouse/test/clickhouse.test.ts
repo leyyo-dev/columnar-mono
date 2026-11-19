@@ -6,11 +6,11 @@ import {
   ConfigLoadError,
   DeveloperError,
   envSource,
-  logger,
   registry,
   Sealed,
   sourceHookTool,
   type SourceOpened,
+  Logger,
 } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
@@ -385,9 +385,9 @@ describe('[4.5] stopping a timed-out statement', () => {
 
   test('[4.5.3] a kill that fails is logged as a warning and never reaches the caller', async () => {
     const warn = vi.fn();
-    vi.spyOn(logger, 'named').mockReturnValue({ warn } as unknown as ReturnType<
-      typeof logger.named
-    >);
+    vi.spyOn(Logger.prototype as unknown as Record<'warn', unknown>, 'warn', 'get').mockReturnValue(
+      warn,
+    );
     const db = ColumnarClickhouse.create('stuck')
       .configure({ url: 'http://localhost:8123' })
       .attach();
@@ -399,7 +399,7 @@ describe('[4.5] stopping a timed-out statement', () => {
       [
         'A timed-out statement could not be stopped on the server',
         refused,
-        { database: 'stuck', queryId: testMatch.anyOf(String) },
+        { database: 'stuck', driver: 'clickhouse', queryId: testMatch.anyOf(String) },
       ],
     ]);
   });

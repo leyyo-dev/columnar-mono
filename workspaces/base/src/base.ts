@@ -118,7 +118,7 @@ export interface ColumnarBaseLeyyo<O> {
 
 const NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 
-const log = logger.named('leyyo.columnar');
+const log = logger.named('leyyo.columnar.ColumnarBase');
 
 /** The text of a JSON number that is an integer: no fraction, no exponent. */
 const INTEGER_TEXT = /^-?\d+$/;
@@ -318,6 +318,7 @@ export abstract class ColumnarBase<
       if ((library as Record<string, unknown>)[key] !== undefined) {
         log.warn(`${path}${key} of .native(...) is overridden by the options`, {
           database: this.name,
+          driver: this.tech,
         });
       }
     }
@@ -353,8 +354,9 @@ export abstract class ColumnarBase<
    * on the server. The caller's error stays as it was; a cancel never throws.
    */
   protected warnNotStopped(e: unknown, params: Readonly<Record<string, unknown>>): void {
-    logger.named(this).warn('A timed-out statement could not be stopped on the server', e, {
+    log.warn('A timed-out statement could not be stopped on the server', e, {
       database: this.name,
+      driver: this.tech,
       ...params,
     });
   }
@@ -621,7 +623,7 @@ export abstract class ColumnarBase<
           log.warn(
             'A lost session of a columnar connection could not be renewed',
             this.mapError(e, op),
-            { database: this.name, op },
+            { database: this.name, driver: this.tech, op },
           );
         }
       })();
