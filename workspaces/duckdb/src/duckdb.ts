@@ -145,11 +145,11 @@ export class ColumnarDuckdb extends ColumnarBase<DuckDBConnection, ColumnarDuckd
     }
   }
 
-  /** Creates `leyyo_records` (the key its primary key) when it is missing. */
+  /** Creates `leyyo_columnar_records` (the key its primary key) when it is missing. */
   protected override async prepareRecords(native: DuckDBConnection): Promise<void> {
     await this.run(
       native,
-      'CREATE TABLE IF NOT EXISTS leyyo_records (key VARCHAR PRIMARY KEY, value VARCHAR NOT NULL)',
+      'CREATE TABLE IF NOT EXISTS leyyo_columnar_records (key VARCHAR PRIMARY KEY, value VARCHAR NOT NULL)',
     );
   }
 
@@ -159,7 +159,7 @@ export class ColumnarDuckdb extends ColumnarBase<DuckDBConnection, ColumnarDuckd
   ): Promise<string | undefined> {
     const { rows } = await this.run<{ value: string }>(
       native,
-      'SELECT value FROM leyyo_records WHERE key = ?',
+      'SELECT value FROM leyyo_columnar_records WHERE key = ?',
       [key],
     );
     return rows[0]?.value;
@@ -181,22 +181,22 @@ export class ColumnarDuckdb extends ColumnarBase<DuckDBConnection, ColumnarDuckd
       }
       const { affected } = await this.run(
         native,
-        'INSERT INTO leyyo_records (key, value) VALUES (?, ?) ON CONFLICT DO NOTHING',
+        'INSERT INTO leyyo_columnar_records (key, value) VALUES (?, ?) ON CONFLICT DO NOTHING',
         [key, next],
       );
       return affected === 1;
     }
     const { affected } =
       next === undefined
-        ? await this.run(native, 'DELETE FROM leyyo_records WHERE key = ? AND value = ?', [
+        ? await this.run(native, 'DELETE FROM leyyo_columnar_records WHERE key = ? AND value = ?', [
             key,
             expected,
           ])
-        : await this.run(native, 'UPDATE leyyo_records SET value = ? WHERE key = ? AND value = ?', [
-            next,
-            key,
-            expected,
-          ]);
+        : await this.run(
+            native,
+            'UPDATE leyyo_columnar_records SET value = ? WHERE key = ? AND value = ?',
+            [next, key, expected],
+          );
     return affected === 1;
   }
 

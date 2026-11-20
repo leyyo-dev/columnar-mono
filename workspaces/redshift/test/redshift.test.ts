@@ -482,7 +482,7 @@ describe('[4.1] Redshift Data API without a server', () => {
     const create = sent.find((i) => i.name === 'ExecuteStatementCommand' && i !== sent[0]);
     assert.match(
       (create?.input as { Sql: string }).Sql,
-      /^CREATE TABLE IF NOT EXISTS leyyo_records /,
+      /^CREATE TABLE IF NOT EXISTS leyyo_columnar_records /,
     );
     const batches = sent.filter((i) => i.name === 'BatchExecuteStatementCommand');
     assert.equal(batches.length, 2);
@@ -492,8 +492,11 @@ describe('[4.1] Redshift Data API without a server', () => {
       WorkgroupName: string;
     };
     assert.equal(batch.Sqls.length, 2);
-    assert.equal(batch.Sqls[0], 'LOCK leyyo_records');
-    assert.match(batch.Sqls[1] ?? '', /^INSERT INTO leyyo_records \("key", "value"\) SELECT /);
+    assert.equal(batch.Sqls[0], 'LOCK leyyo_columnar_records');
+    assert.match(
+      batch.Sqls[1] ?? '',
+      /^INSERT INTO leyyo_columnar_records \("key", "value"\) SELECT /,
+    );
     assert.match(batch.Sqls[1] ?? '', /WHERE "key" = :key\) AS c WHERE c\.n = 0$/);
     testMatch.same(batch.Parameters, [
       { name: 'key', value: 'lease:migrate' },
@@ -527,7 +530,7 @@ describe('[4.1] Redshift Data API without a server', () => {
       .slice(2)
       .map((i) => i.input as { Sql: string; Parameters: unknown });
     testMatch.same(statements[0], {
-      Sql: 'UPDATE leyyo_records SET "value" = :next WHERE "key" = :key AND "value" = :expected',
+      Sql: 'UPDATE leyyo_columnar_records SET "value" = :next WHERE "key" = :key AND "value" = :expected',
       Database: 'dev',
       WorkgroupName: 'wg',
       Parameters: [
@@ -538,9 +541,12 @@ describe('[4.1] Redshift Data API without a server', () => {
     });
     assert.equal(
       statements[1]?.Sql,
-      'DELETE FROM leyyo_records WHERE "key" = :key AND "value" = :expected',
+      'DELETE FROM leyyo_columnar_records WHERE "key" = :key AND "value" = :expected',
     );
-    assert.equal(statements[2]?.Sql, 'SELECT "value" FROM leyyo_records WHERE "key" = :key');
+    assert.equal(
+      statements[2]?.Sql,
+      'SELECT "value" FROM leyyo_columnar_records WHERE "key" = :key',
+    );
   });
 });
 

@@ -260,7 +260,7 @@ describe('[3.1] Databricks without a server', () => {
   };
 
   const merge =
-    'MERGE INTO leyyo_records t USING (SELECT ? AS key, ? AS value) s ON t.key = s.key WHEN NOT MATCHED THEN INSERT (key, value) VALUES (s.key, s.value)';
+    'MERGE INTO leyyo_columnar_records t USING (SELECT ? AS key, ? AS value) s ON t.key = s.key WHEN NOT MATCHED THEN INSERT (key, value) VALUES (s.key, s.value)';
   const conflict = (): Error =>
     Object.assign(
       new Error('[DELTA_CONCURRENT_APPEND] Files were added to the root of the table'),
@@ -295,18 +295,24 @@ describe('[3.1] Databricks without a server', () => {
           .map((i) => [i.sql, (i.options as Record<string, unknown>)['ordinalParameters']]),
         [
           [
-            "CREATE TABLE IF NOT EXISTS leyyo_records (key STRING NOT NULL, value STRING NOT NULL) USING DELTA TBLPROPERTIES ('delta.isolationLevel' = 'Serializable', 'delta.enableDeletionVectors' = 'false')",
+            "CREATE TABLE IF NOT EXISTS leyyo_columnar_records (key STRING NOT NULL, value STRING NOT NULL) USING DELTA TBLPROPERTIES ('delta.isolationLevel' = 'Serializable', 'delta.enableDeletionVectors' = 'false')",
             undefined,
           ],
           [merge, ['lease:migrate', 'pod-a']],
           [merge, ['lease:migrate', 'pod-b']],
           [
-            'UPDATE leyyo_records SET value = ? WHERE key = ? AND value = ?',
+            'UPDATE leyyo_columnar_records SET value = ? WHERE key = ? AND value = ?',
             ['pod-b', 'lease:migrate', 'pod-a'],
           ],
-          ['DELETE FROM leyyo_records WHERE key = ? AND value = ?', ['lease:migrate', 'pod-a']],
-          ['DELETE FROM leyyo_records WHERE key = ? AND value = ?', ['lease:migrate', 'pod-b']],
-          ['SELECT value FROM leyyo_records WHERE key = ?', ['lease:migrate']],
+          [
+            'DELETE FROM leyyo_columnar_records WHERE key = ? AND value = ?',
+            ['lease:migrate', 'pod-a'],
+          ],
+          [
+            'DELETE FROM leyyo_columnar_records WHERE key = ? AND value = ?',
+            ['lease:migrate', 'pod-b'],
+          ],
+          ['SELECT value FROM leyyo_columnar_records WHERE key = ?', ['lease:migrate']],
         ],
       );
     } finally {

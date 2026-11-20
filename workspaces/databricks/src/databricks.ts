@@ -221,7 +221,7 @@ export class ColumnarDatabricks extends ColumnarBase<
   }
 
   /**
-   * Creates the Delta table `leyyo_records` when it is missing, with
+   * Creates the Delta table `leyyo_columnar_records` when it is missing, with
    * `delta.isolationLevel = 'Serializable'` and without deletion vectors. Delta has no enforced
    * primary key; `writeRecordIf` relies on its conflict checks instead, and these two properties
    * make them as strict as they go on a table this small: Serializable checks every file another
@@ -232,7 +232,7 @@ export class ColumnarDatabricks extends ColumnarBase<
   protected override async prepareRecords(native: DatabricksSession): Promise<void> {
     await this.run(
       native,
-      "CREATE TABLE IF NOT EXISTS leyyo_records (key STRING NOT NULL, value STRING NOT NULL) USING DELTA TBLPROPERTIES ('delta.isolationLevel' = 'Serializable', 'delta.enableDeletionVectors' = 'false')",
+      "CREATE TABLE IF NOT EXISTS leyyo_columnar_records (key STRING NOT NULL, value STRING NOT NULL) USING DELTA TBLPROPERTIES ('delta.isolationLevel' = 'Serializable', 'delta.enableDeletionVectors' = 'false')",
     );
   }
 
@@ -242,7 +242,7 @@ export class ColumnarDatabricks extends ColumnarBase<
   ): Promise<string | undefined> {
     const { rows } = await this.run<{ value: string }>(
       native,
-      'SELECT value FROM leyyo_records WHERE key = ?',
+      'SELECT value FROM leyyo_columnar_records WHERE key = ?',
       [key],
     );
     return rows[0]?.value;
@@ -275,13 +275,13 @@ export class ColumnarDatabricks extends ColumnarBase<
     const [sql, params] =
       expected === undefined
         ? [
-            'MERGE INTO leyyo_records t USING (SELECT ? AS key, ? AS value) s ON t.key = s.key WHEN NOT MATCHED THEN INSERT (key, value) VALUES (s.key, s.value)',
+            'MERGE INTO leyyo_columnar_records t USING (SELECT ? AS key, ? AS value) s ON t.key = s.key WHEN NOT MATCHED THEN INSERT (key, value) VALUES (s.key, s.value)',
             [key, next],
           ]
         : next === undefined
-          ? ['DELETE FROM leyyo_records WHERE key = ? AND value = ?', [key, expected]]
+          ? ['DELETE FROM leyyo_columnar_records WHERE key = ? AND value = ?', [key, expected]]
           : [
-              'UPDATE leyyo_records SET value = ? WHERE key = ? AND value = ?',
+              'UPDATE leyyo_columnar_records SET value = ? WHERE key = ? AND value = ?',
               [next, key, expected],
             ];
     for (let attempt = 1; ; attempt++) {

@@ -76,7 +76,7 @@ is opened again and a read runs again on it (a write fails once). The SDK writes
 ## Records
 
 `getRecord` and `setRecordIf` (leases and locks across processes, e.g. of `@leyyo/columnar-migrate`)
-keep their values in `leyyo_records (key, value)` in the schema of the connection, created on first
+keep their values in `leyyo_columnar_records (key, value)` in the schema of the connection, created on first
 use. Snowflake enforces no primary key and runs plain `INSERT`s side by side, so a record is taken
 with a `MERGE ... WHEN NOT MATCHED THEN INSERT`, changed with an `UPDATE` and removed with a `DELETE`
 that name the value read: `MERGE`, `UPDATE` and `DELETE` hold the lock of the table, so they run one

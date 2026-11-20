@@ -390,27 +390,30 @@ describe('[3.1] Snowflake without a server', () => {
       native.rows = [{ value: 'pod-b' }];
       assert.equal(await db.getRecord('lease:migrate'), 'pod-b');
       const merge =
-        'MERGE INTO leyyo_records t USING (SELECT ? AS key, ? AS value) s ON t.key = s.key WHEN NOT MATCHED THEN INSERT (key, value) VALUES (s.key, s.value)';
+        'MERGE INTO leyyo_columnar_records t USING (SELECT ? AS key, ? AS value) s ON t.key = s.key WHEN NOT MATCHED THEN INSERT (key, value) VALUES (s.key, s.value)';
       testMatch.same(
         native.statements.map((i) => [i.sqlText, i.binds]),
         [
           ['SELECT 1', undefined],
           [
-            'CREATE TABLE IF NOT EXISTS leyyo_records (key VARCHAR NOT NULL PRIMARY KEY, value VARCHAR NOT NULL)',
+            'CREATE TABLE IF NOT EXISTS leyyo_columnar_records (key VARCHAR NOT NULL PRIMARY KEY, value VARCHAR NOT NULL)',
             undefined,
           ],
           [merge, ['lease:migrate', 'pod-a']],
           [merge, ['lease:migrate', 'pod-b']],
           [
-            'UPDATE leyyo_records SET value = ? WHERE key = ? AND value = ?',
+            'UPDATE leyyo_columnar_records SET value = ? WHERE key = ? AND value = ?',
             ['pod-b', 'lease:migrate', 'pod-a'],
           ],
           [
-            'UPDATE leyyo_records SET value = ? WHERE key = ? AND value = ?',
+            'UPDATE leyyo_columnar_records SET value = ? WHERE key = ? AND value = ?',
             ['pod-c', 'lease:migrate', 'pod-a'],
           ],
-          ['DELETE FROM leyyo_records WHERE key = ? AND value = ?', ['lease:migrate', 'pod-b']],
-          ['SELECT value AS "value" FROM leyyo_records WHERE key = ?', ['lease:migrate']],
+          [
+            'DELETE FROM leyyo_columnar_records WHERE key = ? AND value = ?',
+            ['lease:migrate', 'pod-b'],
+          ],
+          ['SELECT value AS "value" FROM leyyo_columnar_records WHERE key = ?', ['lease:migrate']],
         ],
       );
     } finally {

@@ -162,7 +162,7 @@ or measured. A test plugs the recorder of `testTool.infra()` (`@leyyo/core/testi
 
 ## Records
 
-A record is a small keyed text the driver keeps in a table of its own (`leyyo_records`), for
+A record is a small keyed text the driver keeps in a table of its own (`leyyo_columnar_records`), for
 leases and locks across processes; `@leyyo/columnar-migrate` keeps its history and its lease in
 two of them.
 

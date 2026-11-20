@@ -83,7 +83,7 @@ mapped.
 ## Records
 
 `getRecord` and `setRecordIf` (leases and locks, `@leyyo/columnar-migrate`) keep their values in
-`leyyo_records`, created on first use:
+`leyyo_columnar_records`, created on first use:
 `(key String, epoch UInt64, value Nullable(String), writer String)`, a `MergeTree` ordered by
 `(key, epoch)` with `non_replicated_deduplication_window = 10000`. ClickHouse has no conditional
 update, so every write is a new row: the newest epoch of a key is its value, and a `NULL` value is

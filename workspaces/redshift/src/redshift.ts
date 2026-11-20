@@ -172,19 +172,20 @@ const POOL_TIMEOUT_MS = { connect: 10_000, statement: 300_000 } as const;
 
 /**
  * The statements of the records, in Redshift's SQL, with `:name` placeholders (the Data API's
- * form; a cluster connection gets them as `$1`, `$2`, ...). `leyyo_records` lives in the default
+ * form; a cluster connection gets them as `$1`, `$2`, ...). `leyyo_columnar_records` lives in the default
  * schema (`search_path`).
  */
 const RECORDS_SQL = {
   create:
-    'CREATE TABLE IF NOT EXISTS leyyo_records ("key" VARCHAR(200) NOT NULL, "value" VARCHAR(65535) NOT NULL)',
-  read: 'SELECT "value" FROM leyyo_records WHERE "key" = :key',
-  lock: 'LOCK leyyo_records',
+    'CREATE TABLE IF NOT EXISTS leyyo_columnar_records ("key" VARCHAR(200) NOT NULL, "value" VARCHAR(65535) NOT NULL)',
+  read: 'SELECT "value" FROM leyyo_columnar_records WHERE "key" = :key',
+  lock: 'LOCK leyyo_columnar_records',
   // A count over the table always gives one row, so the insert needs no SELECT without FROM.
   insertIfMissing:
-    'INSERT INTO leyyo_records ("key", "value") SELECT CAST(:key AS VARCHAR(200)), CAST(:value AS VARCHAR(65535)) FROM (SELECT COUNT(*) AS n FROM leyyo_records WHERE "key" = :key) AS c WHERE c.n = 0',
-  update: 'UPDATE leyyo_records SET "value" = :next WHERE "key" = :key AND "value" = :expected',
-  remove: 'DELETE FROM leyyo_records WHERE "key" = :key AND "value" = :expected',
+    'INSERT INTO leyyo_columnar_records ("key", "value") SELECT CAST(:key AS VARCHAR(200)), CAST(:value AS VARCHAR(65535)) FROM (SELECT COUNT(*) AS n FROM leyyo_columnar_records WHERE "key" = :key) AS c WHERE c.n = 0',
+  update:
+    'UPDATE leyyo_columnar_records SET "value" = :next WHERE "key" = :key AND "value" = :expected',
+  remove: 'DELETE FROM leyyo_columnar_records WHERE "key" = :key AND "value" = :expected',
 } as const;
 
 /** A statement of the Data API that failed, for the error's cause. */
@@ -368,7 +369,7 @@ export class ColumnarRedshift extends ColumnarBase<RedshiftNative, ColumnarRedsh
     }
   }
 
-  /** Creates `leyyo_records` in the default schema when it is missing. */
+  /** Creates `leyyo_columnar_records` in the default schema when it is missing. */
   protected override async prepareRecords(native: RedshiftNative): Promise<void> {
     await this.run(native, RECORDS_SQL.create);
   }
@@ -387,7 +388,7 @@ export class ColumnarRedshift extends ColumnarBase<RedshiftNative, ColumnarRedsh
    * one after the other, and one that would build on data another changed meanwhile fails with
    * error 1023 (serializable isolation violation, a `ColumnarConflictError`, so `false`). Redshift
    * enforces no primary key, so a create takes the table first: in one transaction `LOCK
-   * leyyo_records`, then an insert that adds the row only while the key has none. A second taker
+   * leyyo_columnar_records`, then an insert that adds the row only while the key has none. A second taker
    * waits for the lock and then finds the row (`0`, so `false`), or fails with 1023 when its
    * snapshot is older (`false` too). On a cluster connection the transaction runs on one client of
    * the pool; the Data API keeps no transaction over several calls, so there the two statements go

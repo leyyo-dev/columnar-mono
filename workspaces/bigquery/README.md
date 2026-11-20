@@ -67,7 +67,7 @@ column is NULL. `queryTimeoutMs` is the job timeout (5 minutes when missing, non
 
 ## Records
 
-`getRecord` and `setRecordIf` keep their records in `leyyo_records` (`key`, `value`) of the
+`getRecord` and `setRecordIf` keep their records in `leyyo_columnar_records` (`key`, `value`) of the
 connection's default dataset (`dataset`, required for them), created on first use. BigQuery has no
 primary key, so every write is one DML statement whose count of changed rows tells whether it wrote:
 

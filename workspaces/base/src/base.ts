@@ -526,7 +526,7 @@ export abstract class ColumnarBase<
 
   /**
    * The value of a record: a small keyed text the driver keeps in a table of its own
-   * (`leyyo_records`), for leases and locks across processes (`@leyyo/columnar-migrate`);
+   * (`leyyo_columnar_records`), for leases and locks across processes (`@leyyo/columnar-migrate`);
    * `undefined` when there is none.
    * @throws {DeveloperError} `leyyo.columnar.invalid-record-key`,
    * `leyyo.columnar.no-compare-and-set` for a database that cannot write a record atomically
@@ -818,7 +818,7 @@ export abstract class ColumnarBase<
   protected readonly isSessionLost: (e: unknown) => boolean = () => false;
 
   /**
-   * Creates the table of the records when it is missing (`leyyo_records`); once per client, before
+   * Creates the table of the records when it is missing (`leyyo_columnar_records`); once per client, before
    * the first record is read or written. Optional.
    */
   protected prepareRecords?(native: N): Promise<void>;

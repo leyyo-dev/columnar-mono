@@ -189,7 +189,7 @@ export class ColumnarBigquery extends ColumnarBase<BigQuery, ColumnarBigqueryOpt
     await dataset.table(tableId).insert([...rows]);
   }
 
-  /** Creates `leyyo_records` in the default dataset when it is missing. */
+  /** Creates `leyyo_columnar_records` in the default dataset when it is missing. */
   protected override async prepareRecords(native: BigQuery): Promise<void> {
     await this.run(
       native,
@@ -257,7 +257,7 @@ export class ColumnarBigquery extends ColumnarBase<BigQuery, ColumnarBigqueryOpt
   }
 
   /**
-   * `leyyo_records` in the default dataset of the connection, named with it (a statement of a
+   * `leyyo_columnar_records` in the default dataset of the connection, named with it (a statement of a
    * record never depends on the default dataset of the job).
    * @throws {DeveloperError} `leyyo.columnar.bigquery.records-dataset`.
    */
@@ -269,12 +269,12 @@ export class ColumnarBigquery extends ColumnarBase<BigQuery, ColumnarBigqueryOpt
         'BigQuery keeps the records of a connection in its default dataset, and it has none',
         {
           database: this.name,
-          hint: 'getRecord and setRecordIf keep their table, leyyo_records, in the default dataset of the connection.',
+          hint: 'getRecord and setRecordIf keep their table, leyyo_columnar_records, in the default dataset of the connection.',
           fix: `Set the default dataset of the "${this.name}" connection: .configure({ ..., dataset: 'analytics' }) or COLUMNAR_BIGQUERY_DATASET.`,
         },
       );
     }
-    return `\`${dataset.replaceAll('`', '')}.leyyo_records\``;
+    return `\`${dataset.replaceAll('`', '')}.leyyo_columnar_records\``;
   }
 
   protected errorClassOf(e: unknown): ColumnarErrorClass | undefined {

@@ -149,7 +149,7 @@ describe('[3.1] BigQuery without a server', () => {
     const db = ColumnarBigquery.create().configure({}).attach();
     const serialize = Object.assign(
       new Error(
-        'Could not serialize access to table leyyo:suite.leyyo_records due to concurrent update',
+        'Could not serialize access to table leyyo:suite.leyyo_columnar_records due to concurrent update',
       ),
       { code: 400, errors: [{ reason: 'invalidQuery', message: 'Could not serialize access' }] },
     );
@@ -202,7 +202,7 @@ describe('[3.1] BigQuery without a server', () => {
         ['CREATE', 'MERGE', 'MERGE', 'UPDATE', 'DELETE', 'SELECT'],
       );
       const merge = sent[2]?.query ?? '';
-      assert.ok(merge.includes('MERGE `ops.leyyo_records`'), merge);
+      assert.ok(merge.includes('MERGE `ops.leyyo_columnar_records`'), merge);
       assert.ok(merge.includes('THEN DELETE'), merge);
       assert.ok(merge.includes('WHEN NOT MATCHED THEN INSERT'), merge);
       testMatch.same(sent[2]?.params, { key: 'lease:migrate', next: 'pod-a' });

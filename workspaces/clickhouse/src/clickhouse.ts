@@ -215,7 +215,7 @@ export class ColumnarClickhouse extends ColumnarBase<ClickHouseClient, ColumnarC
   }
 
   /**
-   * Creates `leyyo_records` when it is missing. ClickHouse has no conditional update, so a record
+   * Creates `leyyo_columnar_records` when it is missing. ClickHouse has no conditional update, so a record
    * is a history of rows, one per write: `(key, epoch, value, writer)`, the newest epoch the value
    * and a `NULL` value a removed record. Insert deduplication is the compare-and-set: the table
    * keeps the tokens of its last 10 000 inserts (`non_replicated_deduplication_window`), and an
@@ -227,7 +227,7 @@ export class ColumnarClickhouse extends ColumnarBase<ClickHouseClient, ColumnarC
   protected override async prepareRecords(native: ClickHouseClient): Promise<void> {
     await this.run(
       native,
-      'CREATE TABLE IF NOT EXISTS leyyo_records (key String, epoch UInt64, value Nullable(String), writer String) ' +
+      'CREATE TABLE IF NOT EXISTS leyyo_columnar_records (key String, epoch UInt64, value Nullable(String), writer String) ' +
         'ENGINE = MergeTree ORDER BY (key, epoch) SETTINGS non_replicated_deduplication_window = 10000',
     );
   }
@@ -266,7 +266,7 @@ export class ColumnarClickhouse extends ColumnarBase<ClickHouseClient, ColumnarC
     const queryId = randomUUID();
     await this._stoppable(native, queryId, () =>
       native.insert({
-        table: 'leyyo_records',
+        table: 'leyyo_columnar_records',
         values: [{ key, epoch: epoch.toString(), value: next ?? null, writer }],
         format: 'JSONEachRow',
         query_id: queryId,
@@ -280,7 +280,7 @@ export class ColumnarClickhouse extends ColumnarBase<ClickHouseClient, ColumnarC
     );
     const { rows } = await this.run<{ writer: string }>(
       native,
-      'SELECT writer FROM leyyo_records WHERE key = {key:String} AND epoch = {epoch:UInt64} ' +
+      'SELECT writer FROM leyyo_columnar_records WHERE key = {key:String} AND epoch = {epoch:UInt64} ' +
         'ORDER BY writer LIMIT 1',
       { key, epoch: epoch.toString() },
     );
@@ -300,7 +300,7 @@ export class ColumnarClickhouse extends ColumnarBase<ClickHouseClient, ColumnarC
     // `.native(...)` turns it off: both are read.
     const { rows } = await this.run<{ epoch: string | number; value: string | null }>(
       native,
-      'SELECT epoch, value FROM leyyo_records WHERE key = {key:String} ' +
+      'SELECT epoch, value FROM leyyo_columnar_records WHERE key = {key:String} ' +
         'ORDER BY epoch DESC, writer ASC LIMIT 1',
       { key },
     );

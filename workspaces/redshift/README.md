@@ -101,10 +101,10 @@ minutes without it or with `0`; the check of `connect` waits at most 30 seconds.
 
 ## Records
 
-`getRecord` and `setRecordIf` keep their records in `leyyo_records` (`key`, `value`) of the default
+`getRecord` and `setRecordIf` keep their records in `leyyo_columnar_records` (`key`, `value`) of the default
 schema, created on first use. Every write is one statement whose count of changed rows tells
 whether it wrote; a change or a removal is an `UPDATE` / `DELETE` with `key = ... AND value = ...`.
-Redshift enforces no primary key, so a create runs in one transaction: `LOCK leyyo_records`, then
+Redshift enforces no primary key, so a create runs in one transaction: `LOCK leyyo_columnar_records`, then
 an `INSERT ... SELECT` that adds the row only while the key has none. A second taker waits for the
 lock and finds the row, or fails with error 1023 (serializable isolation violation), which is a
 `ColumnarConflictError` and so `false`. On a cluster connection the transaction runs on one client

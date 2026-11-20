@@ -82,7 +82,7 @@ which loses precision beyond 2^53: select such a column as `CAST(id AS STRING)` 
 ## Records
 
 `getRecord` and `setRecordIf` (leases and locks across processes, e.g. of `@leyyo/columnar-migrate`)
-keep their values in the Delta table `leyyo_records (key, value)` of the session's catalog and
+keep their values in the Delta table `leyyo_columnar_records (key, value)` of the session's catalog and
 schema, created on first use with `delta.isolationLevel = 'Serializable'` and without deletion
 vectors. Delta enforces no key; its optimistic concurrency does the work: a record is taken with a
 `MERGE ... WHEN NOT MATCHED THEN INSERT`, which reads the table, so of two takers of a key the
@@ -90,7 +90,7 @@ second fails with a `DELTA_CONCURRENT_*` conflict (a blind `INSERT` would not); 
 an `UPDATE` and removed with a `DELETE` that name the value read, and `num_affected_rows` says
 whether it was written. A conflict (SQLSTATE `2D521`) is `ColumnarConflictError`; `setRecordIf`
 runs the statement again up to 4 times on the new snapshot, since another key or a compaction may
-have caused it, and answers `false` when it conflicts every time. A `leyyo_records` created by hand
+have caused it, and answers `false` when it conflicts every time. A `leyyo_columnar_records` created by hand
 needs the same two table properties.
 
 <!-- lists:start -->

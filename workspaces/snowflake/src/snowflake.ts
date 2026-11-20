@@ -173,13 +173,13 @@ export class ColumnarSnowflake extends ColumnarBase<Connection, ColumnarSnowflak
   }
 
   /**
-   * Creates `leyyo_records` in the schema of the connection when it is missing. Its primary key is
+   * Creates `leyyo_columnar_records` in the schema of the connection when it is missing. Its primary key is
    * only informational: Snowflake does not enforce it, so `writeRecordIf` never relies on it.
    */
   protected override async prepareRecords(native: Connection): Promise<void> {
     await this.run(
       native,
-      'CREATE TABLE IF NOT EXISTS leyyo_records (key VARCHAR NOT NULL PRIMARY KEY, value VARCHAR NOT NULL)',
+      'CREATE TABLE IF NOT EXISTS leyyo_columnar_records (key VARCHAR NOT NULL PRIMARY KEY, value VARCHAR NOT NULL)',
     );
   }
 
@@ -190,7 +190,7 @@ export class ColumnarSnowflake extends ColumnarBase<Connection, ColumnarSnowflak
     // Quoted, so the column comes back lowercase rather than as Snowflake's uppercased VALUE.
     const { rows } = await this.run<{ value: string }>(
       native,
-      'SELECT value AS "value" FROM leyyo_records WHERE key = ?',
+      'SELECT value AS "value" FROM leyyo_columnar_records WHERE key = ?',
       [key],
     );
     return rows[0]?.value;
@@ -220,22 +220,22 @@ export class ColumnarSnowflake extends ColumnarBase<Connection, ColumnarSnowflak
       }
       const { affected } = await this.run(
         native,
-        'MERGE INTO leyyo_records t USING (SELECT ? AS key, ? AS value) s ON t.key = s.key WHEN NOT MATCHED THEN INSERT (key, value) VALUES (s.key, s.value)',
+        'MERGE INTO leyyo_columnar_records t USING (SELECT ? AS key, ? AS value) s ON t.key = s.key WHEN NOT MATCHED THEN INSERT (key, value) VALUES (s.key, s.value)',
         [key, next],
       );
       return affected === 1;
     }
     const { affected } =
       next === undefined
-        ? await this.run(native, 'DELETE FROM leyyo_records WHERE key = ? AND value = ?', [
+        ? await this.run(native, 'DELETE FROM leyyo_columnar_records WHERE key = ? AND value = ?', [
             key,
             expected,
           ])
-        : await this.run(native, 'UPDATE leyyo_records SET value = ? WHERE key = ? AND value = ?', [
-            next,
-            key,
-            expected,
-          ]);
+        : await this.run(
+            native,
+            'UPDATE leyyo_columnar_records SET value = ? WHERE key = ? AND value = ?',
+            [next, key, expected],
+          );
     return affected === 1;
   }
 
