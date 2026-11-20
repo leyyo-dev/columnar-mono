@@ -3,6 +3,7 @@ import { logger, type HookSet } from '@leyyo/core';
 import {
   ColumnarAuthenticationError,
   ColumnarBase,
+  ColumnarConflictError,
   ColumnarQueryError,
   ColumnarQuotaError,
   ColumnarSetup,
@@ -64,6 +65,8 @@ const log = logger.named('leyyo.columnar.ColumnarDatabricks');
 
 /** Single SQLSTATE codes; they win over the classes of their two-letter class. */
 const SQL_STATES: Readonly<Record<string, ColumnarErrorClass>> = {
+  // The SQLSTATE of Delta's write conflicts (DELTA_CONCURRENT_APPEND, ..._DELETE_READ, ...).
+  '2D521': ColumnarConflictError,
   '42501': ColumnarAuthenticationError,
   '57014': ColumnarTimeoutError,
 };
@@ -119,6 +122,20 @@ interface DatabricksSchema {
 }
 
 const SQL_STATE = /^[0-9A-Z]{5}$/;
+
+/**
+ * A write conflict of Delta's optimistic concurrency, by its error class (`[DELTA_CONCURRENT_APPEND]`,
+ * `[DELTA_CONCURRENT_DELETE_READ]`, `[DELTA_CONCURRENT_TRANSACTION]`, `[DELTA_METADATA_CHANGED]`,
+ * ...) or by the name of its exception in older runtimes (`ConcurrentAppendException`, ...).
+ */
+const DELTA_CONFLICT =
+  /\[DELTA_(CONCURRENT_[A-Z_]+|METADATA_CHANGED|PROTOCOL_CHANGED)\]|Concurrent(Append|DeleteRead|DeleteDelete|Transaction|Write)Exception|MetadataChangedException|ProtocolChangedException/;
+
+/** How many times a record is written when Delta stops it for a conflict. */
+const RECORD_ATTEMPTS = 4;
+
+/** The wait before writing a record again after a conflict, times the attempt. */
+const RECORD_RETRY_MS = 50;
 
 /** Messages of a session that is gone, of the driver and of the server. */
 const SESSION_LOST = /session was closed or has expired|invalid sessionhandle/i;
@@ -204,6 +221,103 @@ export class ColumnarDatabricks extends ColumnarBase<
   }
 
   /**
+   * Creates the Delta table `leyyo_records` when it is missing, with
+   * `delta.isolationLevel = 'Serializable'` and without deletion vectors. Delta has no enforced
+   * primary key; `writeRecordIf` relies on its conflict checks instead, and these two properties
+   * make them as strict as they go on a table this small: Serializable checks every file another
+   * transaction added against what the statement read (WriteSerializable lets blind appends
+   * through), and without deletion vectors Databricks checks conflicts by file, not row by row
+   * (row-level concurrency resolves some concurrent changes instead of failing them).
+   */
+  protected override async prepareRecords(native: DatabricksSession): Promise<void> {
+    await this.run(
+      native,
+      "CREATE TABLE IF NOT EXISTS leyyo_records (key STRING NOT NULL, value STRING NOT NULL) USING DELTA TBLPROPERTIES ('delta.isolationLevel' = 'Serializable', 'delta.enableDeletionVectors' = 'false')",
+    );
+  }
+
+  protected override async readRecord(
+    native: DatabricksSession,
+    key: string,
+  ): Promise<string | undefined> {
+    const { rows } = await this.run<{ value: string }>(
+      native,
+      'SELECT value FROM leyyo_records WHERE key = ?',
+      [key],
+    );
+    return rows[0]?.value;
+  }
+
+  /**
+   * One statement each, atomic through Delta's optimistic concurrency: a statement reads a
+   * snapshot of the table and commits only when no transaction that committed in between changed
+   * what it read; otherwise it fails with a `DELTA_CONCURRENT_*` conflict and writes nothing. A
+   * record is created with a `MERGE` (`WHEN NOT MATCHED THEN INSERT`), which reads the table, so of
+   * two that insert the same key the second fails (a blind `INSERT` reads nothing and would not);
+   * it is changed with an `UPDATE` and removed with a `DELETE` that name the value read.
+   * `num_affected_rows` of the answer says whether it was written.
+   *
+   * A conflict says only that another statement touched the table at the same time, maybe for
+   * another key or a compaction, so the statement runs again, up to `RECORD_ATTEMPTS` times: it
+   * did not commit, and run again it reads the new snapshot, so a taker that lost the race finds
+   * the key and writes nothing. A conflict on the last attempt reaches the base, which turns it
+   * into `false`.
+   */
+  protected override async writeRecordIf(
+    native: DatabricksSession,
+    key: string,
+    expected: string | undefined,
+    next: string | undefined,
+  ): Promise<boolean> {
+    if (expected === undefined && next === undefined) {
+      return (await this.readRecord(native, key)) === undefined;
+    }
+    const [sql, params] =
+      expected === undefined
+        ? [
+            'MERGE INTO leyyo_records t USING (SELECT ? AS key, ? AS value) s ON t.key = s.key WHEN NOT MATCHED THEN INSERT (key, value) VALUES (s.key, s.value)',
+            [key, next],
+          ]
+        : next === undefined
+          ? ['DELETE FROM leyyo_records WHERE key = ? AND value = ?', [key, expected]]
+          : [
+              'UPDATE leyyo_records SET value = ? WHERE key = ? AND value = ?',
+              [next, key, expected],
+            ];
+    for (let attempt = 1; ; attempt++) {
+      try {
+        const { affected } = await this.run(native, sql, params);
+        return affected === 1;
+      } catch (e) {
+        if (attempt >= RECORD_ATTEMPTS || !this._isDeltaConflict(e)) {
+          throw e;
+        }
+        await new Promise((resolve) => setTimeout(resolve, RECORD_RETRY_MS * attempt));
+      }
+    }
+  }
+
+  /** Whether an error is a write conflict of Delta: its SQLSTATE `2D521`, its class or name. */
+  private _isDeltaConflict(e: unknown): boolean {
+    if (typeof e !== 'object' || e === null) {
+      return false;
+    }
+    if (this._sqlStateOf(e) === '2D521') {
+      return true;
+    }
+    const texts = [
+      'message' in e ? e.message : undefined,
+      'response' in e && typeof e.response === 'object' && e.response !== null
+        ? [
+            'errorMessage' in e.response ? e.response.errorMessage : undefined,
+            'displayMessage' in e.response ? e.response.displayMessage : undefined,
+          ]
+        : [],
+    ].flat();
+    return texts.some((t) => typeof t === 'string' && DELTA_CONFLICT.test(t));
+  }
+
+  /**
    * A table name quoted part by part (Databricks names are not case-sensitive, quoted or not), so
    * nothing in it can change the statement.
    */
@@ -253,6 +367,9 @@ export class ColumnarDatabricks extends ColumnarBase<
     }
     if (name === 'RetryError') {
       return ColumnarUnavailableError;
+    }
+    if (this._isDeltaConflict(e)) {
+      return ColumnarConflictError;
     }
     const state = this._sqlStateOf(e);
     if (state !== undefined && SQL_STATE.test(state)) {

@@ -4,6 +4,7 @@
     "ColumnarAuthenticationError": "Columnar database {{database}} refused the credentials or a right ({{op}})",
     "ColumnarTimeoutError": "Columnar database {{database}} did not finish the statement in time ({{op}})",
     "ColumnarQuotaError": "Columnar database {{database}} refused the statement: a limit was reached ({{op}})",
+    "ColumnarConflictError": "Columnar database {{database}} stopped the statement for a conflict ({{op}})",
     "ColumnarQueryError": "Columnar database {{database}} could not run the statement ({{op}})",
     "ColumnarDatabaseError": "Columnar database {{database}} failed ({{op}})"
   }

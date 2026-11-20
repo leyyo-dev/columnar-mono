@@ -2,6 +2,7 @@ import { DeveloperError, type HookSet } from '@leyyo/core';
 import {
   ColumnarAuthenticationError,
   ColumnarBase,
+  ColumnarConflictError,
   ColumnarQueryError,
   ColumnarQuotaError,
   ColumnarSetup,
@@ -67,6 +68,9 @@ const SERVER_CODES: Readonly<Record<string, ColumnarErrorClass>> = {
   '000604': ColumnarTimeoutError, // statement canceled
   '000630': ColumnarTimeoutError, // statement or warehouse timeout
   '003001': ColumnarAuthenticationError, // insufficient privileges
+  // A statement that waited for the lock of a table another transaction holds and gave up (too
+  // many statements waiting for it): another writer of the same table at the same time.
+  '000625': ColumnarConflictError,
 };
 
 /** SQLSTATE classes, the first two characters, and single codes. */
@@ -166,6 +170,73 @@ export class ColumnarSnowflake extends ColumnarBase<Connection, ColumnarSnowflak
     return updated !== undefined && updated >= 0
       ? { rows: [], affected: updated }
       : { rows: rows as R[] };
+  }
+
+  /**
+   * Creates `leyyo_records` in the schema of the connection when it is missing. Its primary key is
+   * only informational: Snowflake does not enforce it, so `writeRecordIf` never relies on it.
+   */
+  protected override async prepareRecords(native: Connection): Promise<void> {
+    await this.run(
+      native,
+      'CREATE TABLE IF NOT EXISTS leyyo_records (key VARCHAR NOT NULL PRIMARY KEY, value VARCHAR NOT NULL)',
+    );
+  }
+
+  protected override async readRecord(
+    native: Connection,
+    key: string,
+  ): Promise<string | undefined> {
+    // Quoted, so the column comes back lowercase rather than as Snowflake's uppercased VALUE.
+    const { rows } = await this.run<{ value: string }>(
+      native,
+      'SELECT value AS "value" FROM leyyo_records WHERE key = ?',
+      [key],
+    );
+    return rows[0]?.value;
+  }
+
+  /**
+   * One statement each, atomic through Snowflake's table locks. Snowflake enforces no primary key,
+   * and plain `INSERT`s only add micro-partitions, so they run side by side and two takers would
+   * both add a row. `UPDATE`, `DELETE` and `MERGE` (also a `MERGE` that only inserts) take the lock
+   * of the table and run one after the other: the second `MERGE` reads the table once the first
+   * committed, finds the key and inserts nothing. A record is therefore created with a `MERGE`
+   * (`WHEN NOT MATCHED THEN INSERT`), changed with an `UPDATE` and removed with a `DELETE` that
+   * name the value read; the count of rows the statement changed (the SDK's sum of its "number of
+   * rows inserted / updated / deleted") says whether it was written. A statement that gives up
+   * waiting for the lock (`000625`) is a `ColumnarConflictError`, which the base turns into
+   * `false`.
+   */
+  protected override async writeRecordIf(
+    native: Connection,
+    key: string,
+    expected: string | undefined,
+    next: string | undefined,
+  ): Promise<boolean> {
+    if (expected === undefined) {
+      if (next === undefined) {
+        return (await this.readRecord(native, key)) === undefined;
+      }
+      const { affected } = await this.run(
+        native,
+        'MERGE INTO leyyo_records t USING (SELECT ? AS key, ? AS value) s ON t.key = s.key WHEN NOT MATCHED THEN INSERT (key, value) VALUES (s.key, s.value)',
+        [key, next],
+      );
+      return affected === 1;
+    }
+    const { affected } =
+      next === undefined
+        ? await this.run(native, 'DELETE FROM leyyo_records WHERE key = ? AND value = ?', [
+            key,
+            expected,
+          ])
+        : await this.run(native, 'UPDATE leyyo_records SET value = ? WHERE key = ? AND value = ?', [
+            next,
+            key,
+            expected,
+          ]);
+    return affected === 1;
   }
 
   /**

@@ -4,6 +4,7 @@ import { config, ConfigLoadError, DeveloperError, envSource, registry, Sealed } 
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   ColumnarAuthenticationError,
+  ColumnarConflictError,
   ColumnarDatabaseError,
   ColumnarQueryError,
   ColumnarQuotaError,
@@ -77,11 +78,24 @@ class FakeConnection {
   /** The error of the next connect; `null` (success) by default. */
   connectError: Error | null = null;
   isDestroyed = false;
+  /**
+   * The answer of a statement by its text, over `rows` and `updated`: the count of the rows it
+   * changed, or an error it fails with.
+   */
+  answer?: (
+    sqlText: string,
+  ) => { updated?: number | undefined; error?: Error | undefined } | undefined;
 
   execute(options: StatementOption): void {
     this.statements.push(options);
+    const answer = this.answer?.(options.sqlText);
+    if (answer?.error !== undefined) {
+      options.complete?.(answer.error as never, {} as never, undefined);
+      return;
+    }
+    const updated = answer?.updated ?? this.updated;
     const statement = {
-      getNumUpdatedRows: () => this.updated,
+      getNumUpdatedRows: () => updated,
       getColumns: () =>
         this.columns.map((c) => ({
           getName: () => c.name,
@@ -135,6 +149,7 @@ describe('[3.1] Snowflake without a server', () => {
       [error({ code: 390100, sqlState: '08004' }), ColumnarAuthenticationError],
       [error({ code: '000630', sqlState: '57014' }), ColumnarTimeoutError],
       [error({ code: '000606', sqlState: '57P03' }), ColumnarUnavailableError],
+      [error({ code: '000625', sqlState: '57014' }), ColumnarConflictError],
       [error({ code: 401001 }), ColumnarUnavailableError],
       [error({ code: 409008 }), ColumnarQueryError],
       [error({ response: { statusCode: 429 } }), ColumnarQuotaError],
@@ -354,6 +369,81 @@ describe('[3.1] Snowflake without a server', () => {
       assert.equal(e, unreadable);
       return true;
     });
+  });
+  test('[3.1.13] records: creates the table once, takes a missing record with MERGE, changes and removes it by the value read', async () => {
+    const db = ColumnarSnowflake.create().configure({ account: 'x' }).attach();
+    const native = new FakeConnection();
+    // Taken once, then refused (the row is there); changed and removed by the value read.
+    const counts = [1, 0, 1, 0, 1];
+    native.answer = (sql) =>
+      /^(MERGE|UPDATE|DELETE)/.test(sql) ? { updated: counts.shift() } : undefined;
+    const create = vi
+      .spyOn(snowflake, 'createConnection')
+      .mockReturnValue(native as unknown as Connection);
+    try {
+      await db.connect();
+      assert.equal(await db.setRecordIf('lease:migrate', undefined, 'pod-a'), true);
+      assert.equal(await db.setRecordIf('lease:migrate', undefined, 'pod-b'), false);
+      assert.equal(await db.setRecordIf('lease:migrate', 'pod-a', 'pod-b'), true);
+      assert.equal(await db.setRecordIf('lease:migrate', 'pod-a', 'pod-c'), false);
+      assert.equal(await db.setRecordIf('lease:migrate', 'pod-b', undefined), true);
+      native.rows = [{ value: 'pod-b' }];
+      assert.equal(await db.getRecord('lease:migrate'), 'pod-b');
+      const merge =
+        'MERGE INTO leyyo_records t USING (SELECT ? AS key, ? AS value) s ON t.key = s.key WHEN NOT MATCHED THEN INSERT (key, value) VALUES (s.key, s.value)';
+      testMatch.same(
+        native.statements.map((i) => [i.sqlText, i.binds]),
+        [
+          ['SELECT 1', undefined],
+          [
+            'CREATE TABLE IF NOT EXISTS leyyo_records (key VARCHAR NOT NULL PRIMARY KEY, value VARCHAR NOT NULL)',
+            undefined,
+          ],
+          [merge, ['lease:migrate', 'pod-a']],
+          [merge, ['lease:migrate', 'pod-b']],
+          [
+            'UPDATE leyyo_records SET value = ? WHERE key = ? AND value = ?',
+            ['pod-b', 'lease:migrate', 'pod-a'],
+          ],
+          [
+            'UPDATE leyyo_records SET value = ? WHERE key = ? AND value = ?',
+            ['pod-c', 'lease:migrate', 'pod-a'],
+          ],
+          ['DELETE FROM leyyo_records WHERE key = ? AND value = ?', ['lease:migrate', 'pod-b']],
+          ['SELECT value AS "value" FROM leyyo_records WHERE key = ?', ['lease:migrate']],
+        ],
+      );
+    } finally {
+      create.mockRestore();
+    }
+  });
+
+  test('[3.1.14] records: a statement that gave up waiting for the lock of the table is not written; other errors reach the caller', async () => {
+    const db = ColumnarSnowflake.create().configure({ account: 'x' }).attach();
+    const native = new FakeConnection();
+    let failure: Error | undefined;
+    native.answer = (sql) => (sql.startsWith('MERGE') ? { error: failure } : undefined);
+    const create = vi
+      .spyOn(snowflake, 'createConnection')
+      .mockReturnValue(native as unknown as Connection);
+    try {
+      await db.connect();
+      failure = Object.assign(new Error('the number of waiters for this lock exceeds'), {
+        code: '000625',
+        sqlState: '57014',
+      });
+      assert.equal(await db.setRecordIf('lease:migrate', undefined, 'pod-a'), false);
+      failure = Object.assign(new Error('Insufficient privileges'), {
+        code: '003001',
+        sqlState: '42501',
+      });
+      await assert.rejects(
+        db.setRecordIf('lease:migrate', undefined, 'pod-a'),
+        ColumnarAuthenticationError,
+      );
+    } finally {
+      create.mockRestore();
+    }
   });
 });
 

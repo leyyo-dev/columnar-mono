@@ -12,6 +12,7 @@ export {
   type ColumnarRow,
 } from './base.ts';
 export { ColumnarAuthenticationError } from './errors/columnar-authentication.error.ts';
+export { ColumnarConflictError } from './errors/columnar-conflict.error.ts';
 export { ColumnarDatabaseError } from './errors/columnar-database.error.ts';
 export { ColumnarQueryError } from './errors/columnar-query.error.ts';
 export { ColumnarQuotaError } from './errors/columnar-quota.error.ts';

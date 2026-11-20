@@ -19,7 +19,9 @@ Out of scope, for good or for now:
 
 - **Environment variables.** The application reads its config and passes the values; no package
   reads `process.env`.
-- **Query builders, ORMs, migrations.**
+- **Query builders, ORMs.** Migrations came later (2026-11-20) as a package of their own,
+  `@leyyo/columnar-migrate` on `@leyyo/migrate`, over the records of the base (`getRecord`,
+  `setRecordIf`).
 - **Streams, async jobs as objects, result pages, cost reports.** The application uses `native`
   (see `todo.md`).
 - **Metrics, health endpoints, ping loops.**

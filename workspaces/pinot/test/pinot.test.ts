@@ -224,6 +224,19 @@ describe('[3.1] Pinot without a server', () => {
     assert.equal(await optionsOf({ queryTimeoutMs: 0, timeoutMs: 0 }), undefined);
     assert.equal(await optionsOf({ timeoutMs: 2000 }), undefined);
   });
+
+  test('[3.1.10] records are refused: Pinot has no conditional write, so a lease cannot be taken atomically', async () => {
+    const fake = FakeProvider.create(SELECT_ONE).client({ timeoutMs: 1000 }).attach();
+    const db = ColumnarPinot.create().configure({ url: 'http://pinot:8099' }).attach();
+    await db.connect();
+    const sent = fake.sent.length;
+    const refused = (e: unknown): boolean =>
+      e instanceof DeveloperError && e.code === 'leyyo.columnar.no-compare-and-set';
+    await assert.rejects(db.setRecordIf('lease:migrate', undefined, 'pod-a'), refused);
+    await assert.rejects(db.getRecord('lease:migrate'), refused);
+    // Refused before a statement reaches the server.
+    assert.equal(fake.sent.length, sent);
+  });
 });
 
 describe('[4.1] config', () => {

@@ -302,6 +302,19 @@ describe('[3.1] Druid without a server', () => {
     }
     limits.mockRestore();
   });
+
+  test('[3.1.13] records are refused: Druid has no conditional write, so a lease cannot be taken atomically', async () => {
+    const fake = FakeProvider.create(SELECT_ONE).client({ timeoutMs: 1000 }).attach();
+    const db = ColumnarDruid.create().configure({ url: 'http://druid:8888' }).attach();
+    await db.connect();
+    const sent = fake.sent.length;
+    const refused = (e: unknown): boolean =>
+      e instanceof DeveloperError && e.code === 'leyyo.columnar.no-compare-and-set';
+    await assert.rejects(db.setRecordIf('lease:migrate', undefined, 'pod-a'), refused);
+    await assert.rejects(db.getRecord('lease:migrate'), refused);
+    // Refused before a statement reaches the server.
+    assert.equal(fake.sent.length, sent);
+  });
 });
 
 describe('[4.1] config', () => {

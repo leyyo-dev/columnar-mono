@@ -3,6 +3,7 @@ import { strict as assert } from 'node:assert';
 import { testMatch } from '@leyyo/core/testing';
 import {
   ColumnarAuthenticationError,
+  ColumnarConflictError,
   ColumnarDatabaseError,
   ColumnarQueryError,
   ColumnarQuotaError,
@@ -19,6 +20,7 @@ describe('[2.1] en texts', () => {
     const errors = texts['leyyo.columnar.error'] ?? {};
     const classes = [
       ColumnarAuthenticationError,
+      ColumnarConflictError,
       ColumnarDatabaseError,
       ColumnarQueryError,
       ColumnarQuotaError,

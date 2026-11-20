@@ -80,6 +80,21 @@ kill that fails is logged as a warning, and the caller's error stays as it is.
 `native` is the ClickHouse client; the client logs nothing of its own, its errors reach the caller
 mapped.
 
+## Records
+
+`getRecord` and `setRecordIf` (leases and locks, `@leyyo/columnar-migrate`) keep their values in
+`leyyo_records`, created on first use:
+`(key String, epoch UInt64, value Nullable(String), writer String)`, a `MergeTree` ordered by
+`(key, epoch)` with `non_replicated_deduplication_window = 10000`. ClickHouse has no conditional
+update, so every write is a new row: the newest epoch of a key is its value, and a `NULL` value is
+a removed record. `setRecordIf` reads the newest row (epoch `E`), and when it holds the expected
+value inserts epoch `E + 1` with the deduplication token `<key>:<E + 1>` (`insert_deduplicate = 1`,
+`async_insert = 0`) and a writer id of its own. The server checks and stores the token under the
+lock of the table's parts, so of the writers that read `E` only the first insert lands; the others
+are dropped as duplicates, and the writer of the row of `E + 1` says who won. KeeperMap (a
+key-value table with conditional writes) is not used: it needs `keeper_map_path_prefix` on the
+server. Old epochs stay in the table; they may be pruned later.
+
 <!-- lists:start -->
 
 ## Environment variables

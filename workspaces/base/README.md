@@ -160,6 +160,27 @@ The package never depends on `@leyyo/app-infra`: when the application imports it
 itself into these contracts, runs the checks and serves the metrics; without it nothing is checked
 or measured. A test plugs the recorder of `testTool.infra()` (`@leyyo/core/testing`) instead.
 
+## Records
+
+A record is a small keyed text the driver keeps in a table of its own (`leyyo_records`), for
+leases and locks across processes; `@leyyo/columnar-migrate` keeps its history and its lease in
+two of them.
+
+```ts
+const taken = await db.setRecordIf('lease:nightly-rollup', undefined, `${pod}|${until}`);
+const holder = await db.getRecord('lease:nightly-rollup');
+```
+
+- `setRecordIf(key, expected, next)` writes only while the record holds `expected` (`undefined`:
+  while it is missing), atomically; `next` `undefined` removes it. A conflict of the database
+  (`ColumnarConflictError`) is `false`, as a value that differs is.
+- Keys are letters, digits and `:._-`, at most 200 characters (`leyyo.columnar.invalid-record-key`).
+- Each driver writes atomically in its own way: one statement on DuckDB's one connection, insert
+  deduplication on ClickHouse, a `MERGE` and an `UPDATE` / `DELETE` counted by their rows on
+  Snowflake, BigQuery, Redshift and Databricks (with their conflicts as `false`).
+- Druid and Pinot have none (`leyyo.columnar.no-compare-and-set`).
+- The shared suite checks them (`[n.5] records`, `records: false` for a driver without them).
+
 ## Testing without a server
 
 The memory implementation of the columnar base (the leyyo rule `prv.6.8`) is DuckDB in memory,
@@ -189,6 +210,7 @@ The error classes the package defines.
 | Error                         | Extends                   | Message                                                                            |
 | ----------------------------- | ------------------------- | ---------------------------------------------------------------------------------- |
 | `ColumnarAuthenticationError` | `BaseError`               | Columnar database {{database}} refused the credentials or a right ({{op}})         |
+| `ColumnarConflictError`       | `ConflictError`           | Columnar database {{database}} stopped the statement for a conflict ({{op}})       |
 | `ColumnarDatabaseError`       | `BaseError`               | Columnar database {{database}} failed ({{op}})                                     |
 | `ColumnarQueryError`          | `BaseError`               | Columnar database {{database}} could not run the statement ({{op}})                |
 | `ColumnarQuotaError`          | `TooManyRequestsError`    | Columnar database {{database}} refused the statement: a limit was reached ({{op}}) |
@@ -199,18 +221,20 @@ The error classes the package defines.
 
 The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
 
-| Code                             | Message                                                                         |
-| -------------------------------- | ------------------------------------------------------------------------------- |
-| `leyyo.columnar.attached`        | This columnar setup is already attached; create a new one                       |
-| `leyyo.columnar.duplicate-name`  | A columnar connection of this name is already attached                          |
-| `leyyo.columnar.invalid-name`    | A columnar connection name is kebab-case                                        |
-| `leyyo.columnar.missing-options` | A columnar setup needs .configure(...) before .attach()                         |
-| `leyyo.columnar.no-insert`       | This columnar database loads rows only through its own ingestion                |
-| `leyyo.columnar.no-params`       | This columnar database takes no parameters; write the values into the statement |
-| `leyyo.columnar.not-found`       | No columnar connection of this name                                             |
-| `leyyo.columnar.not-open`        | The native client exists once the connection is open                            |
-| `leyyo.columnar.repeated-option` | .${method}() can be called once on a columnar setup                             |
-| `leyyo.columnar.wrong-class`     | The columnar connection of this name is of another class                        |
+| Code                                | Message                                                                         |
+| ----------------------------------- | ------------------------------------------------------------------------------- |
+| `leyyo.columnar.attached`           | This columnar setup is already attached; create a new one                       |
+| `leyyo.columnar.duplicate-name`     | A columnar connection of this name is already attached                          |
+| `leyyo.columnar.invalid-name`       | A columnar connection name is kebab-case                                        |
+| `leyyo.columnar.invalid-record-key` | Invalid record key: ${key}                                                      |
+| `leyyo.columnar.missing-options`    | A columnar setup needs .configure(...) before .attach()                         |
+| `leyyo.columnar.no-compare-and-set` | ${tech} (${name}) cannot write a record atomically                              |
+| `leyyo.columnar.no-insert`          | This columnar database loads rows only through its own ingestion                |
+| `leyyo.columnar.no-params`          | This columnar database takes no parameters; write the values into the statement |
+| `leyyo.columnar.not-found`          | No columnar connection of this name                                             |
+| `leyyo.columnar.not-open`           | The native client exists once the connection is open                            |
+| `leyyo.columnar.repeated-option`    | .${method}() can be called once on a columnar setup                             |
+| `leyyo.columnar.wrong-class`        | The columnar connection of this name is of another class                        |
 
 ## Literals
 

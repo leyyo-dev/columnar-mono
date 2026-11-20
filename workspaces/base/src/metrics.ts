@@ -1,7 +1,8 @@
 import { metricFactory, testResets, type MetricCounter, type MetricHistogram } from '@leyyo/core';
 
 /** An operation of a columnar connection that is measured. */
-export type ColumnarOperation = 'connect' | 'execute' | 'insert' | 'ping';
+export type ColumnarOperation =
+  'connect' | 'execute' | 'insert' | 'ping' | 'get-record' | 'set-record';
 
 /** How an operation ended. */
 export type OperationResult = 'ok' | 'error';

@@ -1,4 +1,5 @@
 import {
+  BatchExecuteStatementCommand,
   CancelStatementCommand,
   DescribeStatementCommand,
   ExecuteStatementCommand,
@@ -12,6 +13,7 @@ import { DeveloperError, logger, type BaseError, type HookSet } from '@leyyo/cor
 import {
   ColumnarAuthenticationError,
   ColumnarBase,
+  ColumnarConflictError,
   ColumnarDatabaseError,
   ColumnarQueryError,
   ColumnarQuotaError,
@@ -78,6 +80,8 @@ const log = logger.named('leyyo.columnar.ColumnarRedshift');
 
 /** Single SQLSTATE codes; they win over the classes of their two-letter class. */
 const SQL_STATES: Readonly<Record<string, ColumnarErrorClass>> = {
+  '40001': ColumnarConflictError,
+  '40P01': ColumnarConflictError,
   '42501': ColumnarAuthenticationError,
   '57014': ColumnarTimeoutError,
   '57P01': ColumnarUnavailableError,
@@ -117,8 +121,19 @@ const AWS_ERRORS: Readonly<Record<string, ColumnarErrorClass>> = {
   TimeoutError: ColumnarTimeoutError,
 };
 
+/**
+ * Messages of a statement stopped for another transaction on the same table: Redshift's error
+ * 1023 comes with the SQLSTATE `XX000` of any internal error, so the message tells it.
+ */
+const CONFLICT_MESSAGES = [
+  /serializable isolation violation/i,
+  /could not serialize access/i,
+  /deadlock detected/i,
+];
+
 /** Messages of a failed statement of the Data API, which has no code. */
 const STATEMENT_MESSAGES: readonly [RegExp, ColumnarErrorClass][] = [
+  ...CONFLICT_MESSAGES.map((i): [RegExp, ColumnarErrorClass] => [i, ColumnarConflictError]),
   [/permission denied|not authorized|password authentication failed/i, ColumnarAuthenticationError],
   [/out of memory|disk full|too many/i, ColumnarQuotaError],
   [/cancel|timeout|timed out/i, ColumnarTimeoutError],
@@ -154,6 +169,23 @@ const DATA_TIMEOUT_MS = { statement: 300_000, connect: 30_000 } as const;
  * They only stop waiting forever on a dead server; `0` in the options turns one off.
  */
 const POOL_TIMEOUT_MS = { connect: 10_000, statement: 300_000 } as const;
+
+/**
+ * The statements of the records, in Redshift's SQL, with `:name` placeholders (the Data API's
+ * form; a cluster connection gets them as `$1`, `$2`, ...). `leyyo_records` lives in the default
+ * schema (`search_path`).
+ */
+const RECORDS_SQL = {
+  create:
+    'CREATE TABLE IF NOT EXISTS leyyo_records ("key" VARCHAR(200) NOT NULL, "value" VARCHAR(65535) NOT NULL)',
+  read: 'SELECT "value" FROM leyyo_records WHERE "key" = :key',
+  lock: 'LOCK leyyo_records',
+  // A count over the table always gives one row, so the insert needs no SELECT without FROM.
+  insertIfMissing:
+    'INSERT INTO leyyo_records ("key", "value") SELECT CAST(:key AS VARCHAR(200)), CAST(:value AS VARCHAR(65535)) FROM (SELECT COUNT(*) AS n FROM leyyo_records WHERE "key" = :key) AS c WHERE c.n = 0',
+  update: 'UPDATE leyyo_records SET "value" = :next WHERE "key" = :key AND "value" = :expected',
+  remove: 'DELETE FROM leyyo_records WHERE "key" = :key AND "value" = :expected',
+} as const;
 
 /** A statement of the Data API that failed, for the error's cause. */
 interface StatementFailure {
@@ -336,6 +368,115 @@ export class ColumnarRedshift extends ColumnarBase<RedshiftNative, ColumnarRedsh
     }
   }
 
+  /** Creates `leyyo_records` in the default schema when it is missing. */
+  protected override async prepareRecords(native: RedshiftNative): Promise<void> {
+    await this.run(native, RECORDS_SQL.create);
+  }
+
+  protected override async readRecord(
+    native: RedshiftNative,
+    key: string,
+  ): Promise<string | undefined> {
+    const { rows } = await this._runRecord<{ value: string }>(native, RECORDS_SQL.read, { key });
+    return rows[0]?.value;
+  }
+
+  /**
+   * One statement each, whose count of changed rows tells whether it wrote. A change or a removal
+   * compares the value in its `WHERE` (`UPDATE`, `DELETE`); Redshift runs the writers of one table
+   * one after the other, and one that would build on data another changed meanwhile fails with
+   * error 1023 (serializable isolation violation, a `ColumnarConflictError`, so `false`). Redshift
+   * enforces no primary key, so a create takes the table first: in one transaction `LOCK
+   * leyyo_records`, then an insert that adds the row only while the key has none. A second taker
+   * waits for the lock and then finds the row (`0`, so `false`), or fails with 1023 when its
+   * snapshot is older (`false` too). On a cluster connection the transaction runs on one client of
+   * the pool; the Data API keeps no transaction over several calls, so there the two statements go
+   * as one `BatchExecuteStatement`, which runs them as a single transaction, and the count of the
+   * insert comes from its second sub-statement.
+   */
+  protected override async writeRecordIf(
+    native: RedshiftNative,
+    key: string,
+    expected: string | undefined,
+    next: string | undefined,
+  ): Promise<boolean> {
+    if (expected === undefined) {
+      if (next === undefined) {
+        return (await this.readRecord(native, key)) === undefined;
+      }
+      return (await this._createRecord(native, key, next)) === 1;
+    }
+    const { affected } =
+      next === undefined
+        ? await this._runRecord(native, RECORDS_SQL.remove, { key, expected })
+        : await this._runRecord(native, RECORDS_SQL.update, { key, expected, next });
+    return affected === 1;
+  }
+
+  /** Inserts a record while its key has none, under the lock of the table; the rows inserted. */
+  private async _createRecord(native: RedshiftNative, key: string, value: string): Promise<number> {
+    if (native instanceof RedshiftDataClient) {
+      const { affected } = await this._runData(
+        native,
+        [RECORDS_SQL.lock, RECORDS_SQL.insertIfMissing],
+        [
+          { name: 'key', value: key },
+          { name: 'value', value },
+        ],
+        'set-record',
+      );
+      return affected ?? 0;
+    }
+    const positional = this._positional(RECORDS_SQL.insertIfMissing, { key, value });
+    const client = await native.connect();
+    let isBroken = false;
+    try {
+      await client.query('BEGIN');
+      try {
+        await client.query(RECORDS_SQL.lock);
+        const result = await client.query(positional.sql, positional.values);
+        await client.query('COMMIT');
+        return result.rowCount ?? 0;
+      } catch (e) {
+        await client.query('ROLLBACK').catch(() => {
+          isBroken = true;
+        });
+        throw e;
+      }
+    } catch (e) {
+      isBroken ||= this.errorClassOf(e) === ColumnarUnavailableError;
+      throw e;
+    } finally {
+      // A client whose rollback failed or whose connection broke is dropped, never reused.
+      client.release(isBroken ? true : undefined);
+    }
+  }
+
+  /** Runs a statement of the records written with `:name` placeholders, in the mode's form. */
+  private _runRecord<R>(
+    native: RedshiftNative,
+    sql: string,
+    values: Readonly<Record<string, string>>,
+  ): Promise<ColumnarResult<R>> {
+    if (native instanceof RedshiftDataClient) {
+      return this.run<R>(native, sql, values);
+    }
+    const positional = this._positional(sql, values);
+    return this.run<R>(native, positional.sql, positional.values);
+  }
+
+  /** A statement with `:name` placeholders as `$1`, `$2`, ... and the values in their order. */
+  private _positional(
+    sql: string,
+    values: Readonly<Record<string, string>>,
+  ): { sql: string; values: string[] } {
+    const names = Object.keys(values);
+    return {
+      sql: sql.replace(/:([a-z]+)/g, (_, name: string) => `$${String(names.indexOf(name) + 1)}`),
+      values: names.map((n) => values[n] ?? ''),
+    };
+  }
+
   protected errorClassOf(e: unknown): ColumnarErrorClass | undefined {
     if (typeof e !== 'object' || e === null) {
       return undefined;
@@ -344,6 +485,9 @@ export class ColumnarRedshift extends ColumnarBase<RedshiftNative, ColumnarRedsh
     const byName = name === undefined ? undefined : AWS_ERRORS[name];
     if (byName !== undefined) {
       return byName;
+    }
+    if (e instanceof Error && CONFLICT_MESSAGES.some((i) => i.test(e.message))) {
+      return ColumnarConflictError;
     }
     const code = 'code' in e && typeof e.code === 'string' ? e.code : undefined;
     if (code !== undefined && SQL_STATE.test(code)) {
@@ -373,10 +517,13 @@ export class ColumnarRedshift extends ColumnarBase<RedshiftNative, ColumnarRedsh
     return result.rowCount === null ? { rows: [] } : { rows: [], affected: result.rowCount };
   }
 
-  /** Runs one statement through the Data API and waits for it. */
+  /**
+   * Runs one statement through the Data API and waits for it; several statements go as one
+   * `BatchExecuteStatement`, a single transaction, and give the count of the last one.
+   */
   private async _runData<R>(
     native: RedshiftDataClient,
-    sql: string,
+    sql: string | readonly string[],
     parameters: SqlParameter[] | undefined,
     op: string,
   ): Promise<ColumnarResult<R>> {
@@ -387,25 +534,31 @@ export class ColumnarRedshift extends ColumnarBase<RedshiftNative, ColumnarRedsh
       op === 'connect'
         ? Math.min(given ?? DATA_TIMEOUT_MS.connect, DATA_TIMEOUT_MS.connect)
         : (given ?? DATA_TIMEOUT_MS.statement);
-    const { Id: id } = await native.send(
-      new ExecuteStatementCommand({
-        Sql: sql,
-        Database: data.database,
-        ...(data.workgroupName === undefined ? {} : { WorkgroupName: data.workgroupName }),
-        ...(data.clusterIdentifier === undefined
-          ? {}
-          : { ClusterIdentifier: data.clusterIdentifier }),
-        ...(data.secretArn === undefined ? {} : { SecretArn: data.secretArn }),
-        ...(data.dbUser === undefined ? {} : { DbUser: data.dbUser }),
-        ...(parameters === undefined || parameters.length === 0 ? {} : { Parameters: parameters }),
-      }),
-    );
+    const target = {
+      Database: data.database,
+      ...(data.workgroupName === undefined ? {} : { WorkgroupName: data.workgroupName }),
+      ...(data.clusterIdentifier === undefined
+        ? {}
+        : { ClusterIdentifier: data.clusterIdentifier }),
+      ...(data.secretArn === undefined ? {} : { SecretArn: data.secretArn }),
+      ...(data.dbUser === undefined ? {} : { DbUser: data.dbUser }),
+      ...(parameters === undefined || parameters.length === 0 ? {} : { Parameters: parameters }),
+    };
+    const isBatch = typeof sql !== 'string';
+    const { Id: id } =
+      typeof sql === 'string'
+        ? await native.send(new ExecuteStatementCommand({ Sql: sql, ...target }))
+        : await native.send(new BatchExecuteStatementCommand({ Sqls: [...sql], ...target }));
     const started = Date.now();
     let waitMs = data.pollIntervalMs ?? 100;
     for (;;) {
       const status = await native.send(new DescribeStatementCommand({ Id: id }));
       switch (status.Status) {
         case 'FINISHED':
+          if (isBatch) {
+            const rows = status.SubStatements?.at(-1)?.ResultRows;
+            return rows === undefined || rows < 0 ? { rows: [] } : { rows: [], affected: rows };
+          }
           if (status.HasResultSet === true) {
             return { rows: await this._resultOf<R>(native, id ?? '') };
           }

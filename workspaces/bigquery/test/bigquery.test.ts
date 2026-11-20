@@ -4,6 +4,7 @@ import { config, DeveloperError, envSource, registry, Sealed } from '@leyyo/core
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   ColumnarAuthenticationError,
+  ColumnarConflictError,
   ColumnarDatabaseError,
   ColumnarQueryError,
   ColumnarQuotaError,
@@ -57,6 +58,12 @@ describe.skipIf(options === undefined)('[2] BigQuery', () => {
         : {
             '3.1': 'the emulator gives jobInternalError for every wrong statement',
             '3.2': 'the emulator gives jobInternalError for every wrong statement',
+            ...Object.fromEntries(
+              ['5.1', '5.2', '5.3', '5.4'].map((id) => [
+                id,
+                'the emulator gives no count of the rows a DML statement changed, so no write of a record can tell it wrote; its MERGE also takes only a table as the source',
+              ]),
+            ),
           },
   });
 });
@@ -136,6 +143,94 @@ describe('[3.1] BigQuery without a server', () => {
     ).run(native, 'SELECT id, name FROM t');
     testMatch.same(result.rows, [{ id: '9007199254740993', name: 'a' }]);
     assert.equal(JSON.stringify(result.rows), '[{"id":"9007199254740993","name":"a"}]');
+  });
+
+  test('[3.1.5] a statement stopped for a concurrent update is a conflict, before its reason', () => {
+    const db = ColumnarBigquery.create().configure({}).attach();
+    const serialize = Object.assign(
+      new Error(
+        'Could not serialize access to table leyyo:suite.leyyo_records due to concurrent update',
+      ),
+      { code: 400, errors: [{ reason: 'invalidQuery', message: 'Could not serialize access' }] },
+    );
+    assert.ok(db.mapError(serialize) instanceof ColumnarConflictError);
+    const inner = Object.assign(new Error('failed'), {
+      code: 400,
+      errors: [
+        {
+          reason: 'invalidQuery',
+          message: 'Transaction is aborted due to concurrent update against table t',
+        },
+      ],
+    });
+    assert.ok(db.mapError(inner) instanceof ColumnarConflictError);
+  });
+
+  test('[3.1.6] records: a MERGE that is a mutating statement creates, UPDATE and DELETE compare the value; the count tells', async () => {
+    const sent: { query: string; params?: unknown }[] = [];
+    const counts = [undefined, '1', '0', '1', '0', undefined];
+    vi.spyOn(bigquery.BigQuery.prototype, 'createQueryJob').mockImplementation(((query: {
+      query: string;
+      params?: unknown;
+    }) => {
+      sent.push({ query: query.query, params: query.params });
+      const affected = sent.length === 1 ? undefined : counts.shift();
+      const rows = query.query.startsWith('SELECT `value`') ? [{ value: 'pod-a' }] : [];
+      return Promise.resolve([
+        {
+          getQueryResults: () =>
+            Promise.resolve([
+              rows,
+              null,
+              affected === undefined ? {} : { numDmlAffectedRows: affected },
+            ]),
+        },
+      ]);
+    }) as never);
+    const db = ColumnarBigquery.create()
+      .configure({ projectId: 'p', apiEndpoint: 'http://localhost:1', dataset: 'ops' })
+      .attach();
+    try {
+      await db.connect();
+      assert.equal(await db.setRecordIf('lease:migrate', undefined, 'pod-a'), true);
+      assert.equal(await db.setRecordIf('lease:migrate', undefined, 'pod-b'), false);
+      assert.equal(await db.setRecordIf('lease:migrate', 'pod-a', 'pod-b'), true);
+      assert.equal(await db.setRecordIf('lease:migrate', 'pod-a', undefined), false);
+      assert.equal(await db.getRecord('lease:migrate'), 'pod-a');
+      testMatch.same(
+        sent.slice(1).map((i) => i.query.split(' ')[0]),
+        ['CREATE', 'MERGE', 'MERGE', 'UPDATE', 'DELETE', 'SELECT'],
+      );
+      const merge = sent[2]?.query ?? '';
+      assert.ok(merge.includes('MERGE `ops.leyyo_records`'), merge);
+      assert.ok(merge.includes('THEN DELETE'), merge);
+      assert.ok(merge.includes('WHEN NOT MATCHED THEN INSERT'), merge);
+      testMatch.same(sent[2]?.params, { key: 'lease:migrate', next: 'pod-a' });
+      testMatch.same(sent[4]?.params, { key: 'lease:migrate', expected: 'pod-a', next: 'pod-b' });
+      testMatch.same(sent[5]?.params, { key: 'lease:migrate', expected: 'pod-a' });
+    } finally {
+      vi.restoreAllMocks();
+      await db.close();
+    }
+  });
+
+  test('[3.1.7] records need the default dataset of the connection', async () => {
+    vi.spyOn(bigquery.BigQuery.prototype, 'createQueryJob').mockResolvedValue([
+      { getQueryResults: () => Promise.resolve([[], null, {}]) },
+    ] as never);
+    const db = ColumnarBigquery.create()
+      .configure({ projectId: 'p', apiEndpoint: 'http://localhost:1' })
+      .attach();
+    try {
+      await db.connect();
+      await assert.rejects(
+        db.getRecord('lease:migrate'),
+        testMatch.error({ code: 'leyyo.columnar.bigquery.records-dataset' }),
+      );
+    } finally {
+      vi.restoreAllMocks();
+      await db.close();
+    }
   });
 });
 

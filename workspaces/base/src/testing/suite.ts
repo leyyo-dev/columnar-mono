@@ -39,6 +39,11 @@ export interface ColumnarSuiteTarget {
    * reason; for emulators that differ from the real service. They are skipped.
    */
   readonly gaps?: Readonly<Record<string, string>>;
+  /**
+   * Whether the driver writes records (`getRecord`, `setRecordIf`); `false` for a database that
+   * cannot write one atomically (Druid, Pinot): the suite then checks that it refuses them.
+   */
+  readonly records?: boolean;
 }
 
 /**
@@ -152,6 +157,82 @@ export function columnarSuite(file: number, target: ColumnarSuiteTarget): void {
         await assert.rejects(other.execute(dialect.selectAll(table)), ColumnarUnavailableError);
         await assert.rejects(other.insert(table, [{ id: 9, name: 'x' }]), ColumnarUnavailableError);
         assert.throws(() => other.native, DeveloperError);
+      },
+    );
+  });
+
+  describe(`[${n}.5] records`, () => {
+    // The lease of a migration run of Velo's sales warehouse, under a key of this run only.
+    const key = (name: string): string => `suite:${suffix}:${name}`;
+    const hasRecords = target.records !== false;
+    /** `test` for a driver with records, skipped for a gap or a driver without them. */
+    const at = (id: string): typeof vitestTest =>
+      hasRecords ? test(id) : (vitestTest.skip as typeof vitestTest);
+
+    at('5.1')(
+      `[${n}.5.1] a missing record is written once; a second taker is refused`,
+      async () => {
+        const lease = key('lease-1');
+        assert.equal(await db.getRecord(lease), undefined);
+        assert.equal(await db.setRecordIf(lease, undefined, 'pod-a'), true);
+        assert.equal(await db.setRecordIf(lease, undefined, 'pod-b'), false);
+        assert.equal(await db.getRecord(lease), 'pod-a');
+        assert.equal(await db.setRecordIf(lease, 'pod-a', undefined), true);
+      },
+    );
+
+    at('5.2')(
+      `[${n}.5.2] a record is written from the value read; a stale value is refused`,
+      async () => {
+        const lease = key('lease-2');
+        await db.setRecordIf(lease, undefined, 'pod-a|100');
+        assert.equal(await db.setRecordIf(lease, 'pod-a|100', 'pod-b|200'), true);
+        assert.equal(await db.setRecordIf(lease, 'pod-a|100', 'pod-c|300'), false);
+        assert.equal(await db.getRecord(lease), 'pod-b|200');
+        assert.equal(await db.setRecordIf(lease, 'pod-b|200', undefined), true);
+      },
+    );
+
+    at('5.3')(`[${n}.5.3] a record is removed only while it holds the value`, async () => {
+      const lease = key('lease-3');
+      await db.setRecordIf(lease, undefined, 'pod-a');
+      assert.equal(await db.setRecordIf(lease, 'pod-b', undefined), false);
+      assert.equal(await db.getRecord(lease), 'pod-a');
+      assert.equal(await db.setRecordIf(lease, 'pod-a', undefined), true);
+      assert.equal(await db.getRecord(lease), undefined);
+      assert.equal(await db.setRecordIf(lease, 'pod-a', undefined), false);
+      assert.equal(await db.setRecordIf(lease, undefined, 'pod-c'), true);
+      assert.equal(await db.getRecord(lease), 'pod-c');
+      await db.setRecordIf(lease, 'pod-c', undefined);
+    });
+
+    at('5.4')(`[${n}.5.4] of many takers at once, one wins`, async () => {
+      const lease = key('lease-4');
+      const won = await Promise.all(
+        ['pod-a', 'pod-b', 'pod-c', 'pod-d'].map((pod) => db.setRecordIf(lease, undefined, pod)),
+      );
+      assert.equal(won.filter((w) => w).length, 1);
+      const holder = await db.getRecord(lease);
+      assert.ok(holder !== undefined);
+      await db.setRecordIf(lease, holder, undefined);
+    });
+
+    at('5.5')(`[${n}.5.5] a key that is no plain text is a developer error`, async () => {
+      await assert.rejects(
+        db.getRecord('lease 1'),
+        (e: unknown) =>
+          e instanceof DeveloperError && e.code === 'leyyo.columnar.invalid-record-key',
+      );
+    });
+
+    (hasRecords ? vitestTest.skip : vitestTest)(
+      `[${n}.5.6] a database without records refuses them`,
+      async () => {
+        await assert.rejects(
+          db.setRecordIf(key('lease-6'), undefined, 'pod-a'),
+          (e: unknown) =>
+            e instanceof DeveloperError && e.code === 'leyyo.columnar.no-compare-and-set',
+        );
       },
     );
   });

@@ -65,6 +65,23 @@ column is NULL. `queryTimeoutMs` is the job timeout (5 minutes when missing, non
 
 <!-- lists:start -->
 
+## Records
+
+`getRecord` and `setRecordIf` keep their records in `leyyo_records` (`key`, `value`) of the
+connection's default dataset (`dataset`, required for them), created on first use. BigQuery has no
+primary key, so every write is one DML statement whose count of changed rows tells whether it wrote:
+
+- a change or a removal is an `UPDATE` / `DELETE` with `key = @key AND value = @expected`;
+- a create is a `MERGE` that inserts when the key is not matched and has a `WHEN MATCHED` clause
+  that never fires. That clause makes it a mutating statement: a plain `INSERT` (or a `MERGE` with
+  only an `INSERT` clause) never conflicts, so two takers could both insert. Mutating statements on
+  one table are queued; of two that ran at once, the later fails with "Could not serialize access
+  ... due to concurrent update" (`ColumnarConflictError`, so `false`) or is run again by BigQuery and
+  finds the key.
+
+The BigQuery emulator gives no count of changed rows, so records are tested there only as far as
+the key check goes.
+
 ## Environment variables
 
 | Key                                  | Type                 | Default    | Secret | Aliases                |
@@ -85,9 +102,10 @@ The package defines no error classes.
 
 The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
 
-| Code                                 | Message                                                                                           |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------- |
-| `leyyo.columnar.bigquery.table-name` | A BigQuery table is `dataset.table` or `project.dataset.table`, or `table` with a default dataset |
+| Code                                      | Message                                                                                           |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `leyyo.columnar.bigquery.records-dataset` | BigQuery keeps the records of a connection in its default dataset, and it has none                |
+| `leyyo.columnar.bigquery.table-name`      | A BigQuery table is `dataset.table` or `project.dataset.table`, or `table` with a default dataset |
 
 ## Literals
 

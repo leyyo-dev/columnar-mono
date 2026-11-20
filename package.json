@@ -30,7 +30,8 @@
     "workspaces/redshift",
     "workspaces/databricks",
     "workspaces/druid",
-    "workspaces/pinot"
+    "workspaces/pinot",
+    "workspaces/migrate"
   ],
   "engines": {
     "node": ">=26"

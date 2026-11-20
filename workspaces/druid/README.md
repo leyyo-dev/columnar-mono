@@ -76,6 +76,8 @@ client sends no correlation id; credentials only from `tokenProvider` (a bearer 
 and `password` (the cluster's basic security; `basicAuth` in the options, `{ user, password }` or
 a function, to give them late, and it wins over them), never a token and Basic auth together.
 
+Druid has no `UPDATE` or conditional write over its query API, so it keeps no records: `getRecord` and `setRecordIf` throw the developer error `leyyo.columnar.no-compare-and-set` (keep leases and migrations of a Druid cluster elsewhere).
+
 <!-- lists:start -->
 
 ## Environment variables

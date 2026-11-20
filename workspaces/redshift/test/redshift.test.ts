@@ -12,6 +12,7 @@ import {
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   ColumnarAuthenticationError,
+  ColumnarConflictError,
   ColumnarDatabaseError,
   ColumnarQueryError,
   ColumnarQuotaError,
@@ -90,6 +91,7 @@ describe.skipIf(!hasData)('[3] Redshift Data API', () => {
 });
 
 const {
+  BatchExecuteStatementCommand,
   CancelStatementCommand,
   DescribeStatementCommand,
   ExecuteStatementCommand,
@@ -102,6 +104,8 @@ interface FakeStatement {
   readonly statuses: string[];
   readonly error?: string;
   readonly resultRows?: number;
+  /** The counts of the sub-statements of a batch. */
+  readonly subRows?: number[];
   readonly pages?: { names: string[]; records: Record<string, unknown>[][] }[];
 }
 
@@ -131,7 +135,10 @@ function fakeDataApi(
     if (command instanceof CancelStatementCommand && cancel !== undefined) {
       return cancel();
     }
-    if (command instanceof ExecuteStatementCommand) {
+    if (
+      command instanceof ExecuteStatementCommand ||
+      command instanceof BatchExecuteStatementCommand
+    ) {
       current = statements.shift();
       polls = 0;
       return Promise.resolve({ Id: `id-${String(sent.length)}` });
@@ -145,6 +152,9 @@ function fakeDataApi(
         HasResultSet: current?.pages !== undefined,
         ...(current?.error === undefined ? {} : { Error: current.error }),
         ...(current?.resultRows === undefined ? {} : { ResultRows: current.resultRows }),
+        ...(current?.subRows === undefined
+          ? {}
+          : { SubStatements: current.subRows.map((rows) => ({ ResultRows: rows })) }),
       });
     }
     if (command instanceof GetStatementResultCommand) {
@@ -457,6 +467,81 @@ describe('[4.1] Redshift Data API without a server', () => {
       false,
     );
   });
+
+  test('[4.1.14] a record is created by one batch, LOCK then the insert while the key is missing; the count of the insert tells', async () => {
+    const { sent } = fakeDataApi([
+      { statuses: ['FINISHED'], pages: [] },
+      { statuses: ['FINISHED'], resultRows: 0 },
+      { statuses: ['STARTED', 'FINISHED'], subRows: [0, 1] },
+      { statuses: ['FINISHED'], subRows: [0, 0] },
+    ]);
+    const db = ColumnarRedshift.create().configure(DATA).attach();
+    await db.connect();
+    assert.equal(await db.setRecordIf('lease:migrate', undefined, "pod-a's"), true);
+    assert.equal(await db.setRecordIf('lease:migrate', undefined, 'pod-b'), false);
+    const create = sent.find((i) => i.name === 'ExecuteStatementCommand' && i !== sent[0]);
+    assert.match(
+      (create?.input as { Sql: string }).Sql,
+      /^CREATE TABLE IF NOT EXISTS leyyo_records /,
+    );
+    const batches = sent.filter((i) => i.name === 'BatchExecuteStatementCommand');
+    assert.equal(batches.length, 2);
+    const batch = batches[0]?.input as {
+      Sqls: string[];
+      Parameters: unknown;
+      WorkgroupName: string;
+    };
+    assert.equal(batch.Sqls.length, 2);
+    assert.equal(batch.Sqls[0], 'LOCK leyyo_records');
+    assert.match(batch.Sqls[1] ?? '', /^INSERT INTO leyyo_records \("key", "value"\) SELECT /);
+    assert.match(batch.Sqls[1] ?? '', /WHERE "key" = :key\) AS c WHERE c\.n = 0$/);
+    testMatch.same(batch.Parameters, [
+      { name: 'key', value: 'lease:migrate' },
+      { name: 'value', value: "pod-a's" },
+    ]);
+    assert.equal(batch.WorkgroupName, 'wg');
+  });
+
+  test('[4.1.15] a record is changed and removed by one statement that compares the value; read by its key', async () => {
+    const { sent } = fakeDataApi([
+      { statuses: ['FINISHED'], pages: [] },
+      { statuses: ['FINISHED'], resultRows: 0 },
+      { statuses: ['FINISHED'], resultRows: 1 },
+      { statuses: ['FINISHED'], resultRows: 0 },
+      { statuses: ['FINISHED'], pages: [{ names: ['value'], records: [[{ stringValue: 'b' }]] }] },
+      {
+        statuses: ['FAILED'],
+        error:
+          'ERROR: 1023 DETAIL: Serializable isolation violation on table - 100, transactions forming the cycle are: 1, 2',
+      },
+    ]);
+    const db = ColumnarRedshift.create().configure(DATA).attach();
+    await db.connect();
+    assert.equal(await db.setRecordIf('lease:migrate', 'a', 'b'), true);
+    assert.equal(await db.setRecordIf('lease:migrate', 'a', undefined), false);
+    assert.equal(await db.getRecord('lease:migrate'), 'b');
+    // A conflict of the database is no write.
+    assert.equal(await db.setRecordIf('lease:migrate', 'b', 'c'), false);
+    const statements = sent
+      .filter((i) => i.name === 'ExecuteStatementCommand')
+      .slice(2)
+      .map((i) => i.input as { Sql: string; Parameters: unknown });
+    testMatch.same(statements[0], {
+      Sql: 'UPDATE leyyo_records SET "value" = :next WHERE "key" = :key AND "value" = :expected',
+      Database: 'dev',
+      WorkgroupName: 'wg',
+      Parameters: [
+        { name: 'key', value: 'lease:migrate' },
+        { name: 'expected', value: 'a' },
+        { name: 'next', value: 'b' },
+      ],
+    });
+    assert.equal(
+      statements[1]?.Sql,
+      'DELETE FROM leyyo_records WHERE "key" = :key AND "value" = :expected',
+    );
+    assert.equal(statements[2]?.Sql, 'SELECT "value" FROM leyyo_records WHERE "key" = :key');
+  });
 });
 
 describe('[4.2] Redshift errors', () => {
@@ -495,6 +580,25 @@ describe('[4.2] Redshift errors', () => {
       .attach();
     assert.equal(db.mode, 'cluster');
     await assert.rejects(db.connect(), ColumnarUnavailableError);
+  });
+
+  test('[4.2.3] a serialization failure is a conflict: SQLSTATE 40001 and 40P01, Redshift error 1023 by its message', () => {
+    const db = ColumnarRedshift.create().configure({ host: 'localhost', database: 'dev' }).attach();
+    const error = (message: string, fields: Record<string, unknown>): Error =>
+      Object.assign(new Error(message), fields);
+    const cases = [
+      error('could not serialize access due to concurrent update', { code: '40001' }),
+      error('deadlock detected', { code: '40P01' }),
+      error('1023', { code: 'XX000' }),
+      error('ERROR: 1023 DETAIL: Serializable isolation violation on table - 100', {
+        code: 'XX000',
+      }),
+    ];
+    assert.ok(db.mapError(cases[0]) instanceof ColumnarConflictError);
+    assert.ok(db.mapError(cases[1]) instanceof ColumnarConflictError);
+    assert.ok(db.mapError(cases[3]) instanceof ColumnarConflictError);
+    // A bare internal error stays one.
+    assert.ok(db.mapError(cases[2]) instanceof ColumnarDatabaseError);
   });
 });
 

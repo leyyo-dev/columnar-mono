@@ -3,6 +3,7 @@ import { BigQuery, type BigQueryOptions, type Query } from '@google-cloud/bigque
 import {
   ColumnarAuthenticationError,
   ColumnarBase,
+  ColumnarConflictError,
   ColumnarQueryError,
   ColumnarQuotaError,
   ColumnarSetup,
@@ -78,6 +79,15 @@ const STATUSES: Readonly<Record<number, ColumnarErrorClass>> = {
   503: ColumnarUnavailableError,
   504: ColumnarTimeoutError,
 };
+
+/**
+ * Messages of a statement stopped for another that changed the same table at the same time; they
+ * come with the reason `invalidQuery`, so they are checked first.
+ */
+const CONFLICT_MESSAGES = [
+  /could not serialize access to (table|partition)/i,
+  /aborted due to (a )?concurrent update/i,
+];
 
 /** Messages of the auth library when no credentials are found or they are refused. */
 const AUTH_MESSAGES = [/could not load the default credentials/i, /invalid_grant/i];
@@ -179,6 +189,94 @@ export class ColumnarBigquery extends ColumnarBase<BigQuery, ColumnarBigqueryOpt
     await dataset.table(tableId).insert([...rows]);
   }
 
+  /** Creates `leyyo_records` in the default dataset when it is missing. */
+  protected override async prepareRecords(native: BigQuery): Promise<void> {
+    await this.run(
+      native,
+      `CREATE TABLE IF NOT EXISTS ${this._recordsTable()} (\`key\` STRING NOT NULL, \`value\` STRING NOT NULL)`,
+    );
+  }
+
+  protected override async readRecord(native: BigQuery, key: string): Promise<string | undefined> {
+    const { rows } = await this.run<{ value: string }>(
+      native,
+      `SELECT \`value\` FROM ${this._recordsTable()} WHERE \`key\` = @key`,
+      { key },
+    );
+    return rows[0]?.value;
+  }
+
+  /**
+   * One DML statement each, whose count of changed rows tells whether it wrote. BigQuery has no
+   * primary key, so the create is the hard part: an `INSERT` (and a `MERGE` with only an `INSERT`
+   * clause) never conflicts with another statement, so two takers that both find the key missing
+   * would both insert it. The create is therefore a `MERGE` that also has a `WHEN MATCHED ...
+   * DELETE` clause, which never fires (the rows match on the key, so their keys never differ) but
+   * makes the statement a mutating one. Mutating DML statements on one table run at most two at a
+   * time, the rest queued; of two that ran at once and changed the same table, the later fails with
+   * "Could not serialize access to table ... due to concurrent update" (a `ColumnarConflictError`,
+   * so `false`) or is run again by BigQuery on the new data, where the key is matched and nothing
+   * is inserted (`0`, so `false`). A multi-statement transaction would not help: BigQuery lets
+   * transactions that only insert run side by side too. The `UPDATE` and the `DELETE` of a value
+   * are mutating statements already. Without a count of changed rows (the emulator gives none) the
+   * outcome is unknown, and that is never taken as written.
+   */
+  protected override async writeRecordIf(
+    native: BigQuery,
+    key: string,
+    expected: string | undefined,
+    next: string | undefined,
+  ): Promise<boolean> {
+    const table = this._recordsTable();
+    if (expected === undefined) {
+      if (next === undefined) {
+        return (await this.readRecord(native, key)) === undefined;
+      }
+      const { affected } = await this.run(
+        native,
+        `MERGE ${table} AS r USING (SELECT @key AS \`key\`, @next AS \`value\`) AS s ON r.\`key\` = s.\`key\` ` +
+          `WHEN MATCHED AND r.\`key\` <> s.\`key\` THEN DELETE ` +
+          `WHEN NOT MATCHED THEN INSERT (\`key\`, \`value\`) VALUES (s.\`key\`, s.\`value\`)`,
+        { key, next },
+      );
+      return affected === 1;
+    }
+    const { affected } =
+      next === undefined
+        ? await this.run(
+            native,
+            `DELETE FROM ${table} WHERE \`key\` = @key AND \`value\` = @expected`,
+            { key, expected },
+          )
+        : await this.run(
+            native,
+            `UPDATE ${table} SET \`value\` = @next WHERE \`key\` = @key AND \`value\` = @expected`,
+            { key, expected, next },
+          );
+    return affected === 1;
+  }
+
+  /**
+   * `leyyo_records` in the default dataset of the connection, named with it (a statement of a
+   * record never depends on the default dataset of the job).
+   * @throws {DeveloperError} `leyyo.columnar.bigquery.records-dataset`.
+   */
+  private _recordsTable(): string {
+    const { dataset } = this.resolved();
+    if (dataset === undefined || dataset === '') {
+      throw new DeveloperError(
+        'leyyo.columnar.bigquery.records-dataset',
+        'BigQuery keeps the records of a connection in its default dataset, and it has none',
+        {
+          database: this.name,
+          hint: 'getRecord and setRecordIf keep their table, leyyo_records, in the default dataset of the connection.',
+          fix: `Set the default dataset of the "${this.name}" connection: .configure({ ..., dataset: 'analytics' }) or COLUMNAR_BIGQUERY_DATASET.`,
+        },
+      );
+    }
+    return `\`${dataset.replaceAll('`', '')}.leyyo_records\``;
+  }
+
   protected errorClassOf(e: unknown): ColumnarErrorClass | undefined {
     if (typeof e !== 'object' || e === null) {
       return undefined;
@@ -186,6 +284,9 @@ export class ColumnarBigquery extends ColumnarBase<BigQuery, ColumnarBigqueryOpt
     if ('name' in e && e.name === 'PartialFailureError') {
       // Rows the table refused: their values do not fit its schema.
       return ColumnarQueryError;
+    }
+    if (this._messagesOf(e).some((m) => CONFLICT_MESSAGES.some((i) => i.test(m)))) {
+      return ColumnarConflictError;
     }
     const reason = this._reasonOf(e);
     const byReason = reason === undefined ? undefined : REASONS[reason];
@@ -226,6 +327,21 @@ export class ColumnarBigquery extends ColumnarBase<BigQuery, ColumnarBigqueryOpt
     return affected === undefined
       ? { rows: rows as R[] }
       : { rows: rows as R[], affected: Number(affected) };
+  }
+
+  /** The message of an error and those of its inner errors (`errors[].message`). */
+  private _messagesOf(e: object): string[] {
+    const messages = 'message' in e && typeof e.message === 'string' ? [e.message] : [];
+    if ('errors' in e && Array.isArray(e.errors)) {
+      for (const inner of e.errors as unknown[]) {
+        if (typeof inner === 'object' && inner !== null && 'message' in inner) {
+          if (typeof inner.message === 'string') {
+            messages.push(inner.message);
+          }
+        }
+      }
+    }
+    return messages;
   }
 
   /** The reason of the first inner error of a Google API error. */

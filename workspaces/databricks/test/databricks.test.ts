@@ -4,6 +4,7 @@ import { config, ConfigLoadError, envSource, registry, Sealed } from '@leyyo/cor
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   ColumnarAuthenticationError,
+  ColumnarConflictError,
   ColumnarDatabaseError,
   ColumnarQueryError,
   ColumnarQuotaError,
@@ -15,6 +16,7 @@ import {
   type ColumnarRow,
 } from '@leyyo/columnar';
 import { columnarSuite } from '@leyyo/columnar/testing';
+import { DBSQLClient } from '@databricks/sql';
 import {
   COLUMNAR_DATABRICKS_CONFIG,
   ColumnarDatabricks,
@@ -49,14 +51,20 @@ describe.skipIf(host === undefined)('[2] Databricks', () => {
   });
 });
 
-/** A session of @databricks/sql that runs nothing: it records the statements. */
+/**
+ * A session of @databricks/sql that runs nothing: it records the statements and gives the answers
+ * in order, rows or an error the statement fails with.
+ */
 class FakeSession {
   readonly statements: { sql: string; options: unknown }[] = [];
-  readonly answers: Record<string, unknown>[][] = [];
+  readonly answers: (Record<string, unknown>[] | Error)[] = [];
 
   executeStatement(sql: string, options: unknown): Promise<unknown> {
     this.statements.push({ sql, options });
     const rows = this.answers.shift() ?? [];
+    if (rows instanceof Error) {
+      return Promise.reject(rows);
+    }
     return Promise.resolve({
       fetchAll: () => Promise.resolve(rows),
       close: () => Promise.resolve(),
@@ -98,6 +106,22 @@ describe('[3.1] Databricks without a server', () => {
       [error({ statusCode: 503 }), ColumnarUnavailableError],
       [error({ code: 'ECONNREFUSED' }), ColumnarUnavailableError],
       [error({ sqlState: 'XX000' }), ColumnarDatabaseError],
+      [error({ sqlState: '2D521' }), ColumnarConflictError],
+      [
+        error({ errorCode: 'ERROR', response: { sqlState: '2D521', errorMessage: 'conflict' } }),
+        ColumnarConflictError,
+      ],
+      [
+        error({ message: '[DELTA_CONCURRENT_APPEND] Files were added to the root of the table' }),
+        ColumnarConflictError,
+      ],
+      [
+        error({
+          errorCode: 'ERROR',
+          response: { errorMessage: 'io.delta.exceptions.ConcurrentDeleteReadException: ...' },
+        }),
+        ColumnarConflictError,
+      ],
     ];
     for (const [e, cls] of cases) {
       assert.ok(db.mapError(e) instanceof cls, JSON.stringify(e));
@@ -217,6 +241,103 @@ describe('[3.1] Databricks without a server', () => {
       .native({ preserveBigNumericPrecision: false })
       .attach();
     testMatch.like(internals(off)._connectionOptions(), { preserveBigNumericPrecision: false });
+  });
+
+  /**
+   * A connection opened on a fake session: the client of @databricks/sql connects and opens it
+   * without a server.
+   */
+  const openOn = async (native: FakeSession): Promise<ColumnarDatabricks> => {
+    vi.spyOn(DBSQLClient.prototype, 'connect').mockImplementation(function (this: DBSQLClient) {
+      return Promise.resolve(this);
+    });
+    vi.spyOn(DBSQLClient.prototype, 'openSession').mockResolvedValue(native as never);
+    vi.spyOn(DBSQLClient.prototype, 'close').mockResolvedValue(undefined);
+    const db = ColumnarDatabricks.create().configure(OPTIONS).attach();
+    native.answers.push([{ 1: 1 }]);
+    await db.connect();
+    return db;
+  };
+
+  const merge =
+    'MERGE INTO leyyo_records t USING (SELECT ? AS key, ? AS value) s ON t.key = s.key WHEN NOT MATCHED THEN INSERT (key, value) VALUES (s.key, s.value)';
+  const conflict = (): Error =>
+    Object.assign(
+      new Error('[DELTA_CONCURRENT_APPEND] Files were added to the root of the table'),
+      {
+        errorCode: 'ERROR',
+        response: { sqlState: '2D521' },
+      },
+    );
+
+  test('[3.1.8] records: a Serializable Delta table; a missing record is taken with MERGE, changed and removed by the value read', async () => {
+    const native = new FakeSession();
+    const db = await openOn(native);
+    try {
+      native.answers.push(
+        [],
+        [{ num_affected_rows: 1, num_inserted_rows: 1 }],
+        [{ num_affected_rows: 0, num_inserted_rows: 0 }],
+        [{ num_affected_rows: 1, num_updated_rows: 1 }],
+        [{ num_affected_rows: 0, num_deleted_rows: 0 }],
+        [{ num_affected_rows: 1, num_deleted_rows: 1 }],
+        [{ value: 'pod-a' }],
+      );
+      assert.equal(await db.setRecordIf('lease:migrate', undefined, 'pod-a'), true);
+      assert.equal(await db.setRecordIf('lease:migrate', undefined, 'pod-b'), false);
+      assert.equal(await db.setRecordIf('lease:migrate', 'pod-a', 'pod-b'), true);
+      assert.equal(await db.setRecordIf('lease:migrate', 'pod-a', undefined), false);
+      assert.equal(await db.setRecordIf('lease:migrate', 'pod-b', undefined), true);
+      assert.equal(await db.getRecord('lease:migrate'), 'pod-a');
+      testMatch.same(
+        native.statements
+          .slice(1)
+          .map((i) => [i.sql, (i.options as Record<string, unknown>)['ordinalParameters']]),
+        [
+          [
+            "CREATE TABLE IF NOT EXISTS leyyo_records (key STRING NOT NULL, value STRING NOT NULL) USING DELTA TBLPROPERTIES ('delta.isolationLevel' = 'Serializable', 'delta.enableDeletionVectors' = 'false')",
+            undefined,
+          ],
+          [merge, ['lease:migrate', 'pod-a']],
+          [merge, ['lease:migrate', 'pod-b']],
+          [
+            'UPDATE leyyo_records SET value = ? WHERE key = ? AND value = ?',
+            ['pod-b', 'lease:migrate', 'pod-a'],
+          ],
+          ['DELETE FROM leyyo_records WHERE key = ? AND value = ?', ['lease:migrate', 'pod-a']],
+          ['DELETE FROM leyyo_records WHERE key = ? AND value = ?', ['lease:migrate', 'pod-b']],
+          ['SELECT value FROM leyyo_records WHERE key = ?', ['lease:migrate']],
+        ],
+      );
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  test('[3.1.9] records: a Delta conflict runs the statement again on the new snapshot; one on every attempt is not written; other errors reach the caller', async () => {
+    const native = new FakeSession();
+    const db = await openOn(native);
+    try {
+      // The table, a conflict, then the statement again finds the key of the winner.
+      native.answers.push([], conflict(), [{ num_affected_rows: 0, num_inserted_rows: 0 }]);
+      assert.equal(await db.setRecordIf('lease:migrate', undefined, 'pod-b'), false);
+      // A conflict with a compaction or another key: written on the next attempt.
+      native.answers.push(conflict(), [{ num_affected_rows: 1, num_updated_rows: 1 }]);
+      assert.equal(await db.setRecordIf('lease:migrate', 'pod-a', 'pod-b'), true);
+      native.answers.push(conflict(), conflict(), conflict(), conflict());
+      assert.equal(await db.setRecordIf('lease:migrate', 'pod-b', undefined), false);
+      testMatch.same(
+        native.statements.slice(2).map((i) => i.sql.split(' ')[0]),
+        ['MERGE', 'MERGE', 'UPDATE', 'UPDATE', 'DELETE', 'DELETE', 'DELETE', 'DELETE'],
+      );
+      native.answers.push(Object.assign(new Error('denied'), { sqlState: '42501' }));
+      await assert.rejects(
+        db.setRecordIf('lease:migrate', 'pod-b', undefined),
+        ColumnarAuthenticationError,
+      );
+    } finally {
+      vi.restoreAllMocks();
+    }
   });
 });
 

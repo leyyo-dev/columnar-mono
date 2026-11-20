@@ -1,0 +1,87 @@
+<!-- prettier-ignore-start -->
+<!-- banner:start -->
+```text
+                    ░██
+                    ░██
+ ░███████  ░███████ ░██░██    ░██░█████████████ ░████████  ░██████  ░██░████
+░██    ░██░██    ░██░██░██    ░██░██   ░██   ░██░██    ░██      ░██ ░███
+░██       ░██    ░██░██░██    ░██░██   ░██   ░██░██    ░██ ░███████ ░██
+░██    ░██░██    ░██░██░██   ░███░██   ░██   ░██░██    ░██░██   ░██ ░██
+ ░███████  ░███████ ░██ ░█████░██░██   ░██   ░██░██    ░██ ░█████░██░██
+
+               ░██                            ░██
+                                              ░██
+░█████████████ ░██ ░████████░██░████░██████░████████░███████
+░██   ░██   ░██░██░██    ░██░███         ░██  ░██  ░██    ░██
+░██   ░██   ░██░██░██    ░██░██     ░███████  ░██  ░█████████
+░██   ░██   ░██░██░██   ░███░██    ░██   ░██  ░██  ░██
+░██   ░██   ░██░██ ░█████░██░██     ░█████░██  ░████░███████
+                         ░██
+                   ░███████
+```
+<!-- banner:end -->
+<!-- prettier-ignore-end -->
+
+# @leyyo/columnar-migrate
+
+Versioned schema changes (migrations) and starting data (seeds) of the columnar connections of
+`@leyyo/columnar` (DuckDB, ClickHouse, BigQuery, Snowflake, Redshift, Databricks), on the shared
+engine of `@leyyo/migrate`: forward only, each step once, recorded in the database itself.
+
+## Steps
+
+Steps in code run on every database with records; files are SQL in the database's own dialect.
+
+| Database                                                      | Files                                              |
+| ------------------------------------------------------------- | -------------------------------------------------- |
+| DuckDB, ClickHouse, BigQuery, Snowflake, Redshift, Databricks | `migrations/clickhouse/main/V001__daily-sales.sql` |
+| Seeds of an environment                                       | `seeds/clickhouse/main/test/S001__demo-day.sql`    |
+
+```ts
+import { columnarMigrations } from '@leyyo/columnar-migrate';
+
+columnarMigrations.define({
+  connection: 'main',
+  version: 2,
+  name: 'sales-by-region',
+  up: async (db) => {
+    await db.execute(
+      'CREATE MATERIALIZED VIEW IF NOT EXISTS sales_by_region ENGINE = SummingMergeTree ORDER BY region AS SELECT region, sum(total) AS total FROM daily_sales GROUP BY region',
+    );
+  },
+});
+```
+
+- **Tables, views and projections.** A step makes what the database has: `CREATE TABLE`,
+  `ALTER TABLE ... ADD COLUMN`, materialized views, ClickHouse projections and skipping indexes,
+  BigQuery partitioning and clustering, Snowflake clustering keys, Delta table properties.
+- **Statements.** A file is cut at the `;` that ends each statement, outside quotes, comments and
+  `$$` bodies (`sqlSplitter` of `@leyyo/migrate`); on ClickHouse, BigQuery and Databricks a quote
+  after a backslash belongs to the string. Every file has a SHA-256 checksum: a file changed after
+  it ran stops the run.
+- **History and lease.** Two records of `@leyyo/columnar` (`getRecord`, `setRecordIf`): the
+  history (`leyyo-migrate:history`, a field per step) and the lease (`leyyo-migrate:lease`, its
+  holder and time), written atomically in each database's own way (see the README of each driver).
+  Another pod waits up to 5 minutes (`MigrateLockTimeoutError`); the lease of a pod that died is
+  taken over once its time is up.
+- **Druid and Pinot.** They have no DML or DDL over their query API, so they hold no records: their
+  migrations fail with `leyyo.columnar.no-compare-and-set`. Their tables come from their own
+  ingestion specs and table configs, deployed with the application.
+- **No transaction across a step.** A failing step may leave part of its work done (and not
+  recorded): write steps that may run again (`IF NOT EXISTS`, `ADD COLUMN IF NOT EXISTS`).
+
+## Running
+
+| How                          | What                                                                   |
+| ---------------------------- | ---------------------------------------------------------------------- |
+| `leyyo run columnar.migrate` | the migrations of every attached connection (`leyyo migrate columnar`) |
+| `leyyo run columnar.seed`    | the seeds of `DEPLOY_ENV`                                              |
+| `... --clickhouse`           | only the ClickHouse connection `main`; `--<tech> [name]` may repeat    |
+| `COLUMNAR_MIGRATE_ON_START`  | migrations at start (`leyyo start --migrate`), off by default          |
+| `COLUMNAR_SEED_ON_START`     | seeds at start (`leyyo start --seed`), off by default                  |
+| `columnarMigrate.migrate()`  | the same from code; `.seed(...)`                                       |
+
+## Testing
+
+DuckDB in memory (`@leyyo/columnar-duckdb`, `file: ':memory:'`) runs the migrations of a test
+with no server: the history and the lease are records there too.

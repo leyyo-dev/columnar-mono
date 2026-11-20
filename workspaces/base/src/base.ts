@@ -10,6 +10,7 @@ import {
   type SourceSettings,
 } from '@leyyo/core';
 import { ColumnarAuthenticationError } from './errors/columnar-authentication.error.ts';
+import { ColumnarConflictError } from './errors/columnar-conflict.error.ts';
 import { ColumnarDatabaseError } from './errors/columnar-database.error.ts';
 import { ColumnarQueryError } from './errors/columnar-query.error.ts';
 import { ColumnarQuotaError } from './errors/columnar-quota.error.ts';
@@ -25,6 +26,7 @@ export type ColumnarErrorClass =
   | typeof ColumnarAuthenticationError
   | typeof ColumnarTimeoutError
   | typeof ColumnarQuotaError
+  | typeof ColumnarConflictError
   | typeof ColumnarQueryError
   | typeof ColumnarDatabaseError;
 
@@ -144,6 +146,7 @@ const OWN_ERRORS: readonly ColumnarErrorClass[] = [
   ColumnarAuthenticationError,
   ColumnarTimeoutError,
   ColumnarQuotaError,
+  ColumnarConflictError,
   ColumnarQueryError,
   ColumnarDatabaseError,
 ];
@@ -191,6 +194,8 @@ export abstract class ColumnarBase<
   private _native: N | undefined;
   /** The open in flight, so a second `connect` shares it and `close` waits for it. */
   private _connecting: Promise<void> | undefined;
+  /** The client whose table of records is prepared. */
+  private _recordsReady: N | undefined;
   /** When the connection opened, epoch milliseconds, for the `closed` hook. */
   private _columnarOpenedAt = 0;
 
@@ -519,6 +524,111 @@ export abstract class ColumnarBase<
   /** The statement of `ping`; `SELECT 1` by default, a driver whose SQL needs more changes it. */
   protected readonly pingSql: string = 'SELECT 1';
 
+  /**
+   * The value of a record: a small keyed text the driver keeps in a table of its own
+   * (`leyyo_records`), for leases and locks across processes (`@leyyo/columnar-migrate`);
+   * `undefined` when there is none.
+   * @throws {DeveloperError} `leyyo.columnar.invalid-record-key`,
+   * `leyyo.columnar.no-compare-and-set` for a database that cannot write a record atomically
+   * (Druid, Pinot).
+   * @throws {ColumnarUnavailableError} when the connection is not open, and the other error
+   * classes, mapped from the library's error.
+   */
+  getRecord(key: string): Promise<string | undefined> {
+    return this._measureOperation('get-record', async () => {
+      this._checkRecordKey(key);
+      const records = await this._recordNative('get-record');
+      try {
+        return await records.read(records.native, key);
+      } catch (e) {
+        throw this.mapError(e, 'get-record');
+      }
+    });
+  }
+
+  /**
+   * Writes a record only while it holds `expected` (`undefined`: while it is missing), atomically:
+   * two processes that read the same value never both write. `next` `undefined` removes it. A
+   * conflict of the database (another writer at the same time, `ColumnarConflictError`) is
+   * `false`, as a value that differs is.
+   * @returns Whether it was written.
+   * @throws {DeveloperError} `leyyo.columnar.invalid-record-key`,
+   * `leyyo.columnar.no-compare-and-set`.
+   * @throws {ColumnarUnavailableError} when the connection is not open, and the other error
+   * classes, mapped from the library's error.
+   */
+  setRecordIf(
+    key: string,
+    expected: string | undefined,
+    next: string | undefined,
+  ): Promise<boolean> {
+    return this._measureOperation('set-record', async () => {
+      this._checkRecordKey(key);
+      const records = await this._recordNative('set-record');
+      try {
+        return await records.write(records.native, key, expected, next);
+      } catch (e) {
+        const error = this.mapError(e, 'set-record');
+        if (error instanceof ColumnarConflictError) {
+          // Another writer of the record at the same time: the value is not ours to write.
+          return false;
+        }
+        throw error;
+      }
+    });
+  }
+
+  /**
+   * The open client, with the table of the records prepared once per client.
+   * @throws {DeveloperError} `leyyo.columnar.no-compare-and-set`.
+   * @throws {ColumnarUnavailableError} when the connection is not open.
+   */
+  private async _recordNative(op: ColumnarOperation): Promise<{
+    native: N;
+    read: NonNullable<ColumnarBase<N, O, C>['readRecord']>;
+    write: NonNullable<ColumnarBase<N, O, C>['writeRecordIf']>;
+  }> {
+    const read = this.readRecord?.bind(this);
+    const write = this.writeRecordIf?.bind(this);
+    if (read === undefined || write === undefined) {
+      throw new DeveloperError(
+        'leyyo.columnar.no-compare-and-set',
+        `${this.tech} (${this.name}) cannot write a record atomically`,
+        {
+          database: this.name,
+          tech: this.tech,
+          hint: `${this.tech} has no update or conditional write over its query API, so two processes could both take the same lease.`,
+          fix: 'Keep leases and migrations of this database elsewhere: its tables come from its own ingestion specs and table configs, deployed with the application.',
+        },
+      );
+    }
+    const native = this._openNative(op);
+    if (this._recordsReady !== native) {
+      try {
+        await this.prepareRecords?.(native);
+      } catch (e) {
+        throw this.mapError(e, op);
+      }
+      this._recordsReady = native;
+    }
+    return { native, read, write };
+  }
+
+  /**
+   * A record key: letters, digits and `:._-`, at most 200 characters.
+   * @throws {DeveloperError} `leyyo.columnar.invalid-record-key`.
+   */
+  private _checkRecordKey(key: string): void {
+    if (!/^[A-Za-z0-9:._-]{1,200}$/.test(key)) {
+      throw new DeveloperError('leyyo.columnar.invalid-record-key', `Invalid record key: ${key}`, {
+        database: this.name,
+        key,
+        hint: 'A record key is a value of a key column in every database, kept plain so it reads the same in every dialect: letters, digits and :._- only.',
+        fix: "Give a key such as 'lease:migrate' or 'history'.",
+      });
+    }
+  }
+
   /** Loads rows: the work of `insert`. */
   private async _insertRows(table: string, rows: readonly ColumnarRow[]): Promise<void> {
     if (!this.hasInsert) {
@@ -706,6 +816,28 @@ export abstract class ColumnarBase<
    * `EXPLAIN`); a write or an insert fails with the mapped error, the next call uses the new one.
    */
   protected readonly isSessionLost: (e: unknown) => boolean = () => false;
+
+  /**
+   * Creates the table of the records when it is missing (`leyyo_records`); once per client, before
+   * the first record is read or written. Optional.
+   */
+  protected prepareRecords?(native: N): Promise<void>;
+  /**
+   * The value of a record, `undefined` when there is none. A driver without it (and without
+   * `writeRecordIf`) has no records: the base throws `leyyo.columnar.no-compare-and-set`.
+   */
+  protected readRecord?(native: N, key: string): Promise<string | undefined>;
+  /**
+   * Writes a record only while it holds `expected` (`undefined`: missing), atomically; `next`
+   * `undefined` removes it. A conflict of the database may throw: the base turns a
+   * `ColumnarConflictError` into `false`.
+   */
+  protected writeRecordIf?(
+    native: N,
+    key: string,
+    expected: string | undefined,
+    next: string | undefined,
+  ): Promise<boolean>;
 
   /**
    * The native client of an open connection.

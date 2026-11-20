@@ -44,6 +44,7 @@ Errors of every library come out as the same error classes. Each workspace versi
 | databricks | `workspaces/databricks` | `@leyyo/columnar-databricks` | the Databricks SQL driver, on @databricks/sql                         |
 | druid      | `workspaces/druid`      | `@leyyo/columnar-druid`      | the Druid driver, over its SQL API through @leyyo/http                |
 | pinot      | `workspaces/pinot`      | `@leyyo/columnar-pinot`      | the Pinot driver, over its broker's SQL API through @leyyo/http       |
+| migrate    | `workspaces/migrate`    | `@leyyo/columnar-migrate`    | migrations and seeds on @leyyo/migrate: SQL files, a lease record     |
 
 The drivers planned are in `workspaces.md`, the design in `docs/design.md`.
 

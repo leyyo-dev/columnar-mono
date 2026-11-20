@@ -145,6 +145,61 @@ export class ColumnarDuckdb extends ColumnarBase<DuckDBConnection, ColumnarDuckd
     }
   }
 
+  /** Creates `leyyo_records` (the key its primary key) when it is missing. */
+  protected override async prepareRecords(native: DuckDBConnection): Promise<void> {
+    await this.run(
+      native,
+      'CREATE TABLE IF NOT EXISTS leyyo_records (key VARCHAR PRIMARY KEY, value VARCHAR NOT NULL)',
+    );
+  }
+
+  protected override async readRecord(
+    native: DuckDBConnection,
+    key: string,
+  ): Promise<string | undefined> {
+    const { rows } = await this.run<{ value: string }>(
+      native,
+      'SELECT value FROM leyyo_records WHERE key = ?',
+      [key],
+    );
+    return rows[0]?.value;
+  }
+
+  /**
+   * One statement each, so it is atomic: DuckDB runs the statements of the connection one at a
+   * time, and the primary key refuses a second row of a key.
+   */
+  protected override async writeRecordIf(
+    native: DuckDBConnection,
+    key: string,
+    expected: string | undefined,
+    next: string | undefined,
+  ): Promise<boolean> {
+    if (expected === undefined) {
+      if (next === undefined) {
+        return (await this.readRecord(native, key)) === undefined;
+      }
+      const { affected } = await this.run(
+        native,
+        'INSERT INTO leyyo_records (key, value) VALUES (?, ?) ON CONFLICT DO NOTHING',
+        [key, next],
+      );
+      return affected === 1;
+    }
+    const { affected } =
+      next === undefined
+        ? await this.run(native, 'DELETE FROM leyyo_records WHERE key = ? AND value = ?', [
+            key,
+            expected,
+          ])
+        : await this.run(native, 'UPDATE leyyo_records SET value = ? WHERE key = ? AND value = ?', [
+            next,
+            key,
+            expected,
+          ]);
+    return affected === 1;
+  }
+
   protected append(
     native: DuckDBConnection,
     table: string,

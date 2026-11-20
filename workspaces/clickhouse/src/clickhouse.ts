@@ -215,6 +215,103 @@ export class ColumnarClickhouse extends ColumnarBase<ClickHouseClient, ColumnarC
   }
 
   /**
+   * Creates `leyyo_records` when it is missing. ClickHouse has no conditional update, so a record
+   * is a history of rows, one per write: `(key, epoch, value, writer)`, the newest epoch the value
+   * and a `NULL` value a removed record. Insert deduplication is the compare-and-set: the table
+   * keeps the tokens of its last 10 000 inserts (`non_replicated_deduplication_window`), and an
+   * insert with a token it holds is dropped, checked and stored under the lock of the table's
+   * parts, so two writers of one epoch never both land. (KeeperMap, ClickHouse's own key-value
+   * table with conditional writes, needs `keeper_map_path_prefix` on the server, which most
+   * servers lack.) Old epochs stay; they may be pruned later.
+   */
+  protected override async prepareRecords(native: ClickHouseClient): Promise<void> {
+    await this.run(
+      native,
+      'CREATE TABLE IF NOT EXISTS leyyo_records (key String, epoch UInt64, value Nullable(String), writer String) ' +
+        'ENGINE = MergeTree ORDER BY (key, epoch) SETTINGS non_replicated_deduplication_window = 10000',
+    );
+  }
+
+  /** The value of the newest row of the key; `undefined` without a row or with a `NULL` one. */
+  protected override async readRecord(
+    native: ClickHouseClient,
+    key: string,
+  ): Promise<string | undefined> {
+    return (await this._latestRecord(native, key)).value;
+  }
+
+  /**
+   * Reads the newest row of the key (epoch `E`, `0` without one) and, when it holds `expected`,
+   * inserts the row of epoch `E + 1` (`next`, `NULL` to remove) with the deduplication token
+   * `<key>:<E + 1>` and a writer id of this call. Of the writers that read `E`, the server keeps
+   * the first insert and drops the others as duplicates (without an error); the row of `E + 1` then
+   * names the one writer that won.
+   */
+  protected override async writeRecordIf(
+    native: ClickHouseClient,
+    key: string,
+    expected: string | undefined,
+    next: string | undefined,
+  ): Promise<boolean> {
+    const latest = await this._latestRecord(native, key);
+    if (latest.value !== expected) {
+      return false;
+    }
+    if (next === undefined && expected === undefined) {
+      // Missing stays missing: nothing to write.
+      return true;
+    }
+    const epoch = latest.epoch + 1n;
+    const writer = randomUUID();
+    const queryId = randomUUID();
+    await this._stoppable(native, queryId, () =>
+      native.insert({
+        table: 'leyyo_records',
+        values: [{ key, epoch: epoch.toString(), value: next ?? null, writer }],
+        format: 'JSONEachRow',
+        query_id: queryId,
+        clickhouse_settings: {
+          insert_deduplicate: 1,
+          insert_deduplication_token: `${key}:${epoch.toString()}`,
+          // An async insert is deduplicated by its own settings and answers before it is written.
+          async_insert: 0,
+        },
+      }),
+    );
+    const { rows } = await this.run<{ writer: string }>(
+      native,
+      'SELECT writer FROM leyyo_records WHERE key = {key:String} AND epoch = {epoch:UInt64} ' +
+        'ORDER BY writer LIMIT 1',
+      { key, epoch: epoch.toString() },
+    );
+    return rows[0]?.writer === writer;
+  }
+
+  /**
+   * The newest row of a record: its epoch (`0n` without a row) and its value (`undefined` without
+   * a row or with a `NULL` one). Rows of one epoch are told apart by their writer, the same way
+   * `writeRecordIf` picks the winner of an epoch.
+   */
+  private async _latestRecord(
+    native: ClickHouseClient,
+    key: string,
+  ): Promise<{ epoch: bigint; value: string | undefined }> {
+    // 64-bit integers come back as strings (`output_format_json_quote_64bit_integers`), unless
+    // `.native(...)` turns it off: both are read.
+    const { rows } = await this.run<{ epoch: string | number; value: string | null }>(
+      native,
+      'SELECT epoch, value FROM leyyo_records WHERE key = {key:String} ' +
+        'ORDER BY epoch DESC, writer ASC LIMIT 1',
+      { key },
+    );
+    const row = rows[0];
+    if (row === undefined) {
+      return { epoch: 0n, value: undefined };
+    }
+    return { epoch: BigInt(row.epoch), value: row.value ?? undefined };
+  }
+
+  /**
    * Runs a call of the statement `queryId`. When the client gives up on it (its `request_timeout`,
    * also the client's own 30 s with `queryTimeoutMs: 0`), it only closes the HTTP request: ClickHouse
    * goes on with a statement that writes (and with a read, unless

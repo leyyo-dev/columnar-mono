@@ -229,3 +229,40 @@ class ReportService {
 - `columnars.hook(...)` tells hooks and transports when a connection opened or closed, with
   secrets as HMAC digests.
 - A connection named `dwh` reads `COLUMNAR_BIGQUERY_DWH_*`; nothing connects before bootstrap.
+
+## Migrations of an analytical database, one pod at a time (2026-11-20)
+
+**Situation.** Velo's sales warehouse gets a new column for the region, a materialized view of the
+sales per region and a demo day for the test environment. Three pods start at once after a deploy;
+each would run the same `ALTER TABLE`.
+
+**In NestJS.** There is no migration tool for ClickHouse, BigQuery or Snowflake in the ecosystem;
+teams run hand-written scripts in CI, or a tool per database (dbt for models, golang-migrate for
+ClickHouse) with its own lock and its own history table.
+
+**What Leyyo offers.** `@leyyo/columnar-migrate`, on the same engine as the SQL, document, wide
+column and graph areas: SQL files per connection (`migrations/clickhouse/main/V002__region.sql`)
+and steps in code, run by version, once each, with a checksum per file. The history and the lease
+are two records of `@leyyo/columnar` (`setRecordIf`), written atomically by each driver in its own
+way (insert deduplication on ClickHouse, `MERGE` and counted `UPDATE`s elsewhere), so one pod
+migrates and the others wait.
+
+```ts
+// leyyo migrate columnar --clickhouse   or   COLUMNAR_MIGRATE_ON_START=true
+columnarSeeds.define({
+  connection: 'main',
+  environments: ['test'],
+  version: 1,
+  name: 'demo-day',
+  run,
+});
+```
+
+**What it brings.**
+
+- One command and one history for every data source of a service.
+- No pod runs a step twice, also on databases without locks.
+
+**Why it is shaped this way.** The records live in the base so a lease of the application's own
+(a nightly rollup that one pod runs) uses them too; Druid and Pinot, which have no DML, refuse them
+instead of pretending, since their tables come from ingestion specs deployed with the application.

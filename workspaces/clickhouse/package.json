@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/columnar-clickhouse",
-  "version": "2.0.4",
+  "version": "2.0.5",
   "description": "The ClickHouse driver of the Leyyo columnar base, on @clickhouse/client",
   "keywords": [
     "leyyo",
