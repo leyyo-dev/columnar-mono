@@ -22,6 +22,18 @@
 <!-- banner:end -->
 <!-- prettier-ignore-end -->
 
+🟩 leyyo
+🟩 columnar
+🟩 analytics
+🟩 database
+🟩 migration
+🟩 seed
+
+🟦 typescript
+
+🟥 x-be-component
+🟥 x-mr-child
+
 # @leyyo/columnar-migrate
 
 Versioned schema changes (migrations) and starting data (seeds) of the columnar connections of
