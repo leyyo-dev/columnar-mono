@@ -1,17 +1,17 @@
-import { Alias, Config, Field, Sealed } from '@leyyo/core';
+import { Config, Field, Sealed } from '@leyyo/core';
 import { columnarLimits, type ColumnarOptions } from '@leyyo/columnar';
+import { gcpCredentials, type GcpCredentialsOptions } from '@leyyo/cloud-gcp';
 
 /** The FQN of `ColumnarBigqueryConfig`, its token in `.configure(...)`. */
 export const COLUMNAR_BIGQUERY_CONFIG = 'leyyo.columnar.bigquery.ColumnarBigqueryConfig';
 
 /**
- * The options of a BigQuery database. How to log in (`credentials`, `keyFilename`) and the other
- * options of the client go to `.native(...)`; without them the client takes Application Default
- * Credentials.
+ * The options of a BigQuery database: the project and the credentials of `@leyyo/cloud-gcp` (a
+ * credentials JSON, a service account to act as; Application Default Credentials without them),
+ * and those of BigQuery. A login of its own (`authClient`, `credentials`, `keyFilename`) and the
+ * other options of the client go to `.native(...)`.
  */
-export interface ColumnarBigqueryOptions extends ColumnarOptions {
-  /** The Google Cloud project; the one of the credentials when missing. */
-  readonly projectId?: string | undefined;
+export interface ColumnarBigqueryOptions extends ColumnarOptions, GcpCredentialsOptions {
   /** Where the jobs run (`EU`, `us-central1`, ...); BigQuery's default when missing. */
   readonly location?: string | undefined;
   /**
@@ -25,18 +25,19 @@ export interface ColumnarBigqueryOptions extends ColumnarOptions {
 
 /**
  * The config of a BigQuery database, `COLUMNAR_BIGQUERY_*`, read only when a connection uses it
- * (`.configure(COLUMNAR_BIGQUERY_CONFIG)`). The variable the Google library reads itself is an
- * alias: `GOOGLE_CLOUD_PROJECT`.
+ * (`.configure(COLUMNAR_BIGQUERY_CONFIG)`). The credential fields come from `@leyyo/cloud-gcp`:
+ * `COLUMNAR_BIGQUERY_PROJECT_ID` (else `GOOGLE_CLOUD_PROJECT`), `_CREDENTIALS_JSON`,
+ * `_IMPERSONATE_SERVICE_ACCOUNT`.
  */
 @Config(COLUMNAR_BIGQUERY_CONFIG, {
   prefix: 'COLUMNAR_BIGQUERY',
   onDemand: true,
   validate: (values) => columnarLimits.check(values),
 })
-export class ColumnarBigqueryConfig implements ColumnarBigqueryOptions {
-  /** `COLUMNAR_BIGQUERY_PROJECT_ID`, else `GOOGLE_CLOUD_PROJECT`: the Google Cloud project. */
-  @Field('leyyo.core.PlainText | undefined') @Alias('GOOGLE_CLOUD_PROJECT') @Sealed() projectId:
-    string | undefined;
+export class ColumnarBigqueryConfig
+  extends gcpCredentials.fieldsOf(Object)
+  implements ColumnarBigqueryOptions
+{
   /** `COLUMNAR_BIGQUERY_LOCATION`: where the jobs run; BigQuery's default when missing. */
   @Field('leyyo.core.PlainText | undefined') @Sealed() location: string | undefined;
   /** `COLUMNAR_BIGQUERY_DATASET`: the dataset of tables named without one. */

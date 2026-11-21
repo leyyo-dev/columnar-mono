@@ -43,7 +43,14 @@ import { COLUMNAR_BIGQUERY_CONFIG, ColumnarBigquery } from '@leyyo/columnar-bigq
 ColumnarBigquery.configure(COLUMNAR_BIGQUERY_CONFIG); // COLUMNAR_BIGQUERY_*
 const dwh = ColumnarBigquery.create('dwh')
   .configure({ projectId: 'velo-dwh', location: 'EU', dataset: 'sales', queryTimeoutMs: 60_000 })
-  .native({ keyFilename: '/secrets/dwh.json' }) // the client's own options; ADC without them
+  .native({ maxRetries: 2 }) // the client's own options
+  .attach();
+// act as another service account (@leyyo/cloud-gcp); ADC without credential options
+const reports = ColumnarBigquery.create('reports')
+  .configure({
+    projectId: 'velo-dwh',
+    impersonateServiceAccount: 'reports@velo-dwh.iam.gserviceaccount.com',
+  })
   .attach();
 
 await dwh.execute('SELECT * FROM orders WHERE day = @day', { day: '2026-11-07' });
@@ -53,9 +60,12 @@ await dwh.insert('orders', [{ id: 1, day: '2026-11-07' }]); // `sales.orders`
 The options are `projectId`, `location`, `dataset`, `apiEndpoint` and `queryTimeoutMs`; from the
 config they are `COLUMNAR_BIGQUERY_PROJECT_ID` (else `GOOGLE_CLOUD_PROJECT`), `_LOCATION`,
 `_DATASET`, `_API_ENDPOINT` and `_QUERY_TIMEOUT_MS`, read at bootstrap (a connection named other
-than `main` reads `COLUMNAR_BIGQUERY_{NAME}_*`). How to log in (`credentials`, `keyFilename`) and
-the other options of the client go to `.native(...)`; without credentials the client uses
-Application Default Credentials. The options win over `.native(...)`, with a warning.
+than `main` reads `COLUMNAR_BIGQUERY_{NAME}_*`). The credentials are those of `@leyyo/cloud-gcp`:
+`COLUMNAR_BIGQUERY_CREDENTIALS_JSON` (a service account key or a Workload Identity Federation
+configuration, secret) and `_IMPERSONATE_SERVICE_ACCOUNT`; without them the client uses
+Application Default Credentials. A login of the client's own (`authClient`, `credentials`,
+`keyFilename`) and its other options go to `.native(...)`; such a login wins over the credential
+options, with a warning. The other options win over `.native(...)`, with a warning.
 
 Statements run as query jobs and are awaited; DML statements tell `affected`. Parameters are
 `@name` (an object) or `?` (an array); `bigquery.BigQuery.int(n)` gives an INT64 parameter.
@@ -84,13 +94,15 @@ the key check goes.
 
 ## Environment variables
 
-| Key                                  | Type                 | Default    | Secret | Aliases                |
-| ------------------------------------ | -------------------- | ---------- | ------ | ---------------------- |
-| `COLUMNAR_BIGQUERY_PROJECT_ID`       | text \| undefined    | (optional) |        | `GOOGLE_CLOUD_PROJECT` |
-| `COLUMNAR_BIGQUERY_LOCATION`         | text \| undefined    | (optional) |        |                        |
-| `COLUMNAR_BIGQUERY_DATASET`          | text \| undefined    | (optional) |        |                        |
-| `COLUMNAR_BIGQUERY_API_ENDPOINT`     | text \| undefined    | (optional) |        |                        |
-| `COLUMNAR_BIGQUERY_QUERY_TIMEOUT_MS` | integer \| undefined | (optional) |        |                        |
+| Key                                             | Type                 | Default    | Secret | Aliases                |
+| ----------------------------------------------- | -------------------- | ---------- | ------ | ---------------------- |
+| `COLUMNAR_BIGQUERY_PROJECT_ID`                  | text \| undefined    | (optional) |        | `GOOGLE_CLOUD_PROJECT` |
+| `COLUMNAR_BIGQUERY_CREDENTIALS_JSON`            | text \| undefined    | (optional) | secret |                        |
+| `COLUMNAR_BIGQUERY_IMPERSONATE_SERVICE_ACCOUNT` | text \| undefined    | (optional) |        |                        |
+| `COLUMNAR_BIGQUERY_LOCATION`                    | text \| undefined    | (optional) |        |                        |
+| `COLUMNAR_BIGQUERY_DATASET`                     | text \| undefined    | (optional) |        |                        |
+| `COLUMNAR_BIGQUERY_API_ENDPOINT`                | text \| undefined    | (optional) |        |                        |
+| `COLUMNAR_BIGQUERY_QUERY_TIMEOUT_MS`            | integer \| undefined | (optional) |        |                        |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 

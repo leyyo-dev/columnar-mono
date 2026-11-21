@@ -64,8 +64,11 @@ connection exactly one of `workgroupName` and `clusterIdentifier` (checked when 
 The config reads them from `COLUMNAR_REDSHIFT_*` (`COLUMNAR_REDSHIFT_RS_*` for the connection
 named `rs`); `region` falls back to `AWS_REGION` and `endpoint` to `AWS_ENDPOINT_URL_REDSHIFT_DATA`
 and `AWS_ENDPOINT_URL`. Redshift is no PostgreSQL server, so pg's `PG*` variables are not read
-as aliases. `.native(...)` takes pg's pool options under `pool` (an `ssl` object with the CA is
-kept when `ssl` is true) and the AWS client's under `dataApi` (`credentials`, retries); where they
+as aliases. The Data API's credentials are those of `@leyyo/cloud-aws`: `_ACCESS_KEY_ID`,
+`_SECRET_ACCESS_KEY` and `_SESSION_TOKEN`, a `_PROFILE`, a `_ROLE_ARN` (with `_ROLE_SESSION_NAME`,
+`_EXTERNAL_ID`) or a `_WEB_IDENTITY_TOKEN_FILE`; without them the SDK's default chain.
+`.native(...)` takes pg's pool options under `pool` (an `ssl` object with the CA is kept when
+`ssl` is true) and the AWS client's under `dataApi` (a credential provider, retries); where they
 set what the options set, the options win and a warning is logged.
 
 `native` is pg's `Pool` or the `RedshiftDataClient`. On the Data API parameter values are sent as
@@ -113,25 +116,33 @@ as a single transaction.
 
 ## Environment variables
 
-| Key                                    | Type                                                      | Default    | Secret | Aliases                                              |
-| -------------------------------------- | --------------------------------------------------------- | ---------- | ------ | ---------------------------------------------------- |
-| `COLUMNAR_REDSHIFT_MODE`               | leyyo.columnar.redshift.ColumnarRedshiftMode \| undefined | (optional) |        |                                                      |
-| `COLUMNAR_REDSHIFT_DATABASE`           | text                                                      | (required) |        |                                                      |
-| `COLUMNAR_REDSHIFT_HOST`               | text \| undefined                                         | (optional) |        |                                                      |
-| `COLUMNAR_REDSHIFT_PORT`               | integer \| undefined                                      | (optional) |        |                                                      |
-| `COLUMNAR_REDSHIFT_USER`               | text \| undefined                                         | (optional) |        |                                                      |
-| `COLUMNAR_REDSHIFT_PASSWORD`           | text \| undefined                                         | (optional) | secret |                                                      |
-| `COLUMNAR_REDSHIFT_SSL`                | boolean \| undefined                                      | (optional) |        |                                                      |
-| `COLUMNAR_REDSHIFT_WORKGROUP_NAME`     | text \| undefined                                         | (optional) |        |                                                      |
-| `COLUMNAR_REDSHIFT_CLUSTER_IDENTIFIER` | text \| undefined                                         | (optional) |        |                                                      |
-| `COLUMNAR_REDSHIFT_SECRET_ARN`         | text \| undefined                                         | (optional) |        |                                                      |
-| `COLUMNAR_REDSHIFT_DB_USER`            | text \| undefined                                         | (optional) |        |                                                      |
-| `COLUMNAR_REDSHIFT_REGION`             | text \| undefined                                         | (optional) |        | `AWS_REGION`                                         |
-| `COLUMNAR_REDSHIFT_ENDPOINT`           | text \| undefined                                         | (optional) |        | `AWS_ENDPOINT_URL_REDSHIFT_DATA`, `AWS_ENDPOINT_URL` |
-| `COLUMNAR_REDSHIFT_POLL_INTERVAL_MS`   | integer \| undefined                                      | (optional) |        |                                                      |
-| `COLUMNAR_REDSHIFT_QUERY_TIMEOUT_MS`   | integer \| undefined                                      | (optional) |        |                                                      |
-| `COLUMNAR_REDSHIFT_CONNECT_TIMEOUT_MS` | integer \| undefined                                      | (optional) |        |                                                      |
-| `COLUMNAR_REDSHIFT_CANCEL_TIMEOUT_MS`  | integer \| undefined                                      | (optional) |        |                                                      |
+| Key                                         | Type                                                      | Default    | Secret | Aliases                                              |
+| ------------------------------------------- | --------------------------------------------------------- | ---------- | ------ | ---------------------------------------------------- |
+| `COLUMNAR_REDSHIFT_MODE`                    | leyyo.columnar.redshift.ColumnarRedshiftMode \| undefined | (optional) |        |                                                      |
+| `COLUMNAR_REDSHIFT_DATABASE`                | text                                                      | (required) |        |                                                      |
+| `COLUMNAR_REDSHIFT_HOST`                    | text \| undefined                                         | (optional) |        |                                                      |
+| `COLUMNAR_REDSHIFT_PORT`                    | integer \| undefined                                      | (optional) |        |                                                      |
+| `COLUMNAR_REDSHIFT_USER`                    | text \| undefined                                         | (optional) |        |                                                      |
+| `COLUMNAR_REDSHIFT_PASSWORD`                | text \| undefined                                         | (optional) | secret |                                                      |
+| `COLUMNAR_REDSHIFT_SSL`                     | boolean \| undefined                                      | (optional) |        |                                                      |
+| `COLUMNAR_REDSHIFT_WORKGROUP_NAME`          | text \| undefined                                         | (optional) |        |                                                      |
+| `COLUMNAR_REDSHIFT_CLUSTER_IDENTIFIER`      | text \| undefined                                         | (optional) |        |                                                      |
+| `COLUMNAR_REDSHIFT_SECRET_ARN`              | text \| undefined                                         | (optional) |        |                                                      |
+| `COLUMNAR_REDSHIFT_DB_USER`                 | text \| undefined                                         | (optional) |        |                                                      |
+| `COLUMNAR_REDSHIFT_REGION`                  | text \| undefined                                         | (optional) |        | `AWS_REGION`                                         |
+| `COLUMNAR_REDSHIFT_ACCESS_KEY_ID`           | text \| undefined                                         | (optional) | yes    |                                                      |
+| `COLUMNAR_REDSHIFT_SECRET_ACCESS_KEY`       | text \| undefined                                         | (optional) | yes    |                                                      |
+| `COLUMNAR_REDSHIFT_SESSION_TOKEN`           | text \| undefined                                         | (optional) | yes    |                                                      |
+| `COLUMNAR_REDSHIFT_PROFILE`                 | text \| undefined                                         | (optional) |        |                                                      |
+| `COLUMNAR_REDSHIFT_ROLE_ARN`                | text \| undefined                                         | (optional) |        |                                                      |
+| `COLUMNAR_REDSHIFT_ROLE_SESSION_NAME`       | text \| undefined                                         | (optional) |        |                                                      |
+| `COLUMNAR_REDSHIFT_EXTERNAL_ID`             | text \| undefined                                         | (optional) |        |                                                      |
+| `COLUMNAR_REDSHIFT_WEB_IDENTITY_TOKEN_FILE` | text \| undefined                                         | (optional) |        |                                                      |
+| `COLUMNAR_REDSHIFT_ENDPOINT`                | text \| undefined                                         | (optional) |        | `AWS_ENDPOINT_URL_REDSHIFT_DATA`, `AWS_ENDPOINT_URL` |
+| `COLUMNAR_REDSHIFT_POLL_INTERVAL_MS`        | integer \| undefined                                      | (optional) |        |                                                      |
+| `COLUMNAR_REDSHIFT_QUERY_TIMEOUT_MS`        | integer \| undefined                                      | (optional) |        |                                                      |
+| `COLUMNAR_REDSHIFT_CONNECT_TIMEOUT_MS`      | integer \| undefined                                      | (optional) |        |                                                      |
+| `COLUMNAR_REDSHIFT_CANCEL_TIMEOUT_MS`       | integer \| undefined                                      | (optional) |        |                                                      |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 

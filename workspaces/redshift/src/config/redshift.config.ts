@@ -1,5 +1,6 @@
 import { Alias, Config, Field, Sealed, Secret } from '@leyyo/core';
 import { columnarLimits, type ColumnarOptions } from '@leyyo/columnar';
+import { awsCredentials, type AwsCredentialsOptions } from '@leyyo/cloud-aws';
 import type { ColumnarRedshiftMode } from '../columnar-redshift-mode.ts';
 
 /** The FQN of `ColumnarRedshiftConfig`, its token in `.configure(...)`. */
@@ -8,11 +9,12 @@ export const COLUMNAR_REDSHIFT_CONFIG = 'leyyo.columnar.redshift.ColumnarRedshif
 /**
  * The options of a Redshift connection. `mode` says how it talks to the database: the PostgreSQL
  * protocol (`cluster`: `host`, `port`, `user`, `password`, `ssl`) or the Redshift Data API
- * (`data-api`: `workgroupName` or `clusterIdentifier`, `secretArn` or `dbUser`, `region`,
- * `endpoint`, `pollIntervalMs`). The other options of pg's pool and of the AWS client
- * (credentials, TLS objects, pool sizes) go to `.native({ pool, dataApi })`.
+ * (`data-api`: `workgroupName` or `clusterIdentifier`, `secretArn` or `dbUser`, `endpoint`,
+ * `pollIntervalMs`, and the region and the credentials of `@leyyo/cloud-aws`: keys, profile, role,
+ * web identity, or the SDK's default chain). The other options of pg's pool and of the AWS client
+ * (a credential provider, TLS objects, pool sizes) go to `.native({ pool, dataApi })`.
  */
-export interface ColumnarRedshiftOptions extends ColumnarOptions {
+export interface ColumnarRedshiftOptions extends ColumnarOptions, AwsCredentialsOptions {
   /** How the connection talks to the database; `cluster` when missing. */
   readonly mode?: ColumnarRedshiftMode | undefined;
   /** The database, in both modes. */
@@ -35,8 +37,6 @@ export interface ColumnarRedshiftOptions extends ColumnarOptions {
   readonly secretArn?: string | undefined;
   /** `data-api`: the user of a provisioned cluster, with temporary credentials through IAM. */
   readonly dbUser?: string | undefined;
-  /** `data-api`: the AWS region; the SDK's own (the profile) when missing. */
-  readonly region?: string | undefined;
   /** `data-api`: another endpoint of the Data API. */
   readonly endpoint?: string | undefined;
   /** `data-api`: how often a running statement is asked for its status; 100 ms, up to 1 s. */
@@ -52,14 +52,20 @@ export interface ColumnarRedshiftOptions extends ColumnarOptions {
  * The config of a Redshift connection, `COLUMNAR_REDSHIFT_*`, read only when a connection uses it
  * (`.configure(COLUMNAR_REDSHIFT_CONFIG)`). Redshift is not a PostgreSQL server, so pg's `PG*`
  * variables are no aliases; the AWS SDK's own are: `AWS_REGION`, and
- * `AWS_ENDPOINT_URL_REDSHIFT_DATA` or `AWS_ENDPOINT_URL`.
+ * `AWS_ENDPOINT_URL_REDSHIFT_DATA` or `AWS_ENDPOINT_URL`. The credential fields come from
+ * `@leyyo/cloud-aws` (`_REGION`, `_ACCESS_KEY_ID`, `_SECRET_ACCESS_KEY`, `_SESSION_TOKEN`,
+ * `_PROFILE`, `_ROLE_ARN`, `_ROLE_SESSION_NAME`, `_EXTERNAL_ID`, `_WEB_IDENTITY_TOKEN_FILE`); only
+ * `data-api` uses them.
  */
 @Config(COLUMNAR_REDSHIFT_CONFIG, {
   prefix: 'COLUMNAR_REDSHIFT',
   onDemand: true,
   validate: (values) => columnarLimits.check(values),
 })
-export class ColumnarRedshiftConfig implements ColumnarRedshiftOptions {
+export class ColumnarRedshiftConfig
+  extends awsCredentials.fieldsOf(Object)
+  implements ColumnarRedshiftOptions
+{
   /** `COLUMNAR_REDSHIFT_MODE`: `cluster` or `data-api`; `cluster` when missing. */
   @Field('leyyo.columnar.redshift.ColumnarRedshiftMode | undefined') @Sealed() mode:
     ColumnarRedshiftMode | undefined;
@@ -83,9 +89,6 @@ export class ColumnarRedshiftConfig implements ColumnarRedshiftOptions {
   @Field('leyyo.core.PlainText | undefined') @Sealed() secretArn: string | undefined;
   /** `COLUMNAR_REDSHIFT_DB_USER`: the user of a provisioned cluster, through IAM. */
   @Field('leyyo.core.PlainText | undefined') @Sealed() dbUser: string | undefined;
-  /** `COLUMNAR_REDSHIFT_REGION`, or `AWS_REGION`. */
-  @Field('leyyo.core.PlainText | undefined') @Alias('AWS_REGION') @Sealed() region:
-    string | undefined;
   /** `COLUMNAR_REDSHIFT_ENDPOINT`, or `AWS_ENDPOINT_URL_REDSHIFT_DATA`, `AWS_ENDPOINT_URL`. */
   @Field('leyyo.core.PlainText | undefined')
   @Alias('AWS_ENDPOINT_URL_REDSHIFT_DATA', 'AWS_ENDPOINT_URL')

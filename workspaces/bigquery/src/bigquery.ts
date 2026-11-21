@@ -16,12 +16,13 @@ import {
   type ColumnarSettings,
   type ColumnarHook,
 } from '@leyyo/columnar';
+import { gcpCredentials } from '@leyyo/cloud-gcp';
 import { ColumnarBigqueryConfig, type ColumnarBigqueryOptions } from './config/bigquery.config.ts';
 
 /**
- * The library's own options of `.native(...)`: the BigQuery client's options (`credentials`,
- * `keyFilename`, retries, `userAgent`, ...). The project, the endpoint and the location are the
- * options'.
+ * The library's own options of `.native(...)`: the BigQuery client's options (a login of its own
+ * with `authClient`, `credentials` or `keyFilename`, retries, `userAgent`, ...). The project, the
+ * endpoint and the location are the options'.
  */
 export type ColumnarBigqueryNative = Omit<
   BigQueryOptions,
@@ -121,7 +122,13 @@ export class ColumnarBigquery extends ColumnarBase<BigQuery, ColumnarBigqueryOpt
     this._library = library ?? {};
   }
 
-  /** Creates the client and runs a query; the options win over `.native(...)`. */
+  /**
+   * Creates the client and runs a query; the options win over `.native(...)`, but a login of
+   * `.native(...)` (`authClient`, `credentials`, `keyFilename`) wins over the credential options of
+   * `@leyyo/cloud-gcp`. Without either, the client takes Application Default Credentials.
+   * @throws {DeveloperError} `leyyo.cloud.gcp.invalid-credentials` when the credentials JSON is not
+   * a JSON object.
+   */
   protected async open(): Promise<BigQuery> {
     const options = this.resolved();
     const own: BigQueryOptions = {};
@@ -137,6 +144,22 @@ export class ColumnarBigquery extends ColumnarBase<BigQuery, ColumnarBigqueryOpt
         });
       }
       own[key] = value;
+    }
+    const nativeAuth = (['authClient', 'credentials', 'keyFilename'] as const).filter(
+      (key) => (this._library as BigQueryOptions)[key] !== undefined,
+    );
+    if (gcpCredentials.hasSource(options)) {
+      if (nativeAuth.length > 0) {
+        log.warn('the credential options are left out for the login of .native(...)', {
+          option: nativeAuth.join(', '),
+          database: this.name,
+        });
+      } else {
+        const auth = await gcpCredentials.authOf(options);
+        // The client of cloud-gcp's google-auth-library; BigQuery may bring another copy of the
+        // library, whose classes are the same shape but not the same type.
+        own.authClient = await auth.getClient();
+      }
     }
     const native = new BigQuery({ ...this._library, ...own });
     await this._query(native, { query: 'SELECT 1' });

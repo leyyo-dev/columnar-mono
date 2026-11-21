@@ -688,6 +688,29 @@ describe('[4.3] Redshift native options', () => {
       statement_timeout: 0,
     });
   });
+
+  test('[4.3.4] the credentials of the options go to the AWS client over .native({ dataApi }); none without a source', async () => {
+    const fromNative = { accessKeyId: 'native', secretAccessKey: 'native' };
+    const db = ColumnarRedshift.create('keys')
+      .configure({ ...DATA, accessKeyId: 'AKIDRS', secretAccessKey: 'secret' })
+      .native({ dataApi: { credentials: fromNative } })
+      .attach();
+    const credentials = internals(db)._dataConfig().credentials;
+    assert.equal(typeof credentials, 'function');
+    testMatch.like(await (credentials as () => Promise<object>)(), { accessKeyId: 'AKIDRS' });
+    const chain = ColumnarRedshift.create('chain').configure(DATA).attach();
+    assert.equal(internals(chain)._dataConfig().credentials, undefined);
+  });
+
+  test('[4.3.5] credential options that do not fit together are a developer error', () => {
+    const db = ColumnarRedshift.create('misfit')
+      .configure({ ...DATA, roleSessionName: 'reports' })
+      .attach();
+    assert.equal(
+      testTool.codeOf(() => internals(db)._dataConfig()),
+      'leyyo.cloud.aws.missing-role',
+    );
+  });
 });
 
 describe('[4.4] config', () => {
@@ -790,18 +813,26 @@ describe('[4.5] sealed fields', () => {
       .map((e) => e.member)
       .sort();
     testMatch.same(sealed, [
+      'accessKeyId',
       'clusterIdentifier',
       'database',
       'dbUser',
       'endpoint',
+      'externalId',
       'host',
       'mode',
       'password',
       'port',
+      'profile',
       'region',
+      'roleArn',
+      'roleSessionName',
+      'secretAccessKey',
       'secretArn',
+      'sessionToken',
       'ssl',
       'user',
+      'webIdentityTokenFile',
       'workgroupName',
     ]);
   });

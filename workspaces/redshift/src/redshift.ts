@@ -28,6 +28,7 @@ import {
   type ColumnarHook,
 } from '@leyyo/columnar';
 import { pg } from '@leyyo/sql-postgres';
+import { awsCredentials } from '@leyyo/cloud-aws';
 import type { ColumnarRedshiftMode } from './columnar-redshift-mode.ts';
 import { ColumnarRedshiftConfig, type ColumnarRedshiftOptions } from './config/redshift.config.ts';
 
@@ -52,8 +53,9 @@ const DATA_KEYS = ['region', 'endpoint'] as const;
 /**
  * The library's own options of `.native(...)`, one part per mode: `pool`, pg's pool options
  * (`max`, `idleTimeoutMillis`, an `ssl` object with the CA, ...) for `cluster`; `dataApi`, the
- * options of the AWS client (`credentials`, retries, ...) for `data-api`. The host, the port, the
- * database, the user, the password, the region and the endpoint are the options'.
+ * options of the AWS client (retries, a credential provider, ...) for `data-api`. The host, the
+ * port, the database, the user, the password, the region and the endpoint are the options'; so are
+ * the credentials when the options name a source of them (`@leyyo/cloud-aws`).
  */
 export interface ColumnarRedshiftNative {
   /** pg's pool options of a `cluster` connection. */
@@ -841,12 +843,15 @@ export class ColumnarRedshift extends ColumnarBase<RedshiftNative, ColumnarRedsh
   }
 
   /**
-   * The options of the AWS client: `dataApi` of `.native(...)`, then the region and the endpoint of
-   * the options over it. Checks the target of the statements.
-   * @throws {DeveloperError} `leyyo.columnar.redshift.data-target`.
+   * The options of the AWS client: `dataApi` of `.native(...)`, then the region, the endpoint and
+   * the credentials (`@leyyo/cloud-aws`) of the options over it. Checks the target of the
+   * statements.
+   * @throws {DeveloperError} `leyyo.columnar.redshift.data-target`; `leyyo.cloud.aws.*` when the
+   * credential options don't fit together.
    */
   private _dataConfig(): RedshiftDataClientConfig {
-    const { workgroupName, clusterIdentifier, region, endpoint } = this.resolved();
+    const options = this.resolved();
+    const { workgroupName, clusterIdentifier, region, endpoint } = options;
     if ((workgroupName === undefined) === (clusterIdentifier === undefined)) {
       throw new DeveloperError(
         'leyyo.columnar.redshift.data-target',
@@ -860,10 +865,15 @@ export class ColumnarRedshift extends ColumnarBase<RedshiftNative, ColumnarRedsh
     }
     const library = this._library.dataApi ?? {};
     this.warnOverridden(library, DATA_KEYS, 'dataApi.');
+    const credentials = awsCredentials.sdkProviderOf(options);
+    if (credentials !== undefined) {
+      this.warnOverridden(library, ['credentials'], 'dataApi.');
+    }
     return {
       ...library,
       ...(region === undefined ? {} : { region }),
       ...(endpoint === undefined ? {} : { endpoint }),
+      ...(credentials === undefined ? {} : { credentials }),
     };
   }
 }

@@ -19,6 +19,7 @@ import {
   ColumnarBigqueryConfig,
   type ColumnarBigqueryOptions,
 } from '@leyyo/columnar-bigquery';
+import { gcpCredentials } from '@leyyo/cloud-gcp';
 
 // Runs against the emulator when COLUMNAR_BIGQUERY_API_ENDPOINT is set (http://localhost:9050),
 // with _PROJECT_ID and _DATASET (`leyyo` and `suite` when missing), or against BigQuery when
@@ -265,6 +266,59 @@ describe('[3.2] config', () => {
       apiEndpoint: 'http://localhost:9050',
     });
   });
+
+  test('[3.2.2] the credential fields of @leyyo/cloud-gcp are read under COLUMNAR_BIGQUERY_*', () => {
+    vi.stubEnv('COLUMNAR_BIGQUERY_CREDENTIALS_JSON', '{"type":"service_account"}');
+    vi.stubEnv('COLUMNAR_BIGQUERY_IMPERSONATE_SERVICE_ACCOUNT', 'dwh@p.iam.gserviceaccount.com');
+    const db = ColumnarBigquery.create().configure(COLUMNAR_BIGQUERY_CONFIG).attach();
+    config.load({ sources: [envSource()] });
+    testMatch.like(db.$leyyo.options(), {
+      credentialsJson: '{"type":"service_account"}',
+      impersonateServiceAccount: 'dwh@p.iam.gserviceaccount.com',
+    });
+  });
+
+  test('[3.2.3] cloud-gcp logs in only with a source, and never over a login of .native(...)', async () => {
+    const client = { name: 'auth-client' };
+    const authOf = vi
+      .spyOn(gcpCredentials, 'authOf')
+      .mockResolvedValue({ getClient: () => Promise.resolve(client) } as never);
+    vi.spyOn(bigquery.BigQuery.prototype, 'createQueryJob').mockResolvedValue([
+      { getQueryResults: () => Promise.resolve([[], null, {}]) },
+    ] as never);
+    try {
+      const plain = ColumnarBigquery.create('plain')
+        .configure({ projectId: 'p', apiEndpoint: 'http://localhost:1' })
+        .attach();
+      await plain.connect();
+      assert.equal(authOf.mock.calls.length, 0);
+      const own = ColumnarBigquery.create('own')
+        .configure({
+          projectId: 'p',
+          apiEndpoint: 'http://localhost:1',
+          impersonateServiceAccount: 'a@p',
+        })
+        .attach();
+      await own.connect();
+      assert.equal(authOf.mock.calls.length, 1);
+      // The library wraps the client it is given in a GoogleAuth of its own.
+      const native = own.native as unknown as { authClient: { cachedCredential?: unknown } };
+      assert.equal(native.authClient.cachedCredential, client);
+      const withLogin = ColumnarBigquery.create('native')
+        .configure({
+          projectId: 'p',
+          apiEndpoint: 'http://localhost:1',
+          impersonateServiceAccount: 'a@p',
+        })
+        .native({ authClient: { name: 'own-client' } as never })
+        .attach();
+      await withLogin.connect();
+      assert.equal(authOf.mock.calls.length, 1);
+      await Promise.all([plain.close(), own.close(), withLogin.close()]);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
 });
 
 describe('[3.3] sealed fields', () => {
@@ -273,6 +327,13 @@ describe('[3.3] sealed fields', () => {
       .decoratorsOf(ColumnarBigqueryConfig, { def: registry.get(Sealed) })
       .map((e) => e.member)
       .sort();
-    testMatch.same(sealed, ['apiEndpoint', 'dataset', 'location', 'projectId']);
+    testMatch.same(sealed, [
+      'apiEndpoint',
+      'credentialsJson',
+      'dataset',
+      'impersonateServiceAccount',
+      'location',
+      'projectId',
+    ]);
   });
 });
