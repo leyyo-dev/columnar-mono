@@ -131,7 +131,10 @@ export class ColumnarBigquery extends ColumnarBase<BigQuery, ColumnarBigqueryOpt
         continue;
       }
       if ((this._library as BigQueryOptions)[key] !== undefined) {
-        log.warn(`${key} of .native(...) is overridden by the options`, { database: this.name });
+        log.warn('an option of .native(...) is overridden by the options', {
+          option: key,
+          database: this.name,
+        });
       }
       own[key] = value;
     }

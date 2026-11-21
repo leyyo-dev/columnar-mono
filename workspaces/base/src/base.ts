@@ -321,7 +321,8 @@ export abstract class ColumnarBase<
   protected warnOverridden(library: object, keys: readonly string[], path = ''): void {
     for (const key of keys) {
       if ((library as Record<string, unknown>)[key] !== undefined) {
-        log.warn(`${path}${key} of .native(...) is overridden by the options`, {
+        log.warn('an option of .native(...) is overridden by the options', {
+          option: `${path}${key}`,
           database: this.name,
           driver: this.tech,
         });
