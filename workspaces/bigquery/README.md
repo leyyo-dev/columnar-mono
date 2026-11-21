@@ -42,7 +42,7 @@ import { COLUMNAR_BIGQUERY_CONFIG, ColumnarBigquery } from '@leyyo/columnar-bigq
 
 ColumnarBigquery.configure(COLUMNAR_BIGQUERY_CONFIG); // COLUMNAR_BIGQUERY_*
 const dwh = ColumnarBigquery.create('dwh')
-  .configure({ projectId: 'acme-dwh', location: 'EU', dataset: 'sales', queryTimeoutMs: 60_000 })
+  .configure({ projectId: 'velo-dwh', location: 'EU', dataset: 'sales', queryTimeoutMs: 60_000 })
   .native({ keyFilename: '/secrets/dwh.json' }) // the client's own options; ADC without them
   .attach();
 
