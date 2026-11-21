@@ -223,7 +223,7 @@ The codes of the `DeveloperError`s the package throws: a mistake in the code or 
 
 | Code                                | Message                                                                         |
 | ----------------------------------- | ------------------------------------------------------------------------------- |
-| `leyyo.columnar.attached`           | This columnar setup is already attached; create a new one                       |
+| `leyyo.core.setup.attached`         | This columnar setup is already attached; create a new one                       |
 | `leyyo.columnar.duplicate-name`     | A columnar connection of this name is already attached                          |
 | `leyyo.columnar.invalid-name`       | A columnar connection name is kebab-case                                        |
 | `leyyo.columnar.invalid-record-key` | Invalid record key: ${key}                                                      |
@@ -233,7 +233,7 @@ The codes of the `DeveloperError`s the package throws: a mistake in the code or 
 | `leyyo.columnar.no-params`          | This columnar database takes no parameters; write the values into the statement |
 | `leyyo.columnar.not-found`          | No columnar connection of this name                                             |
 | `leyyo.columnar.not-open`           | The native client exists once the connection is open                            |
-| `leyyo.columnar.repeated-option`    | .${method}() can be called once on a columnar setup                             |
+| `leyyo.core.setup.repeated-option`  | .${method}() can be called once on a columnar setup                             |
 | `leyyo.columnar.wrong-class`        | The columnar connection of this name is of another class                        |
 
 ## Literals

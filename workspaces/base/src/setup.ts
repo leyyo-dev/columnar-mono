@@ -1,12 +1,13 @@
 import {
   attachGuard,
+  type ConfigClass,
+  type ConfigRef,
   connections,
   DeveloperError,
   HookSet,
-  sourceSettings,
-  type ConfigClass,
-  type ConfigRef,
   type HookTransport,
+  setupChecks,
+  sourceSettings,
   type TransportHookOptions,
 } from '@leyyo/core';
 import { COLUMNAR_DEFAULT_NAME, type ColumnarBase, type ColumnarSettings } from './base.ts';
@@ -35,7 +36,7 @@ export interface ColumnarSetupLeyyo<D extends ColumnarBase> {
    * Creates the connection without adding it to the pool, for a package that owns it: no
    * `attachGuard`, no name in `columnars`; the package opens and closes it.
    * @throws {DeveloperError} `leyyo.columnar.missing-options`, `leyyo.columnar.no-config`,
-   * `leyyo.columnar.attached`.
+   * `leyyo.core.setup.attached`.
    */
   build(): D;
 }
@@ -88,7 +89,7 @@ export class ColumnarSetup<
    * at bootstrap from the environment and the config files: the FQN token (`COLUMNAR_CLICKHOUSE_CONFIG`),
    * the config class, or an arrow returning it. A connection named other than `main` reads
    * `<PREFIX>_<NAME>_*` (`COLUMNAR_CLICKHOUSE_REPORTS_URL`).
-   * @throws {DeveloperError} `leyyo.columnar.repeated-option`, `leyyo.columnar.attached`.
+   * @throws {DeveloperError} `leyyo.core.setup.repeated-option`, `leyyo.core.setup.attached`.
    */
   configure(value: O | ConfigRef<C>): this {
     this._assertOpen();
@@ -100,7 +101,7 @@ export class ColumnarSetup<
   /**
    * The library's own options, which no environment variable carries (TLS objects, credential objects,
    * timeouts of the client). Leyyo's own settings win over them; the driver says which.
-   * @throws {DeveloperError} `leyyo.columnar.repeated-option`, `leyyo.columnar.attached`.
+   * @throws {DeveloperError} `leyyo.core.setup.repeated-option`, `leyyo.core.setup.attached`.
    */
   native(options: L): this {
     this._assertOpen();
@@ -113,7 +114,7 @@ export class ColumnarSetup<
    * Makes the connection optional: the application starts without it. When it cannot open, it is
    * logged once as down and tried again in the background; its operations fail at once with
    * `ColumnarUnavailableError` until it is back. Every connection is required otherwise.
-   * @throws {DeveloperError} `leyyo.columnar.repeated-option`, `leyyo.columnar.attached`.
+   * @throws {DeveloperError} `leyyo.core.setup.repeated-option`, `leyyo.core.setup.attached`.
    */
   optional(): this {
     this._assertOpen();
@@ -130,7 +131,7 @@ export class ColumnarSetup<
    * with hooks of its own sends its events only to them, not to the defaults (`sourceHooks.hook`
    * of `@leyyo/core`, `columnars.hook`), unless a default was attached with `override`. Only the
    * application attaches.
-   * @throws {DeveloperError} `leyyo.columnar.attached`, `leyyo.core.pool.attach-in-construction`,
+   * @throws {DeveloperError} `leyyo.core.setup.attached`, `leyyo.core.pool.attach-in-construction`,
    * `leyyo.core.pool.attach-from-package`.
    */
   hook(value: ColumnarHook | HookTransport, options?: TransportHookOptions): this {
@@ -145,7 +146,7 @@ export class ColumnarSetup<
    * Creates the connection and adds it to the pool; it opens at bootstrap.
    * @throws {DeveloperError} `leyyo.core.pool.attach-in-construction`,
    * `leyyo.core.pool.attach-from-package` (`attachGuard`), `leyyo.columnar.missing-options` without
-   * `.configure(...)`, `leyyo.columnar.no-config`, `leyyo.columnar.attached`,
+   * `.configure(...)`, `leyyo.columnar.no-config`, `leyyo.core.setup.attached`,
    * `leyyo.columnar.duplicate-name` and the checks of the connection.
    */
   attach(): D {
@@ -201,29 +202,18 @@ export class ColumnarSetup<
   }
 
   private _assertOnce(value: unknown, method: string): void {
-    if (value !== undefined) {
-      throw new DeveloperError(
-        'leyyo.columnar.repeated-option',
-        `.${method}() can be called once on a columnar setup`,
-        {
-          method,
-          hint: `Each setup method sets one group of settings; a second .${method}(...) would silently replace the first.`,
-          fix: `Call .${method}(...) once on the "${this._name}" setup with everything it needs; for a second connection create another setup, e.g. ColumnarClickhouse.named('other-name').configure(...).`,
-        },
-      );
-    }
+    setupChecks.once(value, method, {
+      area: 'columnar',
+      name: this._name,
+      className: 'ColumnarClickhouse',
+    });
   }
 
   private _assertOpen(): void {
-    if (this._isUsed) {
-      throw new DeveloperError(
-        'leyyo.columnar.attached',
-        'This columnar setup is already attached; create a new one',
-        {
-          hint: 'A setup builds its connection once, at .attach() or at bootstrap; changing it afterwards would not reach the connection.',
-          fix: `Call .configure(...), .native(...) and .hook(...) before .attach() on the "${this._name}" setup; for another connection create a new setup, e.g. ColumnarClickhouse.named('other-name').configure(...).`,
-        },
-      );
-    }
+    setupChecks.open(this._isUsed, {
+      area: 'columnar',
+      name: this._name,
+      className: 'ColumnarClickhouse',
+    });
   }
 }
