@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { DeveloperError, logger, type HookSet } from '@leyyo/core';
+import { closing, DeveloperError, type HookSet, logger } from '@leyyo/core';
 import {
   ClickHouseError,
   ClickHouseLogLevel,
@@ -155,7 +155,11 @@ export class ColumnarClickhouse extends ColumnarBase<ClickHouseClient, ColumnarC
       // A query, not a ping: the ping endpoint answers without checking the credentials.
       await client.command({ query: 'SELECT 1' });
     } catch (e) {
-      await client.close().catch(() => undefined);
+      await closing.quietly(() => client.close(), {
+        area: 'columnar',
+        tech: 'clickhouse',
+        what: 'client',
+      });
       throw e;
     }
     return client;

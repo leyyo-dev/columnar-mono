@@ -44,7 +44,7 @@ export class ColumnarHost {
           area: 'columnar',
           name: d.name,
           open: () => d.connect(),
-          probe: () => (d.isConnected ? d.ping() : d.connect()),
+          probe: () => connections.probe(d),
           unavailable: () => new ColumnarUnavailableError({ database: d.name, op: 'down' }),
         }),
       ),

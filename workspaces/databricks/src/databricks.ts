@@ -1,5 +1,5 @@
 import { DBSQLClient } from '@databricks/sql';
-import { logger, type HookSet } from '@leyyo/core';
+import { closing, type HookSet, logger } from '@leyyo/core';
 import {
   ColumnarAuthenticationError,
   ColumnarBase,
@@ -192,7 +192,11 @@ export class ColumnarDatabricks extends ColumnarBase<
       this._client = client;
       return session;
     } catch (e) {
-      await client.close().catch(() => undefined);
+      await closing.quietly(() => client.close(), {
+        area: 'columnar',
+        tech: 'databricks',
+        what: 'client',
+      });
       throw e;
     }
   }
@@ -422,7 +426,11 @@ export class ColumnarDatabricks extends ColumnarBase<
       const rows = (await operation.fetchAll()) as Record<string, unknown>[];
       return this._exact(rows, await this._decimalsOf(operation, rows));
     } finally {
-      await operation.close().catch(() => undefined);
+      await closing.quietly(() => operation.close(), {
+        area: 'columnar',
+        tech: 'databricks',
+        what: 'operation',
+      });
     }
   }
 
