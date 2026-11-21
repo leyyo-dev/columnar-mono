@@ -8,7 +8,7 @@ import {
   healthChecks,
 } from '@leyyo/core';
 import { ColumnarUnavailableError } from './errors/columnar-unavailable.error.ts';
-import { columnars, type ColumnarPoolImpl } from './pool.ts';
+import { columnars } from './pool.ts';
 import type { ColumnarBase } from './base.ts';
 
 const log = logger.named('leyyo.columnar.ColumnarHost');
@@ -21,7 +21,6 @@ const log = logger.named('leyyo.columnar.ColumnarHost');
 export const COLUMNAR_CLOSE_TIMEOUT_MS = 8_000;
 
 // The pool with the methods the package uses itself.
-const databasePool = columnars as ColumnarPoolImpl;
 
 /**
  * Puts the columnar connections into the lifecycle: they open at bootstrap and close at shutdown.
@@ -37,9 +36,9 @@ export class ColumnarHost {
    */
   @OnBootstrap()
   async connect(): Promise<void> {
-    databasePool.verify();
+    columnars.$leyyo.verify();
     await Promise.all(
-      databasePool.list().map((d) =>
+      columnars.list().map((d) =>
         connections.open({
           area: 'columnar',
           name: d.name,
@@ -61,7 +60,7 @@ export class ColumnarHost {
   @OnShutdown()
   async close(timeoutMs: number = COLUMNAR_CLOSE_TIMEOUT_MS): Promise<void> {
     connections.stop('columnar');
-    const list = databasePool.list();
+    const list = columnars.list();
     const results = await Promise.allSettled(list.map((d) => this._closeWithin(d, timeoutMs)));
     results.forEach((r, index) => {
       if (r.status === 'rejected') {
@@ -116,7 +115,7 @@ export class ColumnarHost {
 
   /** A non-critical check per connection, `columnar-<name>`, registered once per process. */
   private _registerChecks(): void {
-    for (const connection of databasePool.list()) {
+    for (const connection of columnars.list()) {
       const name = `columnar-${connection.name}`;
       if (!healthChecks.has(name)) {
         healthChecks.register({

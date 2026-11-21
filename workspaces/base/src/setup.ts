@@ -11,10 +11,9 @@ import {
 } from '@leyyo/core';
 import { COLUMNAR_DEFAULT_NAME, type ColumnarBase, type ColumnarSettings } from './base.ts';
 import type { ColumnarHook } from './hooks.ts';
-import { columnars, type ColumnarPoolImpl } from './pool.ts';
+import { columnars } from './pool.ts';
 
 // The pool with the methods the package uses itself.
-const databasePool = columnars as ColumnarPoolImpl;
 
 /**
  * Creates a columnar connection from where its settings come from, its name, `.native(...)` and
@@ -81,7 +80,7 @@ export class ColumnarSetup<
       owner: '@leyyo/columnar',
       skipCreator: true,
     });
-    databasePool.track(this);
+    columnars.$leyyo.track(this);
   }
 
   /**
@@ -157,7 +156,7 @@ export class ColumnarSetup<
       owner: '@leyyo/columnar',
     });
     const database = this._build();
-    databasePool.add(this, database);
+    columnars.$leyyo.add(this, database);
     return database;
   }
 
@@ -170,7 +169,7 @@ export class ColumnarSetup<
       build: () => {
         this._assertOpen();
         const database = this._build();
-        databasePool.untrack(this);
+        columnars.$leyyo.untrack(this);
         return database;
       },
     };
