@@ -44,7 +44,7 @@ const options: ColumnarSnowflakeOptions = {
   authenticator: env['authenticator'],
 };
 
-describe.skipIf(account === undefined)('[2] Snowflake', () => {
+describe.skipIf(account === undefined)('Snowflake', () => {
   columnarSuite(2, {
     attach: (name) => ColumnarSnowflake.create(name).configure(options).attach(),
     dialect: {
@@ -130,14 +130,14 @@ interface Internals {
   isSessionLost: (e: unknown) => boolean;
 }
 
-describe('[3.1] Snowflake without a server', () => {
+describe('Snowflake without a server', () => {
   afterEach(() => {
     columnars.$testReset();
   });
 
   const internals = (db: ColumnarSnowflake): Internals => db as unknown as Internals;
 
-  test('[3.1.1] maps server codes, SQLSTATEs and the codes of the SDK', () => {
+  test('[columnar-t203] maps server codes, SQLSTATEs and the codes of the SDK', () => {
     const db = ColumnarSnowflake.create().configure({ account: 'x' }).attach();
     const error = (fields: Record<string, unknown>): Error =>
       Object.assign(new Error('failed'), fields);
@@ -160,7 +160,7 @@ describe('[3.1] Snowflake without a server', () => {
     }
   });
 
-  test('[3.1.2] gives rows of a select and the count of a DML statement', async () => {
+  test('[columnar-t204] gives rows of a select and the count of a DML statement', async () => {
     const db = ColumnarSnowflake.create().configure({ account: 'x' }).attach();
     const native = new FakeConnection();
     native.rows = [{ id: 1 }];
@@ -179,7 +179,7 @@ describe('[3.1] Snowflake without a server', () => {
     );
   });
 
-  test('[3.1.3] named parameters are refused', async () => {
+  test('[columnar-t205] named parameters are refused', async () => {
     const db = ColumnarSnowflake.create().configure({ account: 'x' }).attach();
     await assert.rejects(
       internals(db).run(new FakeConnection(), 'SELECT :a', { a: 1 }),
@@ -187,7 +187,7 @@ describe('[3.1] Snowflake without a server', () => {
     );
   });
 
-  test('[3.1.4] insert binds every row to one statement; a missing column binds NULL', async () => {
+  test('[columnar-t206] insert binds every row to one statement; a missing column binds NULL', async () => {
     const db = ColumnarSnowflake.create().configure({ account: 'x' }).attach();
     const native = new FakeConnection();
     await internals(db).append(native, 'events', [{ id: 1, kind: 'a' }, { id: 2 }]);
@@ -205,7 +205,7 @@ describe('[3.1] Snowflake without a server', () => {
     );
   });
 
-  test('[3.1.5] queryTimeoutMs is the statement timeout of every statement', async () => {
+  test('[columnar-t207] queryTimeoutMs is the statement timeout of every statement', async () => {
     const db = ColumnarSnowflake.create()
       .configure({ account: 'x', queryTimeoutMs: 1500 })
       .attach();
@@ -214,7 +214,7 @@ describe('[3.1] Snowflake without a server', () => {
     testMatch.same(native.statements[0]?.parameters, { STATEMENT_TIMEOUT_IN_SECONDS: 2 });
   });
 
-  test('[3.1.6] the options win over .native(...); the rest of .native(...) is kept', () => {
+  test('[columnar-t208] the options win over .native(...); the rest of .native(...) is kept', () => {
     const db = ColumnarSnowflake.create()
       .configure({ account: 'acme', user: 'ada', password: 'secret', warehouse: 'wh' })
       .native({ timeout: 5000, application: 'leyyo', ...{ account: 'other' } })
@@ -231,7 +231,7 @@ describe('[3.1] Snowflake without a server', () => {
     });
   });
 
-  test('[3.1.7] insert quotes each part of the table, uppercased as Snowflake resolves it', async () => {
+  test('[columnar-t209] insert quotes each part of the table, uppercased as Snowflake resolves it', async () => {
     const db = ColumnarSnowflake.create().configure({ account: 'x' }).attach();
     const native = new FakeConnection();
     await internals(db).append(native, 'analytics.Events', [{ id: 1 }]);
@@ -245,7 +245,7 @@ describe('[3.1] Snowflake without a server', () => {
     );
   });
 
-  test('[3.1.8] keeps the session alive, and renews a lost one for the next call', () => {
+  test('[columnar-t210] keeps the session alive, and renews a lost one for the next call', () => {
     const db = ColumnarSnowflake.create().configure({ account: 'x' }).attach();
     testMatch.like(internals(db)._connectionOptions(), { clientSessionKeepAlive: true });
     const off = ColumnarSnowflake.create('off')
@@ -261,7 +261,7 @@ describe('[3.1] Snowflake without a server', () => {
     assert.equal(lost('390111'), false);
   });
 
-  test('[3.1.9] a statement the SDK completes with a null error gives its rows; open connects and checks', async () => {
+  test('[columnar-t211] a statement the SDK completes with a null error gives its rows; open connects and checks', async () => {
     const db = ColumnarSnowflake.create().configure({ account: 'x' }).attach();
     const native = new FakeConnection();
     native.rows = [{ ONE: 1 }];
@@ -294,7 +294,7 @@ describe('[3.1] Snowflake without a server', () => {
     }
   });
 
-  test('[3.1.10] integers wider than a number holds come as strings, without losing a digit', async () => {
+  test('[columnar-t212] integers wider than a number holds come as strings, without losing a digit', async () => {
     const db = ColumnarSnowflake.create().configure({ account: 'x' }).attach();
     testMatch.like(internals(db)._connectionOptions(), { jsTreatIntegerAsBigInt: true });
     const native = new FakeConnection();
@@ -334,7 +334,7 @@ describe('[3.1] Snowflake without a server', () => {
     });
   });
 
-  test('[3.1.11] rows of rowMode array (.native) give their integers the same way, by position', async () => {
+  test('[columnar-t213] rows of rowMode array (.native) give their integers the same way, by position', async () => {
     const db = ColumnarSnowflake.create().configure({ account: 'x' }).attach();
     const native = new FakeConnection();
     native.columns = [
@@ -348,7 +348,7 @@ describe('[3.1] Snowflake without a server', () => {
     });
   });
 
-  test('[3.1.12] a result the driver cannot read fails the statement; the callback of the SDK never throws', async () => {
+  test('[columnar-t214] a result the driver cannot read fails the statement; the callback of the SDK never throws', async () => {
     const db = ColumnarSnowflake.create().configure({ account: 'x' }).attach();
     const unreadable = new ColumnarQueryError({ database: 'main', op: 'columns' });
     // The SDK completes a statement later, from its own code.
@@ -370,7 +370,7 @@ describe('[3.1] Snowflake without a server', () => {
       return true;
     });
   });
-  test('[3.1.13] records: creates the table once, takes a missing record with MERGE, changes and removes it by the value read', async () => {
+  test('[columnar-t215] records: creates the table once, takes a missing record with MERGE, changes and removes it by the value read', async () => {
     const db = ColumnarSnowflake.create().configure({ account: 'x' }).attach();
     const native = new FakeConnection();
     // Taken once, then refused (the row is there); changed and removed by the value read.
@@ -421,7 +421,7 @@ describe('[3.1] Snowflake without a server', () => {
     }
   });
 
-  test('[3.1.14] records: a statement that gave up waiting for the lock of the table is not written; other errors reach the caller', async () => {
+  test('[columnar-t216] records: a statement that gave up waiting for the lock of the table is not written; other errors reach the caller', async () => {
     const db = ColumnarSnowflake.create().configure({ account: 'x' }).attach();
     const native = new FakeConnection();
     let failure: Error | undefined;
@@ -450,14 +450,14 @@ describe('[3.1] Snowflake without a server', () => {
   });
 });
 
-describe('[3.2] config', () => {
+describe('config', () => {
   afterEach(() => {
     columnars.$testReset();
     config.$testReset();
     vi.unstubAllEnvs();
   });
 
-  test('[3.2.1] the main connection reads COLUMNAR_SNOWFLAKE_*, another name its own keys', () => {
+  test('[columnar-t217] the main connection reads COLUMNAR_SNOWFLAKE_*, another name its own keys', () => {
     vi.stubEnv('COLUMNAR_SNOWFLAKE_ACCOUNT', 'acme');
     vi.stubEnv('COLUMNAR_SNOWFLAKE_USER', 'ada');
     vi.stubEnv('COLUMNAR_SNOWFLAKE_PASSWORD', 'secret');
@@ -487,7 +487,7 @@ describe('[3.2] config', () => {
     testMatch.like(reports.$leyyo.options(), { account: 'other', user: undefined });
   });
 
-  test('[3.2.2] the account is required: connect fails with the config error', async () => {
+  test('[columnar-t218] the account is required: connect fails with the config error', async () => {
     vi.stubEnv('COLUMNAR_SNOWFLAKE_ACCOUNT', undefined);
     const db = ColumnarSnowflake.create().configure(COLUMNAR_SNOWFLAKE_CONFIG).attach();
     config.load({ sources: [envSource()] });
@@ -495,8 +495,8 @@ describe('[3.2] config', () => {
   });
 });
 
-describe('[3.3] sealed fields', () => {
-  test('[3.3.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+describe('sealed fields', () => {
+  test('[columnar-t219] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
     const sealed = registry
       .decoratorsOf(ColumnarSnowflakeConfig, { def: registry.get(Sealed) })
       .map((e) => e.member)

@@ -37,7 +37,7 @@ const options: ColumnarDatabricksOptions = {
   schema: env['schema'],
 };
 
-describe.skipIf(host === undefined)('[2] Databricks', () => {
+describe.skipIf(host === undefined)('Databricks', () => {
   columnarSuite(2, {
     attach: (name) => ColumnarDatabricks.create(name).configure(options).attach(),
     dialect: {
@@ -82,14 +82,14 @@ interface Internals {
 
 const OPTIONS: ColumnarDatabricksOptions = { host: 'x', path: '/p', token: 't' };
 
-describe('[3.1] Databricks without a server', () => {
+describe('Databricks without a server', () => {
   afterEach(() => {
     columnars.$testReset();
   });
 
   const internals = (db: ColumnarDatabricks): Internals => db as unknown as Internals;
 
-  test('[3.1.1] maps SQLSTATEs, operation states, HTTP statuses and the errors of the driver', () => {
+  test('[columnar-t107] maps SQLSTATEs, operation states, HTTP statuses and the errors of the driver', () => {
     const db = ColumnarDatabricks.create().configure(OPTIONS).attach();
     const error = (fields: Record<string, unknown>): Error =>
       Object.assign(new Error('failed'), fields);
@@ -128,7 +128,7 @@ describe('[3.1] Databricks without a server', () => {
     }
   });
 
-  test('[3.1.2] passes named and positional parameters; a DML answer becomes `affected`', async () => {
+  test('[columnar-t108] passes named and positional parameters; a DML answer becomes `affected`', async () => {
     const db = ColumnarDatabricks.create()
       .configure({ ...OPTIONS, queryTimeoutMs: 1500 })
       .attach();
@@ -150,7 +150,7 @@ describe('[3.1] Databricks without a server', () => {
     );
   });
 
-  test('[3.1.3] insert writes multi-row statements with DEFAULT for a missing column', async () => {
+  test('[columnar-t109] insert writes multi-row statements with DEFAULT for a missing column', async () => {
     const db = ColumnarDatabricks.create().configure(OPTIONS).attach();
     const native = new FakeSession();
     await internals(db).append(native, 'events', [{ id: 1, kind: 'a' }, { id: 2 }]);
@@ -163,7 +163,7 @@ describe('[3.1] Databricks without a server', () => {
     ]);
   });
 
-  test('[3.1.4] the options win over .native(...); a token logs in with it', () => {
+  test('[columnar-t110] the options win over .native(...); a token logs in with it', () => {
     const db = ColumnarDatabricks.create()
       .configure(OPTIONS)
       .native({ socketTimeout: 5000, authType: 'databricks-oauth', ...{ host: 'other' } })
@@ -190,7 +190,7 @@ describe('[3.1] Databricks without a server', () => {
     });
   });
 
-  test('[3.1.5] insert quotes each part of the table', async () => {
+  test('[columnar-t111] insert quotes each part of the table', async () => {
     const db = ColumnarDatabricks.create().configure(OPTIONS).attach();
     const native = new FakeSession();
     await internals(db).append(native, 'main.analytics.events', [{ id: 1 }]);
@@ -204,7 +204,7 @@ describe('[3.1] Databricks without a server', () => {
     );
   });
 
-  test('[3.1.6] a session that expired is told apart from other errors, so it is renewed', () => {
+  test('[columnar-t112] a session that expired is told apart from other errors, so it is renewed', () => {
     const db = ColumnarDatabricks.create().configure(OPTIONS).attach();
     const lost = internals(db).isSessionLost;
     assert.equal(lost(new Error('The session was closed or has expired')), true);
@@ -212,7 +212,7 @@ describe('[3.1] Databricks without a server', () => {
     assert.equal(lost(new Error('Table not found')), false);
     assert.equal(lost(undefined), false);
   });
-  test('[3.1.7] BIGINT comes as its exact text, never a number that lost digits; a DECIMAL stays a number; .native(...) may turn it off', async () => {
+  test('[columnar-t113] BIGINT comes as its exact text, never a number that lost digits; a DECIMAL stays a number; .native(...) may turn it off', async () => {
     const db = ColumnarDatabricks.create().configure(OPTIONS).attach();
     const native = {
       executeStatement: () =>
@@ -270,7 +270,7 @@ describe('[3.1] Databricks without a server', () => {
       },
     );
 
-  test('[3.1.8] records: a Serializable Delta table; a missing record is taken with MERGE, changed and removed by the value read', async () => {
+  test('[columnar-t114] records: a Serializable Delta table; a missing record is taken with MERGE, changed and removed by the value read', async () => {
     const native = new FakeSession();
     const db = await openOn(native);
     try {
@@ -320,7 +320,7 @@ describe('[3.1] Databricks without a server', () => {
     }
   });
 
-  test('[3.1.9] records: a Delta conflict runs the statement again on the new snapshot; one on every attempt is not written; other errors reach the caller', async () => {
+  test('[columnar-t115] records: a Delta conflict runs the statement again on the new snapshot; one on every attempt is not written; other errors reach the caller', async () => {
     const native = new FakeSession();
     const db = await openOn(native);
     try {
@@ -347,14 +347,14 @@ describe('[3.1] Databricks without a server', () => {
   });
 });
 
-describe('[3.2] config', () => {
+describe('config', () => {
   afterEach(() => {
     columnars.$testReset();
     config.$testReset();
     vi.unstubAllEnvs();
   });
 
-  test('[3.2.1] the main connection reads COLUMNAR_DATABRICKS_*, another name its own keys', () => {
+  test('[columnar-t116] the main connection reads COLUMNAR_DATABRICKS_*, another name its own keys', () => {
     vi.stubEnv('COLUMNAR_DATABRICKS_HOST', 'dbc.cloud.databricks.com');
     vi.stubEnv('COLUMNAR_DATABRICKS_PATH', '/sql/1.0/warehouses/abc');
     vi.stubEnv('COLUMNAR_DATABRICKS_TOKEN', 'secret');
@@ -381,7 +381,7 @@ describe('[3.2] config', () => {
     });
   });
 
-  test('[3.2.2] the host and the path are required: connect fails with the config error', async () => {
+  test('[columnar-t117] the host and the path are required: connect fails with the config error', async () => {
     vi.stubEnv('COLUMNAR_DATABRICKS_HOST', 'dbc.cloud.databricks.com');
     vi.stubEnv('COLUMNAR_DATABRICKS_PATH', undefined);
     const db = ColumnarDatabricks.create().configure(COLUMNAR_DATABRICKS_CONFIG).attach();
@@ -390,8 +390,8 @@ describe('[3.2] config', () => {
   });
 });
 
-describe('[3.3] sealed fields', () => {
-  test('[3.3.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+describe('sealed fields', () => {
+  test('[columnar-t118] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
     const sealed = registry
       .decoratorsOf(ColumnarDatabricksConfig, { def: registry.get(Sealed) })
       .map((e) => e.member)

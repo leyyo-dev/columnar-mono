@@ -10,8 +10,8 @@ afterEach(() => {
   sourceHooks.$testReset();
 });
 
-describe('[7.1] hooks (docs/hooks.md)', () => {
-  test('[7.1.1] a hook object and a transport get opened and closed', async () => {
+describe('hooks (docs/hooks.md)', () => {
+  test('[columnar-t74] a hook object and a transport get opened and closed', async () => {
     const opened: SourceOpened[] = [];
     const closed: SourceClosed[] = [];
     const transport = testTool.transport();
@@ -48,7 +48,7 @@ describe('[7.1] hooks (docs/hooks.md)', () => {
     testMatch.same(transport.sent[0]?.data, opened[0]);
   });
 
-  test('[7.1.2] without a hook nothing is built', async () => {
+  test('[columnar-t75] without a hook nothing is built', async () => {
     let reads = 0;
     const options: ColumnarOptions = {
       get queryTimeoutMs(): number {

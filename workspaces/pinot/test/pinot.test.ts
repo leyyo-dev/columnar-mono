@@ -29,8 +29,8 @@ afterEach(() => {
   provider.$testClear('http-client');
 });
 
-describe.skipIf(url === undefined)('[2.1] Pinot server', () => {
-  test('[2.1.1] runs a select, refuses a wrong one, parameters and insert', async () => {
+describe.skipIf(url === undefined)('Pinot server', () => {
+  test('[columnar-t157] runs a select, refuses a wrong one, parameters and insert', async () => {
     AxiosProvider.create().client({ timeoutMs: 10_000 }).attach();
     const db = ColumnarPinot.create('server')
       .configure({ url: url ?? '', user: env['user'], password: env['password'] })
@@ -45,8 +45,8 @@ describe.skipIf(url === undefined)('[2.1] Pinot server', () => {
   });
 });
 
-describe('[3.1] Pinot without a server', () => {
-  test('[3.1.1] posts the statement and the query options; turns the table into rows', async () => {
+describe('Pinot without a server', () => {
+  test('[columnar-t158] posts the statement and the query options; turns the table into rows', async () => {
     const fake = FakeProvider.create(SELECT_ONE).client({ timeoutMs: 1000 }).attach();
     const db = ColumnarPinot.create()
       .configure({
@@ -83,7 +83,7 @@ describe('[3.1] Pinot without a server', () => {
     });
   });
 
-  test('[3.1.2] maps the exceptions of an answer by code, then the HTTP status', async () => {
+  test('[columnar-t159] maps the exceptions of an answer by code, then the HTTP status', async () => {
     const fake = FakeProvider.create(SELECT_ONE).client({ timeoutMs: 1000 }).attach();
     const db = ColumnarPinot.create().configure({ url: 'http://pinot:8099' }).attach();
     await db.connect();
@@ -112,7 +112,7 @@ describe('[3.1] Pinot without a server', () => {
     }
   });
 
-  test('[3.1.3] parameters and insert are refused', async () => {
+  test('[columnar-t160] parameters and insert are refused', async () => {
     FakeProvider.create(SELECT_ONE).client({ timeoutMs: 1000 }).attach();
     const db = ColumnarPinot.create().configure({ url: 'http://pinot:8099' }).attach();
     await db.connect();
@@ -120,7 +120,7 @@ describe('[3.1] Pinot without a server', () => {
     await assert.rejects(db.insert('t', [{ id: 1 }]), DeveloperError);
   });
 
-  test('[3.1.4] sends Basic auth when it is given; Basic auth and a token together are refused', async () => {
+  test('[columnar-t161] sends Basic auth when it is given; Basic auth and a token together are refused', async () => {
     const fake = FakeProvider.create(SELECT_ONE).client({ timeoutMs: 1000 }).attach();
     const db = ColumnarPinot.create()
       .configure({ url: 'http://pinot:8099', basicAuth: { user: 'admin', password: 'secret' } })
@@ -140,7 +140,7 @@ describe('[3.1] Pinot without a server', () => {
     await assert.rejects(both.connect(), DeveloperError);
   });
 
-  test('[3.1.5] the user and the password of the options go as Basic auth', async () => {
+  test('[columnar-t162] the user and the password of the options go as Basic auth', async () => {
     const fake = FakeProvider.create(SELECT_ONE).client({ timeoutMs: 1000 }).attach();
     const db = ColumnarPinot.create()
       .configure({ url: 'http://pinot:8099', user: 'ada', password: 'secret' })
@@ -152,7 +152,7 @@ describe('[3.1] Pinot without a server', () => {
     assert.equal(header, `Basic ${Buffer.from('ada:secret').toString('base64')}`);
   });
 
-  test('[3.1.6] LONG columns come as strings without losing a digit; narrower ones stay numbers', async () => {
+  test('[columnar-t163] LONG columns come as strings without losing a digit; narrower ones stay numbers', async () => {
     const fake = FakeProvider.create(SELECT_ONE).client({ timeoutMs: 1000 }).attach();
     const db = ColumnarPinot.create().configure({ url: 'http://pinot:8099' }).attach();
     await db.connect();
@@ -172,13 +172,13 @@ describe('[3.1] Pinot without a server', () => {
     });
   });
 
-  test('[3.1.7] a call over timeoutMs (the signal that limits the whole call) is ColumnarTimeoutError', () => {
+  test('[columnar-t164] a call over timeoutMs (the signal that limits the whole call) is ColumnarTimeoutError', () => {
     const db = ColumnarPinot.create().configure({ url: 'http://pinot:8099' }).attach();
     const error = db.mapError(new HttpClientCanceledError({ url: 'http://pinot:8099' }));
     assert.ok(error instanceof ColumnarTimeoutError);
     assert.ok(!(error instanceof ColumnarUnavailableError));
   });
-  test('[3.1.8] without timeoutMs a call, its body too, is limited to 5 minutes; 0 turns the limit off', async () => {
+  test('[columnar-t165] without timeoutMs a call, its body too, is limited to 5 minutes; 0 turns the limit off', async () => {
     const fake = FakeProvider.create(SELECT_ONE).client({ timeoutMs: 1000 }).attach();
     const limits = vi.spyOn(AbortSignal, 'timeout');
     const db = ColumnarPinot.create().configure({ url: 'http://pinot:8099' }).attach();
@@ -206,7 +206,7 @@ describe('[3.1] Pinot without a server', () => {
     limits.mockRestore();
   });
 
-  test('[3.1.9] the timeoutMs query option is queryTimeoutMs, never longer than the client waits', async () => {
+  test('[columnar-t166] the timeoutMs query option is queryTimeoutMs, never longer than the client waits', async () => {
     const fake = FakeProvider.create(SELECT_ONE).client({ timeoutMs: 1000 }).attach();
     const optionsOf = async (options: { queryTimeoutMs?: number; timeoutMs?: number }) => {
       const db = ColumnarPinot.create(`limits-${String(fake.sent.length)}`)
@@ -225,7 +225,7 @@ describe('[3.1] Pinot without a server', () => {
     assert.equal(await optionsOf({ timeoutMs: 2000 }), undefined);
   });
 
-  test('[3.1.10] records are refused: Pinot has no conditional write, so a lease cannot be taken atomically', async () => {
+  test('[columnar-t167] records are refused: Pinot has no conditional write, so a lease cannot be taken atomically', async () => {
     const fake = FakeProvider.create(SELECT_ONE).client({ timeoutMs: 1000 }).attach();
     const db = ColumnarPinot.create().configure({ url: 'http://pinot:8099' }).attach();
     await db.connect();
@@ -239,13 +239,13 @@ describe('[3.1] Pinot without a server', () => {
   });
 });
 
-describe('[4.1] config', () => {
+describe('config', () => {
   afterEach(() => {
     config.$testReset();
     vi.unstubAllEnvs();
   });
 
-  test('[4.1.1] the main connection reads COLUMNAR_PINOT_*, another name its own keys', () => {
+  test('[columnar-t168] the main connection reads COLUMNAR_PINOT_*, another name its own keys', () => {
     vi.stubEnv('COLUMNAR_PINOT_URL', 'http://pinot-broker:8099');
     vi.stubEnv('COLUMNAR_PINOT_TIMEOUT_MS', '2000');
     vi.stubEnv('COLUMNAR_PINOT_QUERY_TIMEOUT_MS', '30000');
@@ -268,8 +268,8 @@ describe('[4.1] config', () => {
   });
 });
 
-describe('[4.2] sealed fields', () => {
-  test('[4.2.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+describe('sealed fields', () => {
+  test('[columnar-t169] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
     const sealed = registry
       .decoratorsOf(ColumnarPinotConfig, { def: registry.get(Sealed) })
       .map((e) => e.member)

@@ -20,12 +20,12 @@ afterEach(async () => {
   await testResets.$testRun();
 });
 
-describe('[5.1] health checks', () => {
-  test('[5.1.2] ping fails on a closed connection', async () => {
+describe('health checks', () => {
+  test('[columnar-t72] ping fails on a closed connection', async () => {
     const db = FakeDatabase.create('closed').configure({}).attach();
     await assert.rejects(db.ping(), ColumnarUnavailableError);
   });
-  test('[5.1.6] refused credentials, a timeout or a limit fail that statement only; the connection stays up', async () => {
+  test('[columnar-t73] refused credentials, a timeout or a limit fail that statement only; the connection stays up', async () => {
     config.load({ sources: [testTool.source()] });
     const cache = FakeDatabase.create('cache').configure({}).optional().attach();
     const host = new ColumnarHost();

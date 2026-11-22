@@ -35,7 +35,7 @@ export interface ColumnarSuiteTarget {
   /** The statements of the database. */
   readonly dialect: ColumnarSuiteDialect;
   /**
-   * Tests the target cannot pass, by their id within the file (`'3.1'` for `[2.3.1]`), with the
+   * Tests the target cannot pass, by the key the suite gives them (`'3.1'`), with the
    * reason; for emulators that differ from the real service. They are skipped.
    */
   readonly gaps?: Readonly<Record<string, string>>;
@@ -51,8 +51,7 @@ export interface ColumnarSuiteTarget {
  * suite opens the connection, works on a table of its own, drops it and closes the connection at
  * the end.
  */
-export function columnarSuite(file: number, target: ColumnarSuiteTarget): void {
-  const n = String(file);
+export function columnarSuite(_file: number, target: ColumnarSuiteTarget): void {
   const suffix = `${String(process.pid)}-${String(Date.now())}`;
   const table = `leyyo_suite_${suffix.replace('-', '_')}`;
   const { dialect } = target;
@@ -83,20 +82,20 @@ export function columnarSuite(file: number, target: ColumnarSuiteTarget): void {
     }
   });
 
-  describe(`[${n}.1] execute`, () => {
-    test('1.1')(`[${n}.1.1] inserts a row with parameters`, async () => {
+  describe(`execute`, () => {
+    test('1.1')(`[columnar-t25] inserts a row with parameters`, async () => {
       const result = await db.execute(dialect.insert(table), dialect.params?.(1, 'one'));
       testMatch.same(result.rows, []);
       assert.equal(result.affected, dialect.countsAffected ? 1 : undefined);
     });
 
-    test('1.2')(`[${n}.1.2] selects rows`, async () => {
+    test('1.2')(`[columnar-t26] selects rows`, async () => {
       testMatch.same(await rowsOf(), [[1, 'one']]);
     });
   });
 
-  describe(`[${n}.2] insert`, () => {
-    test('2.1')(`[${n}.2.1] loads rows by their column names`, async () => {
+  describe(`insert`, () => {
+    test('2.1')(`[columnar-t27] loads rows by their column names`, async () => {
       await db.insert(table, [
         { id: 2, name: 'two' },
         { name: 'three', id: 3 },
@@ -108,12 +107,12 @@ export function columnarSuite(file: number, target: ColumnarSuiteTarget): void {
       ]);
     });
 
-    test('2.2')(`[${n}.2.2] does nothing for no rows`, async () => {
+    test('2.2')(`[columnar-t28] does nothing for no rows`, async () => {
       await db.insert(table, []);
       assert.equal((await rowsOf()).length, 3);
     });
 
-    test('2.3')(`[${n}.2.3] an unknown table is ColumnarQueryError`, async () => {
+    test('2.3')(`[columnar-t29] an unknown table is ColumnarQueryError`, async () => {
       await assert.rejects(
         db.insert(`${table}_missing`, [{ id: 9, name: 'x' }]),
         ColumnarQueryError,
@@ -121,14 +120,14 @@ export function columnarSuite(file: number, target: ColumnarSuiteTarget): void {
     });
   });
 
-  describe(`[${n}.3] errors`, () => {
-    test('3.1')(`[${n}.3.1] a wrong statement is ColumnarQueryError`, async () => {
+  describe(`errors`, () => {
+    test('3.1')(`[columnar-t30] a wrong statement is ColumnarQueryError`, async () => {
       await assert.rejects(db.execute(`SELEC id FROM ${table}`), ColumnarQueryError);
       await assert.rejects(db.execute(`SELECT nope FROM ${table}`), ColumnarQueryError);
       await assert.rejects(db.execute(`SELECT id FROM ${table}_missing`), ColumnarQueryError);
     });
 
-    test('3.2')(`[${n}.3.2] the error names the connection and the operation`, async () => {
+    test('3.2')(`[columnar-t31] the error names the connection and the operation`, async () => {
       const error = await db.execute(`SELEC 1`).then(
         () => undefined,
         (e: unknown) => e,
@@ -141,14 +140,14 @@ export function columnarSuite(file: number, target: ColumnarSuiteTarget): void {
     });
   });
 
-  describe(`[${n}.4] connection`, () => {
-    test('4.1')(`[${n}.4.1] gives the native client while open`, () => {
+  describe(`connection`, () => {
+    test('4.1')(`[columnar-t32] gives the native client while open`, () => {
       assert.equal(db.isConnected, true);
       assert.notEqual(db.native, undefined);
     });
 
     test('4.2')(
-      `[${n}.4.2] a closed connection runs nothing and has no native client`,
+      `[columnar-t33] a closed connection runs nothing and has no native client`,
       async () => {
         const other = target.attach(`suite-${suffix}-closed`);
         await other.connect();
@@ -161,7 +160,7 @@ export function columnarSuite(file: number, target: ColumnarSuiteTarget): void {
     );
   });
 
-  describe(`[${n}.5] records`, () => {
+  describe(`records`, () => {
     // The lease of a migration run of Velo's sales warehouse, under a key of this run only.
     const key = (name: string): string => `suite:${suffix}:${name}`;
     const hasRecords = target.records !== false;
@@ -170,7 +169,7 @@ export function columnarSuite(file: number, target: ColumnarSuiteTarget): void {
       hasRecords ? test(id) : (vitestTest.skip as typeof vitestTest);
 
     at('5.1')(
-      `[${n}.5.1] a missing record is written once; a second taker is refused`,
+      `[columnar-t34] a missing record is written once; a second taker is refused`,
       async () => {
         const lease = key('lease-1');
         assert.equal(await db.getRecord(lease), undefined);
@@ -182,7 +181,7 @@ export function columnarSuite(file: number, target: ColumnarSuiteTarget): void {
     );
 
     at('5.2')(
-      `[${n}.5.2] a record is written from the value read; a stale value is refused`,
+      `[columnar-t35] a record is written from the value read; a stale value is refused`,
       async () => {
         const lease = key('lease-2');
         await db.setRecordIf(lease, undefined, 'pod-a|100');
@@ -193,7 +192,7 @@ export function columnarSuite(file: number, target: ColumnarSuiteTarget): void {
       },
     );
 
-    at('5.3')(`[${n}.5.3] a record is removed only while it holds the value`, async () => {
+    at('5.3')(`[columnar-t36] a record is removed only while it holds the value`, async () => {
       const lease = key('lease-3');
       await db.setRecordIf(lease, undefined, 'pod-a');
       assert.equal(await db.setRecordIf(lease, 'pod-b', undefined), false);
@@ -206,7 +205,7 @@ export function columnarSuite(file: number, target: ColumnarSuiteTarget): void {
       await db.setRecordIf(lease, 'pod-c', undefined);
     });
 
-    at('5.4')(`[${n}.5.4] of many takers at once, one wins`, async () => {
+    at('5.4')(`[columnar-t37] of many takers at once, one wins`, async () => {
       const lease = key('lease-4');
       const won = await Promise.all(
         ['pod-a', 'pod-b', 'pod-c', 'pod-d'].map((pod) => db.setRecordIf(lease, undefined, pod)),
@@ -217,7 +216,7 @@ export function columnarSuite(file: number, target: ColumnarSuiteTarget): void {
       await db.setRecordIf(lease, holder, undefined);
     });
 
-    at('5.5')(`[${n}.5.5] a key that is no plain text is a developer error`, async () => {
+    at('5.5')(`[columnar-t38] a key that is no plain text is a developer error`, async () => {
       await assert.rejects(
         db.getRecord('lease 1'),
         (e: unknown) =>
@@ -226,7 +225,7 @@ export function columnarSuite(file: number, target: ColumnarSuiteTarget): void {
     });
 
     (hasRecords ? vitestTest.skip : vitestTest)(
-      `[${n}.5.6] a database without records refuses them`,
+      `[columnar-t39] a database without records refuses them`,
       async () => {
         await assert.rejects(
           db.setRecordIf(key('lease-6'), undefined, 'pod-a'),

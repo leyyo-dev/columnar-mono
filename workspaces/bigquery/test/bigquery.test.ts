@@ -37,7 +37,7 @@ const options: ColumnarBigqueryOptions | undefined =
       ? { projectId: project, dataset }
       : undefined;
 
-describe.skipIf(options === undefined)('[2] BigQuery', () => {
+describe.skipIf(options === undefined)('BigQuery', () => {
   columnarSuite(2, {
     attach: (name) =>
       ColumnarBigquery.create(name)
@@ -69,7 +69,7 @@ describe.skipIf(options === undefined)('[2] BigQuery', () => {
   });
 });
 
-describe('[3.1] BigQuery without a server', () => {
+describe('BigQuery without a server', () => {
   afterEach(() => {
     columnars.$testReset();
   });
@@ -81,7 +81,7 @@ describe('[3.1] BigQuery without a server', () => {
       errors: reason === undefined ? [] : [{ reason, message: 'failed' }],
     });
 
-  test('[3.1.1] maps the reasons of BigQuery, then the HTTP status', () => {
+  test('[columnar-t78] maps the reasons of BigQuery, then the HTTP status', () => {
     const db = ColumnarBigquery.create().configure({}).attach();
     const cases: [Error, abstract new (...args: never[]) => object][] = [
       [apiError(400, 'invalidQuery'), ColumnarQueryError],
@@ -100,7 +100,7 @@ describe('[3.1] BigQuery without a server', () => {
     }
   });
 
-  test('[3.1.2] rows the table refuses, sockets and missing credentials', () => {
+  test('[columnar-t79] rows the table refuses, sockets and missing credentials', () => {
     const db = ColumnarBigquery.create().configure({}).attach();
     const partial = Object.assign(new Error('rows refused'), { name: 'PartialFailureError' });
     assert.ok(db.mapError(partial) instanceof ColumnarQueryError);
@@ -112,7 +112,7 @@ describe('[3.1] BigQuery without a server', () => {
     );
   });
 
-  test('[3.1.3] a table name needs a dataset', async () => {
+  test('[columnar-t80] a table name needs a dataset', async () => {
     const db = ColumnarBigquery.create().configure({}).attach();
     Object.defineProperty(db, 'isConnected', { value: true });
     // Reach append without a client: the check comes before any request.
@@ -123,7 +123,7 @@ describe('[3.1] BigQuery without a server', () => {
     await assert.rejects(append({}, 'a.b.c.d', [{ id: 1 }]), DeveloperError);
   });
 
-  test('[3.1.4] INT64 values come back as strings, also above 2^53', async () => {
+  test('[columnar-t81] INT64 values come back as strings, also above 2^53', async () => {
     const db = ColumnarBigquery.create().configure({}).attach();
     const schema = {
       fields: [
@@ -146,7 +146,7 @@ describe('[3.1] BigQuery without a server', () => {
     assert.equal(JSON.stringify(result.rows), '[{"id":"9007199254740993","name":"a"}]');
   });
 
-  test('[3.1.5] a statement stopped for a concurrent update is a conflict, before its reason', () => {
+  test('[columnar-t82] a statement stopped for a concurrent update is a conflict, before its reason', () => {
     const db = ColumnarBigquery.create().configure({}).attach();
     const serialize = Object.assign(
       new Error(
@@ -167,7 +167,7 @@ describe('[3.1] BigQuery without a server', () => {
     assert.ok(db.mapError(inner) instanceof ColumnarConflictError);
   });
 
-  test('[3.1.6] records: a MERGE that is a mutating statement creates, UPDATE and DELETE compare the value; the count tells', async () => {
+  test('[columnar-t83] records: a MERGE that is a mutating statement creates, UPDATE and DELETE compare the value; the count tells', async () => {
     const sent: { query: string; params?: unknown }[] = [];
     const counts = [undefined, '1', '0', '1', '0', undefined];
     vi.spyOn(bigquery.BigQuery.prototype, 'createQueryJob').mockImplementation(((query: {
@@ -215,7 +215,7 @@ describe('[3.1] BigQuery without a server', () => {
     }
   });
 
-  test('[3.1.7] records need the default dataset of the connection', async () => {
+  test('[columnar-t84] records need the default dataset of the connection', async () => {
     vi.spyOn(bigquery.BigQuery.prototype, 'createQueryJob').mockResolvedValue([
       { getQueryResults: () => Promise.resolve([[], null, {}]) },
     ] as never);
@@ -235,14 +235,14 @@ describe('[3.1] BigQuery without a server', () => {
   });
 });
 
-describe('[3.2] config', () => {
+describe('config', () => {
   afterEach(() => {
     columnars.$testReset();
     config.$testReset();
     vi.unstubAllEnvs();
   });
 
-  test('[3.2.1] reads COLUMNAR_BIGQUERY_*, GOOGLE_CLOUD_PROJECT as an alias', () => {
+  test('[columnar-t85] reads COLUMNAR_BIGQUERY_*, GOOGLE_CLOUD_PROJECT as an alias', () => {
     vi.stubEnv('GOOGLE_CLOUD_PROJECT', 'from-google');
     vi.stubEnv('COLUMNAR_BIGQUERY_PROJECT_ID', undefined);
     vi.stubEnv('COLUMNAR_BIGQUERY_LOCATION', 'EU');
@@ -267,7 +267,7 @@ describe('[3.2] config', () => {
     });
   });
 
-  test('[3.2.2] the credential fields of @leyyo/cloud-gcp are read under COLUMNAR_BIGQUERY_*', () => {
+  test('[columnar-t86] the credential fields of @leyyo/cloud-gcp are read under COLUMNAR_BIGQUERY_*', () => {
     vi.stubEnv('COLUMNAR_BIGQUERY_CREDENTIALS_JSON', '{"type":"service_account"}');
     vi.stubEnv('COLUMNAR_BIGQUERY_IMPERSONATE_SERVICE_ACCOUNT', 'dwh@p.iam.gserviceaccount.com');
     const db = ColumnarBigquery.create().configure(COLUMNAR_BIGQUERY_CONFIG).attach();
@@ -278,7 +278,7 @@ describe('[3.2] config', () => {
     });
   });
 
-  test('[3.2.3] cloud-gcp logs in only with a source, and never over a login of .native(...)', async () => {
+  test('[columnar-t87] cloud-gcp logs in only with a source, and never over a login of .native(...)', async () => {
     const client = { name: 'auth-client' };
     const authOf = vi
       .spyOn(gcpCredentials, 'authOf')
@@ -321,8 +321,8 @@ describe('[3.2] config', () => {
   });
 });
 
-describe('[3.3] sealed fields', () => {
-  test('[3.3.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+describe('sealed fields', () => {
+  test('[columnar-t88] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
     const sealed = registry
       .decoratorsOf(ColumnarBigqueryConfig, { def: registry.get(Sealed) })
       .map((e) => e.member)

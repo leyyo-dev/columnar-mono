@@ -29,12 +29,12 @@ columnarSuite(2, {
   },
 });
 
-describe('[3.1] DuckDB', () => {
+describe('DuckDB', () => {
   afterEach(() => {
     columnars.$testReset();
   });
 
-  test('[3.1.1] takes named parameters', async () => {
+  test('[columnar-t136] takes named parameters', async () => {
     const db = ColumnarDuckdb.create('named').configure({ file: ':memory:' }).attach();
     await db.connect();
     const result = await db.execute<{ total: number }>('SELECT $a + $b AS total', { a: 1, b: 2 });
@@ -42,7 +42,7 @@ describe('[3.1] DuckDB', () => {
     await db.close();
   });
 
-  test('[3.1.2] insert fills missing columns with their default and keeps nulls', async () => {
+  test('[columnar-t137] insert fills missing columns with their default and keeps nulls', async () => {
     const db = ColumnarDuckdb.create('defaults').configure({ file: ':memory:' }).attach();
     await db.connect();
     await db.execute("CREATE TABLE t (id INTEGER, kind VARCHAR DEFAULT 'plain', note VARCHAR)");
@@ -55,7 +55,7 @@ describe('[3.1] DuckDB', () => {
     await db.close();
   });
 
-  test('[3.1.3] a value of the wrong type is ColumnarQueryError and loads no row', async () => {
+  test('[columnar-t138] a value of the wrong type is ColumnarQueryError and loads no row', async () => {
     const db = ColumnarDuckdb.create('wrong').configure({ file: ':memory:' }).attach();
     await db.connect();
     await db.execute('CREATE TABLE t (id INTEGER)');
@@ -64,7 +64,7 @@ describe('[3.1] DuckDB', () => {
     await db.close();
   });
 
-  test('[3.1.4] a statement longer than queryTimeoutMs is stopped', async () => {
+  test('[columnar-t139] a statement longer than queryTimeoutMs is stopped', async () => {
     const db = ColumnarDuckdb.create('slow')
       .configure({ file: ':memory:', queryTimeoutMs: 50 })
       .attach();
@@ -76,7 +76,7 @@ describe('[3.1] DuckDB', () => {
     await db.close();
   });
 
-  test('[3.1.5] a file that cannot be opened stops connect', async () => {
+  test('[columnar-t140] a file that cannot be opened stops connect', async () => {
     const db = ColumnarDuckdb.create('missing')
       .configure({ file: '/nonexistent/dir/x.db' })
       .attach();
@@ -84,7 +84,7 @@ describe('[3.1] DuckDB', () => {
     assert.equal(db.isConnected, false);
   });
 
-  test('[3.1.6] a table name with SQL in it is refused and changes nothing', async () => {
+  test('[columnar-t141] a table name with SQL in it is refused and changes nothing', async () => {
     const db = ColumnarDuckdb.create('hostile').configure({ file: ':memory:' }).attach();
     await db.connect();
     await db.execute('CREATE TABLE t (id INTEGER)');
@@ -95,7 +95,7 @@ describe('[3.1] DuckDB', () => {
     await db.close();
   });
 
-  test('[3.1.7] 64-bit and larger integers come back as strings, also in lists and structs', async () => {
+  test('[columnar-t142] 64-bit and larger integers come back as strings, also in lists and structs', async () => {
     const db = ColumnarDuckdb.create('wide').configure({ file: ':memory:' }).attach();
     await db.connect();
     const { rows } = await db.execute(
@@ -114,7 +114,7 @@ describe('[3.1] DuckDB', () => {
     await db.close();
   });
 
-  test('[3.1.8] insert refuses a key that is no column of the table and loads nothing', async () => {
+  test('[columnar-t143] insert refuses a key that is no column of the table and loads nothing', async () => {
     const db = ColumnarDuckdb.create('keys').configure({ file: ':memory:' }).attach();
     await db.connect();
     await db.execute('CREATE TABLE t (id INTEGER)');
@@ -125,7 +125,7 @@ describe('[3.1] DuckDB', () => {
     await db.close();
   });
 
-  test('[3.1.9] a statement that times out stops only itself, not one waiting behind it', async () => {
+  test('[columnar-t144] a statement that times out stops only itself, not one waiting behind it', async () => {
     const db = ColumnarDuckdb.create('beside')
       .configure({ file: ':memory:', queryTimeoutMs: 300 })
       .attach();
@@ -145,7 +145,7 @@ describe('[3.1] DuckDB', () => {
     await db.close();
   });
 
-  test('[3.1.10] with queryTimeoutMs a transaction, a temporary table and SET stay on the one connection', async () => {
+  test('[columnar-t145] with queryTimeoutMs a transaction, a temporary table and SET stay on the one connection', async () => {
     const db = ColumnarDuckdb.create('session')
       .configure({ file: ':memory:', queryTimeoutMs: 5000 })
       .attach();
@@ -163,7 +163,7 @@ describe('[3.1] DuckDB', () => {
     await db.close();
   });
 
-  test('[3.1.11] after a statement timed out the same connection goes on; in a transaction it must be rolled back', async () => {
+  test('[columnar-t146] after a statement timed out the same connection goes on; in a transaction it must be rolled back', async () => {
     const db = ColumnarDuckdb.create('after')
       .configure({ file: ':memory:', queryTimeoutMs: 100 })
       .attach();
@@ -186,7 +186,7 @@ describe('[3.1] DuckDB', () => {
     await db.close();
   });
 
-  test('[3.1.12] an interrupt that throws in the timer is logged as a warning and never ends the process', async () => {
+  test('[columnar-t147] an interrupt that throws in the timer is logged as a warning and never ends the process', async () => {
     const db = ColumnarDuckdb.create('closing')
       .configure({ file: ':memory:', queryTimeoutMs: 10 })
       .attach();
@@ -215,14 +215,14 @@ describe('[3.1] DuckDB', () => {
   });
 });
 
-describe('[3.2] config', () => {
+describe('config', () => {
   afterEach(() => {
     columnars.$testReset();
     config.$testReset();
     vi.unstubAllEnvs();
   });
 
-  test('[3.2.1] the main database reads COLUMNAR_DUCKDB_*, another name its own keys', () => {
+  test('[columnar-t148] the main database reads COLUMNAR_DUCKDB_*, another name its own keys', () => {
     vi.stubEnv('COLUMNAR_DUCKDB_FILE', ':memory:');
     vi.stubEnv('COLUMNAR_DUCKDB_QUERY_TIMEOUT_MS', '5000');
     vi.stubEnv('COLUMNAR_DUCKDB_IS_READ_ONLY', undefined);
@@ -239,7 +239,7 @@ describe('[3.2] config', () => {
     });
   });
 
-  test('[3.2.2] opens from the config at bootstrap, with the configuration of .native(...)', async () => {
+  test('[columnar-t149] opens from the config at bootstrap, with the configuration of .native(...)', async () => {
     vi.stubEnv('COLUMNAR_DUCKDB_FILE', ':memory:');
     const db = ColumnarDuckdb.create()
       .configure(COLUMNAR_DUCKDB_CONFIG)
@@ -255,8 +255,8 @@ describe('[3.2] config', () => {
   });
 });
 
-describe('[3.3] sealed fields', () => {
-  test('[3.3.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+describe('sealed fields', () => {
+  test('[columnar-t150] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
     const sealed = registry
       .decoratorsOf(ColumnarDuckdbConfig, { def: registry.get(Sealed) })
       .map((e) => e.member)
@@ -265,13 +265,13 @@ describe('[3.3] sealed fields', () => {
   });
 });
 
-describe('[3.4] settings out of range', () => {
+describe('settings out of range', () => {
   afterEach(() => {
     columnars.$testReset();
     config.$testReset();
   });
 
-  test('[3.4.1] a time outside 0..2147483647 ms fails the config load', () => {
+  test('[columnar-t151] a time outside 0..2147483647 ms fails the config load', () => {
     config.load({
       sources: [
         testTool.source(

@@ -30,8 +30,8 @@ afterEach(() => {
   columnars.$testReset();
 });
 
-describe('[3.1] pool', () => {
-  test('[3.1.3] gets a connection typed by its class, and checks the class', () => {
+describe('pool', () => {
+  test('[columnar-t40] gets a connection typed by its class, and checks the class', () => {
     const main = FakeDatabase.create('main').configure({}).attach();
     assert.equal(columnars.get(FakeDatabase, 'main'), main);
     assert.equal(
@@ -41,8 +41,8 @@ describe('[3.1] pool', () => {
   });
 });
 
-describe('[3.2] setup', () => {
-  test('[3.2.2] each method is called once', () => {
+describe('setup', () => {
+  test('[columnar-t41] each method is called once', () => {
     assert.equal(
       testTool.codeOf(() => FakeDatabase.create('a').configure({}).configure({})),
       'leyyo.core.setup.repeated-option',
@@ -53,7 +53,7 @@ describe('[3.2] setup', () => {
     );
   });
 
-  test('[3.2.3] .configure(...) is required; the options are read when the connection opens', async () => {
+  test('[columnar-t42] .configure(...) is required; the options are read when the connection opens', async () => {
     assert.equal(
       testTool.codeOf(() => FakeDatabase.create('a').native({}).attach()),
       'leyyo.columnar.missing-options',
@@ -64,8 +64,8 @@ describe('[3.2] setup', () => {
   });
 });
 
-describe('[3.3] host', () => {
-  test('[3.3.1] opens every connection at bootstrap and closes them at shutdown', async () => {
+describe('host', () => {
+  test('[columnar-t43] opens every connection at bootstrap and closes them at shutdown', async () => {
     const one = FakeDatabase.create('one').configure({}).attach();
     const two = FakeDatabase.create('two').configure({}).attach();
     const host = new ColumnarHost();
@@ -77,7 +77,7 @@ describe('[3.3] host', () => {
     assert.equal(native.isClosed, true);
   });
 
-  test('[3.3.3] a connection that cannot open stops the bootstrap with a mapped error', async () => {
+  test('[columnar-t44] a connection that cannot open stops the bootstrap with a mapped error', async () => {
     const db = FakeDatabase.create('broken').configure({}).attach();
     db.failOpen = fakeLibraryError('other', 'refused');
     const error = await testTool.rejectionOf(new ColumnarHost().connect());
@@ -88,7 +88,7 @@ describe('[3.3] host', () => {
     });
   });
 
-  test('[3.3.4] close waits for an open in flight and closes its client', async () => {
+  test('[columnar-t45] close waits for an open in flight and closes its client', async () => {
     const db = FakeDatabase.create('slow').configure({}).attach();
     let release = (): void => undefined;
     db.openGate = new Promise((resolve) => {
@@ -105,8 +105,8 @@ describe('[3.3] host', () => {
   });
 });
 
-describe('[3.4] execute and errors', () => {
-  test('[3.4.1] passes the statement and its parameters to the driver', async () => {
+describe('execute and errors', () => {
+  test('[columnar-t46] passes the statement and its parameters to the driver', async () => {
     const db = FakeDatabase.create().configure({}).attach();
     await db.connect();
     db.native.next = { rows: [{ id: 1 }] };
@@ -117,7 +117,7 @@ describe('[3.4] execute and errors', () => {
     ]);
   });
 
-  test('[3.4.2] runs nothing before connect', async () => {
+  test('[columnar-t47] runs nothing before connect', async () => {
     const db = FakeDatabase.create().configure({}).attach();
     await assert.rejects(db.execute('SELECT 1'), ColumnarUnavailableError);
     await assert.rejects(db.insert('t', [{ id: 1 }]), ColumnarUnavailableError);
@@ -127,7 +127,7 @@ describe('[3.4] execute and errors', () => {
     );
   });
 
-  test('[3.4.3] maps the errors of the library, the original as the cause', async () => {
+  test('[columnar-t48] maps the errors of the library, the original as the cause', async () => {
     const db = FakeDatabase.create().configure({}).attach();
     await db.connect();
     const original = fakeLibraryError('quota', 'too many queries');
@@ -141,21 +141,21 @@ describe('[3.4] execute and errors', () => {
     assert.ok(error.$causes.includes(original));
   });
 
-  test('[3.4.4] an unknown error is ColumnarDatabaseError; an error of the platform stays', () => {
+  test('[columnar-t49] an unknown error is ColumnarDatabaseError; an error of the platform stays', () => {
     const db = FakeDatabase.create().configure({}).attach();
     assert.ok(db.mapError(fakeLibraryError('other')) instanceof ColumnarDatabaseError);
     const own = new ColumnarUnavailableError({ database: 'x', op: 'y' });
     assert.equal(db.mapError(own), own);
   });
 
-  test('[3.4.5] a database without parameters refuses them', async () => {
+  test('[columnar-t50] a database without parameters refuses them', async () => {
     const db = FakeDatabase.create().configure({}).native({ hasParams: false }).attach();
     await db.connect();
     await assert.rejects(db.execute('SELECT 1', [1]), DeveloperError);
     testMatch.same(await db.execute('SELECT 1'), { rows: [] });
   });
 
-  test('[3.4.6] a temporary DNS failure (EAI_AGAIN) is a network code like a refused connection', () => {
+  test('[columnar-t51] a temporary DNS failure (EAI_AGAIN) is a network code like a refused connection', () => {
     const db = FakeDatabase.create().configure({}).attach();
     const network = (code: unknown): boolean =>
       (db as unknown as { isNetworkCode(c: unknown): boolean }).isNetworkCode(code);
@@ -165,7 +165,7 @@ describe('[3.4] execute and errors', () => {
     assert.equal(network('EPERM'), false);
   });
 
-  test('[3.4.7] every error class of the package comes back from mapError as it is', () => {
+  test('[columnar-t52] every error class of the package comes back from mapError as it is', () => {
     const db = FakeDatabase.create().configure({}).attach();
     const params = { database: 'x', op: 'y' };
     const own = [
@@ -181,14 +181,14 @@ describe('[3.4] execute and errors', () => {
     }
   });
 
-  test('[3.4.8] a limit of the database is a 429, never a 504 or a 503 (2026-11-15)', () => {
+  test('[columnar-t53] a limit of the database is a 429, never a 504 or a 503 (2026-11-15)', () => {
     const error = new ColumnarQuotaError({ database: 'x', op: 'y' });
     assert.ok(error instanceof TooManyRequestsError);
     assert.equal(error.params['$status'], 429);
     assert.ok(!(error instanceof GatewayTimeoutError));
   });
 
-  test('[3.4.9] readJson keeps the digits of an integer beyond 2^53 as text', async () => {
+  test('[columnar-t54] readJson keeps the digits of an integer beyond 2^53 as text', async () => {
     const db = FakeDatabase.create().configure({}).attach();
     const readJson = (text: string): Promise<unknown> =>
       (db as unknown as { readJson(body: AsyncIterable<Uint8Array>): Promise<unknown> }).readJson(
@@ -210,22 +210,22 @@ describe('[3.4] execute and errors', () => {
   });
 });
 
-describe('[3.5] insert', () => {
-  test('[3.5.1] passes the table and the rows to the driver', async () => {
+describe('insert', () => {
+  test('[columnar-t55] passes the table and the rows to the driver', async () => {
     const db = FakeDatabase.create().configure({}).attach();
     await db.connect();
     await db.insert('events', [{ id: 1 }, { id: 2 }]);
     testMatch.same(db.native.inserts, [{ table: 'events', rows: [{ id: 1 }, { id: 2 }] }]);
   });
 
-  test('[3.5.2] does nothing for no rows', async () => {
+  test('[columnar-t56] does nothing for no rows', async () => {
     const db = FakeDatabase.create().configure({}).attach();
     await db.connect();
     await db.insert('events', []);
     testMatch.same(db.native.inserts, []);
   });
 
-  test('[3.5.3] maps the errors of the library with the operation `insert`', async () => {
+  test('[columnar-t57] maps the errors of the library with the operation `insert`', async () => {
     const db = FakeDatabase.create().configure({}).attach();
     await db.connect();
     db.native.next = fakeLibraryError('query', 'no such table');
@@ -234,14 +234,14 @@ describe('[3.5] insert', () => {
     testMatch.like(error.params, { op: 'insert' });
   });
 
-  test('[3.5.4] a database without insert refuses it', async () => {
+  test('[columnar-t58] a database without insert refuses it', async () => {
     const db = FakeDatabase.create().configure({}).native({ hasInsert: false }).attach();
     await db.connect();
     await assert.rejects(db.insert('events', [{ id: 1 }]), DeveloperError);
     testMatch.same(db.native.inserts, []);
   });
 
-  test('[3.5.5] refuses a table name that is not a plain, optionally dotted, identifier', async () => {
+  test('[columnar-t59] refuses a table name that is not a plain, optionally dotted, identifier', async () => {
     const db = FakeDatabase.create().configure({}).attach();
     await db.connect();
     const wrong = [
@@ -263,8 +263,8 @@ describe('[3.5] insert', () => {
   });
 });
 
-describe('[3.6] injection', () => {
-  test('[3.6.1] injects a connection by its name and by its class', () => {
+describe('injection', () => {
+  test('[columnar-t60] injects a connection by its name and by its class', () => {
     @Injectable()
     class ReportService {
       @InjectColumnar() accessor main!: ColumnarBase;
@@ -285,8 +285,8 @@ describe('[3.6] injection', () => {
   });
 });
 
-describe('[3.7] lost sessions', () => {
-  test('[3.7.1] a read whose session is lost runs again on a new client, opened once', async () => {
+describe('lost sessions', () => {
+  test('[columnar-t61] a read whose session is lost runs again on a new client, opened once', async () => {
     const db = FakeDatabase.create().configure({}).attach();
     await db.connect();
     const first = db.native;
@@ -298,7 +298,7 @@ describe('[3.7] lost sessions', () => {
     testMatch.same(db.native.calls, [{ sql: '/* report */ SELECT 1' }]);
   });
 
-  test('[3.7.2] a write or an insert is not run again; the next call uses the new client', async () => {
+  test('[columnar-t62] a write or an insert is not run again; the next call uses the new client', async () => {
     const db = FakeDatabase.create().configure({}).attach();
     await db.connect();
     db.native.next = fakeLibraryError('session');
@@ -312,7 +312,7 @@ describe('[3.7] lost sessions', () => {
     testMatch.same(db.native.calls, [{ sql: 'DELETE FROM events' }]);
   });
 
-  test('[3.7.3] a renewal that cannot open keeps the connection, and the next call tries again', async () => {
+  test('[columnar-t63] a renewal that cannot open keeps the connection, and the next call tries again', async () => {
     const db = FakeDatabase.create().configure({}).attach();
     await db.connect();
     const first = db.native;
@@ -328,7 +328,7 @@ describe('[3.7] lost sessions', () => {
     assert.equal(db.isConnected, false);
   });
 
-  test('[3.7.4] a SELECT ... INTO, a CTAS or a WITH ... INTO writes a table and is not run again', async () => {
+  test('[columnar-t64] a SELECT ... INTO, a CTAS or a WITH ... INTO writes a table and is not run again', async () => {
     const db = FakeDatabase.create().configure({}).attach();
     await db.connect();
     for (const sql of [
@@ -345,7 +345,7 @@ describe('[3.7] lost sessions', () => {
     db.native.next = fakeLibraryError('session');
     testMatch.same(await db.execute("SELECT 'into' AS word"), { rows: [] });
   });
-  test('[3.7.5] a renewal that cannot open is logged with its error as the error of the line, not as a field', async () => {
+  test('[columnar-t65] a renewal that cannot open is logged with its error as the error of the line, not as a field', async () => {
     const db = FakeDatabase.create().configure({}).attach();
     await db.connect();
     db.native.next = fakeLibraryError('session');
@@ -366,8 +366,8 @@ describe('[3.7] lost sessions', () => {
   });
 });
 
-describe('[3.8] default limits', () => {
-  test('[3.8.1] a statement has a 5-minute limit by default; the options change it, 0 turns it off', async () => {
+describe('default limits', () => {
+  test('[columnar-t66] a statement has a 5-minute limit by default; the options change it, 0 turns it off', async () => {
     const plain = FakeDatabase.create('plain').configure({}).attach();
     await plain.connect();
     assert.equal(plain.limitMs, COLUMNAR_LIMIT_DEFAULTS.queryTimeoutMs);
@@ -380,7 +380,7 @@ describe('[3.8] default limits', () => {
     assert.equal(off.limitMs, undefined);
   });
 
-  test('[3.8.2] readJson refuses a body above maxResponseBytes and stops reading it; 0 turns it off', async () => {
+  test('[columnar-t67] readJson refuses a body above maxResponseBytes and stops reading it; 0 turns it off', async () => {
     const readJson = (db: FakeDatabase, body: AsyncIterable<Uint8Array>): Promise<unknown> =>
       (
         db as unknown as { readJson(b: AsyncIterable<Uint8Array>, op?: string): Promise<unknown> }
@@ -407,7 +407,7 @@ describe('[3.8] default limits', () => {
     assert.equal(COLUMNAR_LIMIT_DEFAULTS.maxResponseBytes, 64 * 1024 * 1024);
   });
 
-  test('[3.8.3] a cancel has a 5-second limit by default, the options change it, 0 turns it off; a failed one is a warning', () => {
+  test('[columnar-t68] a cancel has a 5-second limit by default, the options change it, 0 turns it off; a failed one is a warning', () => {
     assert.equal(COLUMNAR_LIMIT_DEFAULTS.cancelTimeoutMs, 5000);
     const plain = FakeDatabase.create('plain').configure({}).attach();
     assert.equal(plain.cancelMs, 5000);
@@ -435,8 +435,8 @@ describe('[3.8] default limits', () => {
   });
 });
 
-describe('[3.9] host close', () => {
-  test('[3.9.1] a connection that fails to close is logged as a warning; the others still close', async () => {
+describe('host close', () => {
+  test('[columnar-t69] a connection that fails to close is logged as a warning; the others still close', async () => {
     const one = FakeDatabase.create('one').configure({}).attach();
     const two = FakeDatabase.create('two').configure({}).attach();
     const host = new ColumnarHost();
@@ -458,7 +458,7 @@ describe('[3.9] host close', () => {
     ]);
   });
 
-  test('[3.9.2] a connection that never closes is given up after the close budget, 8 s by default, and named once', async () => {
+  test('[columnar-t70] a connection that never closes is given up after the close budget, 8 s by default, and named once', async () => {
     assert.equal(COLUMNAR_CLOSE_TIMEOUT_MS, 8000);
     const stuck = FakeDatabase.create('stuck').configure({}).attach();
     const other = FakeDatabase.create('other').configure({}).attach();
@@ -484,8 +484,8 @@ describe('[3.9] host close', () => {
   });
 });
 
-describe('[3.10] settings out of range', () => {
-  test('[3.10.1] a time outside 0..2147483647 ms, a fraction or a negative size in the options is refused at attach', () => {
+describe('settings out of range', () => {
+  test('[columnar-t71] a time outside 0..2147483647 ms, a fraction or a negative size in the options is refused at attach', () => {
     for (const options of [
       { queryTimeoutMs: -1 },
       { queryTimeoutMs: 2_147_483_648 },

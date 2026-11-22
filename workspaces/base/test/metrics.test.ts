@@ -13,8 +13,8 @@ afterEach(async () => {
   await testResets.$testRun();
 });
 
-describe('[6.1] metrics', () => {
-  test('[6.1.1] operations are counted by result and timed, labelled by connection and op', async () => {
+describe('metrics', () => {
+  test('[columnar-t76] operations are counted by result and timed, labelled by connection and op', async () => {
     config.load({ sources: [testTool.source()] });
     const infra = testTool.infra();
     const db = FakeDatabase.create('main').configure({}).attach();

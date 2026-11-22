@@ -41,6 +41,8 @@ await dwh.insert('analytics.daily', [{ day: '2026-11-07', hits: rows[0].n }]);
 analytical query is written for its engine, and what the drivers share is the connection, the
 envelope of the result and the errors.
 
+**columnar-u13**
+
 ## A base of its own, not the SQL base (2026-11-07)
 
 **Situation.** It is tempting to treat ClickHouse or BigQuery as one more SQL database.
@@ -57,6 +59,8 @@ promise, but quotas, slot limits, bytes-scanned limits and bulk inserts.
 - The API promises only what analytical engines do: `affected` is there only where the system
   tells it (BigQuery, Snowflake, Databricks DML).
 - A team that knows `@leyyo/sql` knows how to set up a columnar connection.
+
+**columnar-u14**
 
 ## Bulk insert as a first-class call (2026-11-07)
 
@@ -79,6 +83,8 @@ with `leyyo.columnar.no-insert`.
 - A call that the engine cannot do fails at once with a clear key, not with a confusing answer of
   the server.
 
+**columnar-u15**
+
 ## No integer loses a digit (2026-11-15)
 
 **Situation.** A count or an id in a 64-bit column comes back as a JavaScript number and silently
@@ -96,6 +102,8 @@ number, and the Redshift Data API gets a middleware in front of the AWS parser.
 
 - No silent data loss, whichever engine answers.
 - Results can be sent on as JSON without a custom serializer for `bigint`.
+
+**columnar-u16**
 
 ## Timeouts that also stop the work on the server (2026-11-16)
 
@@ -120,6 +128,8 @@ A cancel that fails is logged as a warning.
 - Shutdown never hangs: a connection that has not closed within 8 seconds is named in a warning
   and goes on closing in the background.
 
+**columnar-u17**
+
 ## Lost sessions come back on their own (2026-11-07)
 
 **Situation.** Snowflake and Databricks keep a session per connection. After a network blip or an
@@ -138,6 +148,8 @@ keeps its session alive with a heartbeat.
 - Reads heal without a restart.
 - Writes are never run twice behind the caller's back.
 
+**columnar-u18**
+
 ## One set of errors, throttling a 429 (2026-11-07, 429 since 2026-11-15)
 
 **Situation.** BigQuery reports a quota, Snowflake a concurrency limit, ClickHouse a memory limit,
@@ -155,6 +167,8 @@ codes, since the client's type is not always the name of the code.
 - One handler for quotas and slot limits on every engine.
 - Only a failure of the transport marks a connection down; a slow statement fails alone. Before
   this decision a ClickHouse statement over its timeout took the connection down.
+
+**columnar-u19**
 
 ## DuckDB in memory as the test database (2026-11-07)
 
@@ -180,6 +194,8 @@ const local = ColumnarDuckdb.create('scratch').configure({ file: ':memory:' }).a
 **Why it is shaped this way.** A store of its own would cover far less than an embedded engine;
 the price is that DuckDB's dialect is used, and tests of another dialect run against that system.
 
+**columnar-u20**
+
 ## Redshift over the protocol or the Data API, in one package (2026-11-07)
 
 **Situation.** A service inside the VPC talks to a Redshift cluster over the PostgreSQL protocol;
@@ -202,6 +218,8 @@ const rsData = ColumnarRedshift.create('rs-data')
 
 - One class and one config for both ways in; the caller's code does not change.
 - Long-running statements are awaited inside `execute`, bounded by `queryTimeoutMs`.
+
+**columnar-u21**
 
 ## Named connections in the lifecycle (2026-11-08)
 
@@ -229,6 +247,8 @@ class ReportService {
 - `columnars.hook(...)` tells hooks and transports when a connection opened or closed, with
   secrets as HMAC digests.
 - A connection named `dwh` reads `COLUMNAR_BIGQUERY_DWH_*`; nothing connects before bootstrap.
+
+**columnar-u22**
 
 ## Migrations of an analytical database, one pod at a time (2026-11-20)
 
@@ -266,3 +286,5 @@ columnarSeeds.define({
 **Why it is shaped this way.** The records live in the base so a lease of the application's own
 (a nightly rollup that one pod runs) uses them too; Druid and Pinot, which have no DML, refuse them
 instead of pretending, since their tables come from ingestion specs deployed with the application.
+
+**columnar-u23**

@@ -41,7 +41,7 @@ const options: ColumnarClickhouseOptions = {
   database: env['database'],
 };
 
-describe.skipIf(url === undefined)('[2] ClickHouse server', () => {
+describe.skipIf(url === undefined)('ClickHouse server', () => {
   columnarSuite(2, {
     attach: (name) => ColumnarClickhouse.create(name).configure(options).attach(),
     dialect: {
@@ -55,12 +55,12 @@ describe.skipIf(url === undefined)('[2] ClickHouse server', () => {
   });
 });
 
-describe.skipIf(url === undefined)('[3] ClickHouse server, own behaviour', () => {
+describe.skipIf(url === undefined)('ClickHouse server, own behaviour', () => {
   afterEach(() => {
     columnars.$testReset();
   });
 
-  test('[3.1] runs a select after comments and keeps 64-bit integers exact', async () => {
+  test('[columnar-t89] runs a select after comments and keeps 64-bit integers exact', async () => {
     const db = ColumnarClickhouse.create('read').configure(options).attach();
     await db.connect();
     const result = await db.execute<{ big: string }>(
@@ -70,14 +70,14 @@ describe.skipIf(url === undefined)('[3] ClickHouse server, own behaviour', () =>
     await db.close();
   });
 
-  test('[3.2] wrong credentials stop connect with ColumnarAuthenticationError', async () => {
+  test('[columnar-t90] wrong credentials stop connect with ColumnarAuthenticationError', async () => {
     const db = ColumnarClickhouse.create('auth')
       .configure({ ...options, user: options.user ?? 'default', password: 'wrong-password' })
       .attach();
     await assert.rejects(db.connect(), ColumnarAuthenticationError);
   });
 
-  test('[3.3] a statement longer than queryTimeoutMs is stopped', async () => {
+  test('[columnar-t91] a statement longer than queryTimeoutMs is stopped', async () => {
     const db = ColumnarClickhouse.create('slow')
       .configure({ ...options, queryTimeoutMs: 1000 })
       .attach();
@@ -89,14 +89,14 @@ describe.skipIf(url === undefined)('[3] ClickHouse server, own behaviour', () =>
     await db.close();
   });
 
-  test('[3.4] positional parameters are refused', async () => {
+  test('[columnar-t92] positional parameters are refused', async () => {
     const db = ColumnarClickhouse.create('positional').configure(options).attach();
     await db.connect();
     await assert.rejects(db.execute('SELECT {a:UInt8}', [1]), DeveloperError);
     await db.close();
   });
 
-  test('[3.5] a statement the client gave up on is killed on the server', async () => {
+  test('[columnar-t93] a statement the client gave up on is killed on the server', async () => {
     // Only the client limits it: no max_execution_time, so the server alone would run it 30 s.
     const db = ColumnarClickhouse.create('given-up')
       .configure({ ...options, queryTimeoutMs: 0 })
@@ -129,7 +129,7 @@ describe.skipIf(url === undefined)('[3] ClickHouse server, own behaviour', () =>
   });
 });
 
-describe('[4.1] ClickHouse without a server', () => {
+describe('ClickHouse without a server', () => {
   afterEach(() => {
     columnars.$testReset();
   });
@@ -137,7 +137,7 @@ describe('[4.1] ClickHouse without a server', () => {
   const error = (code: string): ClickHouseError =>
     new ClickHouseError({ message: `failed (${code})`, code, type: 'SELEC' });
 
-  test('[4.1.1] maps the error codes of ClickHouse, whatever the type says', () => {
+  test('[columnar-t94] maps the error codes of ClickHouse, whatever the type says', () => {
     const db = ColumnarClickhouse.create().configure({ url: 'http://localhost:8123' }).attach();
     const cases: [string, abstract new (...args: never[]) => object][] = [
       ['62', ColumnarQueryError],
@@ -158,7 +158,7 @@ describe('[4.1] ClickHouse without a server', () => {
     }
   });
 
-  test('[4.1.2] socket errors of the client are ColumnarUnavailableError; its timeout is ColumnarTimeoutError', () => {
+  test('[columnar-t95] socket errors of the client are ColumnarUnavailableError; its timeout is ColumnarTimeoutError', () => {
     const db = ColumnarClickhouse.create().configure({ url: 'http://localhost:8123' }).attach();
     const refused = Object.assign(new Error('connect refused'), { code: 'ECONNREFUSED' });
     assert.ok(db.mapError(refused) instanceof ColumnarUnavailableError);
@@ -169,7 +169,7 @@ describe('[4.1] ClickHouse without a server', () => {
     assert.ok(!(late instanceof ColumnarUnavailableError));
   });
 
-  test('[4.1.3] a server that cannot be reached stops connect', async () => {
+  test('[columnar-t96] a server that cannot be reached stops connect', async () => {
     const db = ColumnarClickhouse.create()
       .configure({ url: 'http://127.0.0.1:1', queryTimeoutMs: 1000 })
       .attach();
@@ -177,7 +177,7 @@ describe('[4.1] ClickHouse without a server', () => {
     assert.equal(db.isConnected, false);
   });
 
-  test('[4.1.4] insert quotes each part of the table it gives the client', async () => {
+  test('[columnar-t97] insert quotes each part of the table it gives the client', async () => {
     const db = ColumnarClickhouse.create().configure({ url: 'http://localhost:8123' }).attach();
     const tables: string[] = [];
     const native = {
@@ -198,14 +198,14 @@ describe('[4.1] ClickHouse without a server', () => {
   });
 });
 
-describe('[4.2] config', () => {
+describe('config', () => {
   afterEach(() => {
     columnars.$testReset();
     config.$testReset();
     vi.unstubAllEnvs();
   });
 
-  test('[4.2.1] the main database reads COLUMNAR_CLICKHOUSE_*, another name its own keys', () => {
+  test('[columnar-t98] the main database reads COLUMNAR_CLICKHOUSE_*, another name its own keys', () => {
     vi.stubEnv('COLUMNAR_CLICKHOUSE_URL', 'http://ch:8123');
     vi.stubEnv('COLUMNAR_CLICKHOUSE_USER', 'ada');
     vi.stubEnv('COLUMNAR_CLICKHOUSE_PASSWORD', 'secret');
@@ -232,7 +232,7 @@ describe('[4.2] config', () => {
     assert.equal(events.$leyyo.options().user, undefined);
   });
 
-  test('[4.2.2] a missing COLUMNAR_CLICKHOUSE_URL fails at bootstrap, not at attach', () => {
+  test('[columnar-t99] a missing COLUMNAR_CLICKHOUSE_URL fails at bootstrap, not at attach', () => {
     vi.stubEnv('COLUMNAR_CLICKHOUSE_URL', undefined);
     const db = ColumnarClickhouse.create().configure(COLUMNAR_CLICKHOUSE_CONFIG).attach();
     config.load({ sources: [envSource()] });
@@ -240,13 +240,13 @@ describe('[4.2] config', () => {
   });
 });
 
-describe('[4.3] hooks', () => {
+describe('hooks', () => {
   afterEach(() => {
     columnars.$testReset();
     vi.restoreAllMocks();
   });
 
-  test('[4.3.1] a @Secret field given in options goes out as a digest, never in clear', async () => {
+  test('[columnar-t100] a @Secret field given in options goes out as a digest, never in clear', async () => {
     // No server: the client is not created, only the base's open and close run.
     const proto = ColumnarClickhouse.prototype as unknown as {
       open(): Promise<unknown>;
@@ -274,8 +274,8 @@ describe('[4.3] hooks', () => {
   });
 });
 
-describe('[4.4] sealed fields', () => {
-  test('[4.4.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+describe('sealed fields', () => {
+  test('[columnar-t101] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
     const sealed = registry
       .decoratorsOf(ColumnarClickhouseConfig, { def: registry.get(Sealed) })
       .map((e) => e.member)
@@ -284,7 +284,7 @@ describe('[4.4] sealed fields', () => {
   });
 });
 
-describe('[4.5] stopping a timed-out statement', () => {
+describe('stopping a timed-out statement', () => {
   afterEach(() => {
     columnars.$testReset();
     vi.restoreAllMocks();
@@ -345,7 +345,7 @@ describe('[4.5] stopping a timed-out statement', () => {
   const kills = (sent: readonly Sent[]): Sent[] =>
     sent.filter((i) => i.query?.startsWith('KILL') === true);
 
-  test('[4.5.1] a read, a command and an insert the client gave up on are killed by their query_id; the caller keeps its timeout', async () => {
+  test('[columnar-t102] a read, a command and an insert the client gave up on are killed by their query_id; the caller keeps its timeout', async () => {
     const db = ColumnarClickhouse.create().configure({ url: 'http://localhost:8123' }).attach();
     const { native, sent } = fakeClient();
     const { run, append } = callsOf(db, native);
@@ -362,7 +362,7 @@ describe('[4.5] stopping a timed-out statement', () => {
     );
   });
 
-  test('[4.5.2] a statement that ended, or that the server stopped itself, runs no kill', async () => {
+  test('[columnar-t103] a statement that ended, or that the server stopped itself, runs no kill', async () => {
     const db = ColumnarClickhouse.create().configure({ url: 'http://localhost:8123' }).attach();
     const { native, sent } = fakeClient();
     const { run, append } = callsOf(db, native);
@@ -383,7 +383,7 @@ describe('[4.5] stopping a timed-out statement', () => {
     );
   });
 
-  test('[4.5.3] a kill that fails is logged as a warning and never reaches the caller', async () => {
+  test('[columnar-t104] a kill that fails is logged as a warning and never reaches the caller', async () => {
     const warn = vi.fn();
     vi.spyOn(Logger.prototype as unknown as Record<'warn', unknown>, 'warn', 'get').mockReturnValue(
       warn,
@@ -404,7 +404,7 @@ describe('[4.5] stopping a timed-out statement', () => {
     ]);
   });
 
-  test('[4.5.4] cancelTimeoutMs bounds the kill, 5 s by default; 0 sets no limit', async () => {
+  test('[columnar-t105] cancelTimeoutMs bounds the kill, 5 s by default; 0 sets no limit', async () => {
     const limits = vi.spyOn(AbortSignal, 'timeout');
     const given = ColumnarClickhouse.create('given')
       .configure({ url: 'http://localhost:8123', cancelTimeoutMs: 1234 })
@@ -431,7 +431,7 @@ describe('[4.5] stopping a timed-out statement', () => {
     assert.equal(signals[2], undefined);
   });
 
-  test('[4.5.5] COLUMNAR_CLICKHOUSE_CANCEL_TIMEOUT_MS sets cancelTimeoutMs, a tuning field', () => {
+  test('[columnar-t106] COLUMNAR_CLICKHOUSE_CANCEL_TIMEOUT_MS sets cancelTimeoutMs, a tuning field', () => {
     vi.stubEnv('COLUMNAR_CLICKHOUSE_URL', 'http://localhost:8123');
     vi.stubEnv('COLUMNAR_CLICKHOUSE_CANCEL_TIMEOUT_MS', '2500');
     try {

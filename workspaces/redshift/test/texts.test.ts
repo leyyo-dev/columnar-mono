@@ -8,8 +8,8 @@ import en from '../src/assets/i18n/en.json' with { type: 'json' };
 // error classes of its own.
 const texts = en as Record<string, Record<string, string> | undefined>;
 
-describe('[5.1] en texts', () => {
-  test('[5.1.1] every mode has a text', () => {
+describe('en texts', () => {
+  test('[columnar-t202] every mode has a text', () => {
     const modes = texts['leyyo.columnar.redshift.ColumnarRedshiftMode'] ?? {};
     for (const mode of ColumnarRedshiftModeItems) {
       assert.equal(typeof modes[mode], 'string', mode);

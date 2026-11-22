@@ -63,8 +63,8 @@ afterEach(async () => {
   config.$testReset();
 });
 
-describe('[1.1] migrations of a columnar connection', () => {
-  test('[1.1.1] steps in code run once, by version, recorded in the history record', async () => {
+describe('migrations of a columnar connection', () => {
+  test('[columnar-t152] steps in code run once, by version, recorded in the history record', async () => {
     const db = await warehouse();
     const ran: string[] = [];
     salesMigration(ran, 2);
@@ -83,7 +83,7 @@ describe('[1.1] migrations of a columnar connection', () => {
     assert.equal(await db.getRecord(COLUMNAR_MIGRATE_LEASE_KEY), undefined);
   });
 
-  test('[1.1.2] the lease of a process that died is taken once its time is up; a long wait fails', async () => {
+  test('[columnar-t153] the lease of a process that died is taken once its time is up; a long wait fails', async () => {
     // setImmediate stays real, so `advance` can let DuckDB's I/O through.
     vi.useFakeTimers({
       toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
@@ -111,7 +111,7 @@ describe('[1.1] migrations of a columnar connection', () => {
     assert.ok((await waiting) instanceof MigrateLockTimeoutError);
   });
 
-  test('[1.1.3] seeds of DEPLOY_ENV on the connections named, and the tasks of the area', async () => {
+  test('[columnar-t154] seeds of DEPLOY_ENV on the connections named, and the tasks of the area', async () => {
     await warehouse();
     await warehouse('reports');
     const seeded: string[] = [];
@@ -133,8 +133,8 @@ describe('[1.1] migrations of a columnar connection', () => {
   });
 });
 
-describe('[1.2] SQL files', () => {
-  test('[1.2.1] files and steps in code run by version, statement by statement; a changed file stops the run', async () => {
+describe('SQL files', () => {
+  test('[columnar-t155] files and steps in code run by version, statement by statement; a changed file stops the run', async () => {
     const appDir = mkdtempSync(join(tmpdir(), 'leyyo-columnar-migrate-'));
     packageAssets.useAppDir(appDir);
     const write = (path: string, text: string): void => {
@@ -188,8 +188,8 @@ describe('[1.2] SQL files', () => {
 // The server test runs when COLUMNAR_CLICKHOUSE_URL is set (my-clickhouse, http://localhost:8123).
 const clickhouse = testTool.envOf('COLUMNAR_CLICKHOUSE');
 
-describe.skipIf(clickhouse['url'] === undefined)('[1.3] ClickHouse', () => {
-  test('[1.3.1] a SQL file and a step in code run once under the lease record; the history is a record', async () => {
+describe.skipIf(clickhouse['url'] === undefined)('ClickHouse', () => {
+  test('[columnar-t156] a SQL file and a step in code run once under the lease record; the history is a record', async () => {
     const appDir = mkdtempSync(join(tmpdir(), 'leyyo-columnar-migrate-'));
     packageAssets.useAppDir(appDir);
     const suffix = `${String(process.pid)}_${String(Date.now())}`;

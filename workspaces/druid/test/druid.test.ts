@@ -29,8 +29,8 @@ afterEach(() => {
   provider.$testClear('http-client');
 });
 
-describe.skipIf(url === undefined)('[2.1] Druid server', () => {
-  test('[2.1.1] runs a select, refuses a wrong one and refuses insert', async () => {
+describe.skipIf(url === undefined)('Druid server', () => {
+  test('[columnar-t119] runs a select, refuses a wrong one and refuses insert', async () => {
     AxiosProvider.create().client({ timeoutMs: 10_000 }).attach();
     const db = ColumnarDruid.create('server')
       .configure({ url: url ?? '', user: env['user'], password: env['password'] })
@@ -45,8 +45,8 @@ describe.skipIf(url === undefined)('[2.1] Druid server', () => {
   });
 });
 
-describe('[3.1] Druid without a server', () => {
-  test('[3.1.1] posts the statement, typed parameters and the context', async () => {
+describe('Druid without a server', () => {
+  test('[columnar-t120] posts the statement, typed parameters and the context', async () => {
     const fake = FakeProvider.create(SELECT_ONE).client({ timeoutMs: 1000 }).attach();
     const db = ColumnarDruid.create()
       .configure({ url: 'http://druid:8888', context: { priority: 10 }, queryTimeoutMs: 5000 })
@@ -90,7 +90,7 @@ describe('[3.1] Druid without a server', () => {
     );
   });
 
-  test('[3.1.2] maps the error categories of Druid, then the HTTP status', async () => {
+  test('[columnar-t121] maps the error categories of Druid, then the HTTP status', async () => {
     const fake = FakeProvider.create(SELECT_ONE).client({ timeoutMs: 1000 }).attach();
     const db = ColumnarDruid.create().configure({ url: 'http://druid:8888' }).attach();
     await db.connect();
@@ -110,7 +110,7 @@ describe('[3.1] Druid without a server', () => {
     }
   });
 
-  test('[3.1.3] named parameters, other values and insert are refused', async () => {
+  test('[columnar-t122] named parameters, other values and insert are refused', async () => {
     FakeProvider.create(SELECT_ONE).client({ timeoutMs: 1000 }).attach();
     const db = ColumnarDruid.create().configure({ url: 'http://druid:8888' }).attach();
     await db.connect();
@@ -119,7 +119,7 @@ describe('[3.1] Druid without a server', () => {
     await assert.rejects(db.insert('t', [{ id: 1 }]), DeveloperError);
   });
 
-  test('[3.1.4] sends Basic auth when it is given; Basic auth and a token together are refused', async () => {
+  test('[columnar-t123] sends Basic auth when it is given; Basic auth and a token together are refused', async () => {
     const fake = FakeProvider.create(SELECT_ONE).client({ timeoutMs: 1000 }).attach();
     const db = ColumnarDruid.create()
       .configure({ url: 'http://druid:8888', basicAuth: { user: 'admin', password: 'secret' } })
@@ -139,7 +139,7 @@ describe('[3.1] Druid without a server', () => {
     await assert.rejects(both.connect(), DeveloperError);
   });
 
-  test('[3.1.5] the user and the password of the options go as Basic auth', async () => {
+  test('[columnar-t124] the user and the password of the options go as Basic auth', async () => {
     const fake = FakeProvider.create(SELECT_ONE).client({ timeoutMs: 1000 }).attach();
     const db = ColumnarDruid.create()
       .configure({ url: 'http://druid:8888', user: 'ada', password: 'secret' })
@@ -151,7 +151,7 @@ describe('[3.1] Druid without a server', () => {
     assert.equal(header, `Basic ${Buffer.from('ada:secret').toString('base64')}`);
   });
 
-  test('[3.1.6] BIGINT columns come as strings without losing a digit; narrower ones stay numbers', async () => {
+  test('[columnar-t125] BIGINT columns come as strings without losing a digit; narrower ones stay numbers', async () => {
     const fake = FakeProvider.create(SELECT_ONE).client({ timeoutMs: 1000 }).attach();
     const db = ColumnarDruid.create().configure({ url: 'http://druid:8888' }).attach();
     await db.connect();
@@ -175,13 +175,13 @@ describe('[3.1] Druid without a server', () => {
     testMatch.same(await db.execute('SELECT id FROM t WHERE 1 = 0'), { rows: [] });
   });
 
-  test('[3.1.7] a call over timeoutMs (the signal that limits the whole call) is ColumnarTimeoutError', () => {
+  test('[columnar-t126] a call over timeoutMs (the signal that limits the whole call) is ColumnarTimeoutError', () => {
     const db = ColumnarDruid.create().configure({ url: 'http://druid:8888' }).attach();
     const error = db.mapError(new HttpClientCanceledError({ url: 'http://druid:8888' }));
     assert.ok(error instanceof ColumnarTimeoutError);
     assert.ok(!(error instanceof ColumnarUnavailableError));
   });
-  test('[3.1.8] without timeoutMs a call, its body too, is limited to 5 minutes; 0 turns the limit off', async () => {
+  test('[columnar-t127] without timeoutMs a call, its body too, is limited to 5 minutes; 0 turns the limit off', async () => {
     const fake = FakeProvider.create(SELECT_ONE).client({ timeoutMs: 1000 }).attach();
     const limits = vi.spyOn(AbortSignal, 'timeout');
     const db = ColumnarDruid.create().configure({ url: 'http://druid:8888' }).attach();
@@ -209,7 +209,7 @@ describe('[3.1] Druid without a server', () => {
     limits.mockRestore();
   });
 
-  test('[3.1.9] a statement the client gave up on is cancelled on the server by its sqlQueryId; the caller keeps its timeout', async () => {
+  test('[columnar-t128] a statement the client gave up on is cancelled on the server by its sqlQueryId; the caller keeps its timeout', async () => {
     const fake = FakeProvider.create(SELECT_ONE).client({ timeoutMs: 10_000 }).attach();
     const db = ColumnarDruid.create()
       .configure({ url: 'http://druid:8888', timeoutMs: 50 })
@@ -231,7 +231,7 @@ describe('[3.1] Druid without a server', () => {
     });
   });
 
-  test('[3.1.10] the timeout of the context is queryTimeoutMs, never longer than the client waits', async () => {
+  test('[columnar-t129] the timeout of the context is queryTimeoutMs, never longer than the client waits', async () => {
     const fake = FakeProvider.create(SELECT_ONE).client({ timeoutMs: 1000 }).attach();
     const timeoutOf = async (options: { queryTimeoutMs?: number; timeoutMs?: number }) => {
       const db = ColumnarDruid.create(`limits-${String(fake.sent.length)}`)
@@ -251,7 +251,7 @@ describe('[3.1] Druid without a server', () => {
     assert.equal(await timeoutOf({ timeoutMs: 2000 }), undefined);
   });
 
-  test('[3.1.11] a cancel that fails is logged as a warning and never reaches the caller; a statement already gone (404) is no failure', async () => {
+  test('[columnar-t130] a cancel that fails is logged as a warning and never reaches the caller; a statement already gone (404) is no failure', async () => {
     const warn = vi.fn();
     vi.spyOn(Logger.prototype as unknown as Record<'warn', unknown>, 'warn', 'get').mockReturnValue(
       warn,
@@ -278,7 +278,7 @@ describe('[3.1] Druid without a server', () => {
     vi.restoreAllMocks();
   });
 
-  test('[3.1.12] cancelTimeoutMs bounds the cancel, 5 s by default; 0 sets no limit', async () => {
+  test('[columnar-t131] cancelTimeoutMs bounds the cancel, 5 s by default; 0 sets no limit', async () => {
     const fake = FakeProvider.create(SELECT_ONE).client({ timeoutMs: 10_000 }).attach();
     const limits = vi.spyOn(AbortSignal, 'timeout');
     for (const [name, cancelTimeoutMs] of [
@@ -303,7 +303,7 @@ describe('[3.1] Druid without a server', () => {
     limits.mockRestore();
   });
 
-  test('[3.1.13] records are refused: Druid has no conditional write, so a lease cannot be taken atomically', async () => {
+  test('[columnar-t132] records are refused: Druid has no conditional write, so a lease cannot be taken atomically', async () => {
     const fake = FakeProvider.create(SELECT_ONE).client({ timeoutMs: 1000 }).attach();
     const db = ColumnarDruid.create().configure({ url: 'http://druid:8888' }).attach();
     await db.connect();
@@ -317,13 +317,13 @@ describe('[3.1] Druid without a server', () => {
   });
 });
 
-describe('[4.1] config', () => {
+describe('config', () => {
   afterEach(() => {
     config.$testReset();
     vi.unstubAllEnvs();
   });
 
-  test('[4.1.1] the main connection reads COLUMNAR_DRUID_*, another name its own keys', () => {
+  test('[columnar-t133] the main connection reads COLUMNAR_DRUID_*, another name its own keys', () => {
     vi.stubEnv('COLUMNAR_DRUID_URL', 'http://druid-router:8888');
     vi.stubEnv('COLUMNAR_DRUID_TIMEOUT_MS', '2000');
     vi.stubEnv('COLUMNAR_DRUID_QUERY_TIMEOUT_MS', '30000');
@@ -345,7 +345,7 @@ describe('[4.1] config', () => {
     });
   });
 
-  test('[4.1.2] COLUMNAR_DRUID_CANCEL_TIMEOUT_MS sets cancelTimeoutMs, a tuning field', () => {
+  test('[columnar-t134] COLUMNAR_DRUID_CANCEL_TIMEOUT_MS sets cancelTimeoutMs, a tuning field', () => {
     vi.stubEnv('COLUMNAR_DRUID_URL', 'http://druid-router:8888');
     vi.stubEnv('COLUMNAR_DRUID_CANCEL_TIMEOUT_MS', '2500');
     const db = ColumnarDruid.create().configure(COLUMNAR_DRUID_CONFIG).attach();
@@ -354,8 +354,8 @@ describe('[4.1] config', () => {
   });
 });
 
-describe('[4.2] sealed fields', () => {
-  test('[4.2.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+describe('sealed fields', () => {
+  test('[columnar-t135] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
     const sealed = registry
       .decoratorsOf(ColumnarDruidConfig, { def: registry.get(Sealed) })
       .map((e) => e.member)

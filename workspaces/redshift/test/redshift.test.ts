@@ -66,7 +66,7 @@ const TABLE = {
   selectAll: (t: string) => `SELECT id, name FROM ${t} ORDER BY id`,
 };
 
-describe.skipIf(host === undefined)('[2] Redshift cluster', () => {
+describe.skipIf(host === undefined)('Redshift cluster', () => {
   columnarSuite(2, {
     attach: (name) => ColumnarRedshift.create(name).configure(cluster).attach(),
     dialect: {
@@ -78,7 +78,7 @@ describe.skipIf(host === undefined)('[2] Redshift cluster', () => {
   });
 });
 
-describe.skipIf(!hasData)('[3] Redshift Data API', () => {
+describe.skipIf(!hasData)('Redshift Data API', () => {
   columnarSuite(3, {
     attach: (name) => ColumnarRedshift.create(name).configure(data).attach(),
     dialect: {
@@ -180,12 +180,12 @@ const DATA: ColumnarRedshiftOptions = {
   pollIntervalMs: 1,
 };
 
-describe('[4.1] Redshift Data API without a server', () => {
+describe('Redshift Data API without a server', () => {
   afterEach(() => {
     columnars.$testReset();
   });
 
-  test('[4.1.1] runs a statement, waits for it and reads every page', async () => {
+  test('[columnar-t170] runs a statement, waits for it and reads every page', async () => {
     const { sent } = fakeDataApi([
       { statuses: ['FINISHED'], pages: [{ names: ['x'], records: [[{ longValue: 1 }]] }] },
       {
@@ -215,7 +215,7 @@ describe('[4.1] Redshift Data API without a server', () => {
     assert.equal(db.mode, 'data-api');
   });
 
-  test('[4.1.2] a DML statement tells its count', async () => {
+  test('[columnar-t171] a DML statement tells its count', async () => {
     fakeDataApi([
       { statuses: ['FINISHED'], pages: [] },
       { statuses: ['FINISHED'], resultRows: 3 },
@@ -225,7 +225,7 @@ describe('[4.1] Redshift Data API without a server', () => {
     testMatch.same(await db.execute('DELETE FROM t'), { rows: [], affected: 3 });
   });
 
-  test('[4.1.3] a failed statement is mapped by its message, the failure as its cause', async () => {
+  test('[columnar-t172] a failed statement is mapped by its message, the failure as its cause', async () => {
     fakeDataApi([
       { statuses: ['FINISHED'], pages: [] },
       { statuses: ['FAILED'], error: 'ERROR: relation "nope" does not exist' },
@@ -243,7 +243,7 @@ describe('[4.1] Redshift Data API without a server', () => {
     testMatch.like(error.params, { op: 'insert' });
   });
 
-  test('[4.1.4] a statement longer than queryTimeoutMs is cancelled', async () => {
+  test('[columnar-t173] a statement longer than queryTimeoutMs is cancelled', async () => {
     const { sent } = fakeDataApi([
       { statuses: ['FINISHED'], pages: [] },
       { statuses: ['STARTED'] },
@@ -259,7 +259,7 @@ describe('[4.1] Redshift Data API without a server', () => {
     );
   });
 
-  test('[4.1.5] insert writes multi-row statements: DEFAULT for a missing column, NULL for null', async () => {
+  test('[columnar-t174] insert writes multi-row statements: DEFAULT for a missing column, NULL for null', async () => {
     const { sent } = fakeDataApi([
       { statuses: ['FINISHED'], pages: [] },
       { statuses: ['FINISHED'], resultRows: 2 },
@@ -281,7 +281,7 @@ describe('[4.1] Redshift Data API without a server', () => {
     });
   });
 
-  test('[4.1.6] parameters are named and never null', async () => {
+  test('[columnar-t175] parameters are named and never null', async () => {
     fakeDataApi([{ statuses: ['FINISHED'], pages: [] }]);
     const db = ColumnarRedshift.create().configure(DATA).attach();
     await db.connect();
@@ -289,7 +289,7 @@ describe('[4.1] Redshift Data API without a server', () => {
     await assert.rejects(db.execute('SELECT :a', { a: null }), DeveloperError);
   });
 
-  test('[4.1.7] the Data API needs exactly one of a workgroup and a cluster, checked at connect', async () => {
+  test('[columnar-t176] the Data API needs exactly one of a workgroup and a cluster, checked at connect', async () => {
     const none = ColumnarRedshift.create('none')
       .configure({ mode: 'data-api', database: 'dev' })
       .attach();
@@ -300,7 +300,7 @@ describe('[4.1] Redshift Data API without a server', () => {
     await assert.rejects(both.connect(), DeveloperError);
   });
 
-  test('[4.1.8] insert quotes each part of the table, lowercased as Redshift folds it', async () => {
+  test('[columnar-t177] insert quotes each part of the table, lowercased as Redshift folds it', async () => {
     const { sent } = fakeDataApi([
       { statuses: ['FINISHED'], pages: [] },
       { statuses: ['FINISHED'], resultRows: 1 },
@@ -317,7 +317,7 @@ describe('[4.1] Redshift Data API without a server', () => {
     assert.equal(sent.length, count);
   });
 
-  test('[4.1.9] without queryTimeoutMs the Data API still stops polling at a deadline', async () => {
+  test('[columnar-t178] without queryTimeoutMs the Data API still stops polling at a deadline', async () => {
     vi.useFakeTimers();
     try {
       const { sent } = fakeDataApi([{ statuses: ['STARTED'] }]);
@@ -335,7 +335,7 @@ describe('[4.1] Redshift Data API without a server', () => {
     }
   });
 
-  test('[4.1.10] int8 columns come as strings without losing a digit; narrower ones stay numbers', async () => {
+  test('[columnar-t179] int8 columns come as strings without losing a digit; narrower ones stay numbers', async () => {
     // The AWS client itself, over a request handler that answers with the JSON text of the Data
     // API, so the client's own parsing runs.
     const answers: Record<string, string> = {
@@ -378,7 +378,7 @@ describe('[4.1] Redshift Data API without a server', () => {
     await db.close();
   });
 
-  test('[4.1.11] a cancel that fails is logged as a warning and never holds or reaches the caller; a statement already ended is no failure', async () => {
+  test('[columnar-t180] a cancel that fails is logged as a warning and never holds or reaches the caller; a statement already ended is no failure', async () => {
     const warn = vi.fn();
     vi.spyOn(Logger.prototype as unknown as Record<'warn', unknown>, 'warn', 'get').mockReturnValue(
       warn,
@@ -423,7 +423,7 @@ describe('[4.1] Redshift Data API without a server', () => {
     vi.restoreAllMocks();
   });
 
-  test('[4.1.12] cancelTimeoutMs bounds the cancel, 5 s by default; 0 sets no limit', async () => {
+  test('[columnar-t181] cancelTimeoutMs bounds the cancel, 5 s by default; 0 sets no limit', async () => {
     const limits = vi.spyOn(AbortSignal, 'timeout');
     const signals: (AbortSignal | undefined)[] = [];
     for (const [name, cancelTimeoutMs] of [
@@ -452,7 +452,7 @@ describe('[4.1] Redshift Data API without a server', () => {
     limits.mockRestore();
   });
 
-  test('[4.1.13] queryTimeoutMs 0 sets no limit of its own: the statement is awaited, never cancelled at once', async () => {
+  test('[columnar-t182] queryTimeoutMs 0 sets no limit of its own: the statement is awaited, never cancelled at once', async () => {
     const { sent } = fakeDataApi([
       { statuses: ['FINISHED'], pages: [] },
       { statuses: ['STARTED', 'STARTED', 'STARTED', 'FINISHED'], resultRows: 2 },
@@ -468,7 +468,7 @@ describe('[4.1] Redshift Data API without a server', () => {
     );
   });
 
-  test('[4.1.14] a record is created by one batch, LOCK then the insert while the key is missing; the count of the insert tells', async () => {
+  test('[columnar-t183] a record is created by one batch, LOCK then the insert while the key is missing; the count of the insert tells', async () => {
     const { sent } = fakeDataApi([
       { statuses: ['FINISHED'], pages: [] },
       { statuses: ['FINISHED'], resultRows: 0 },
@@ -505,7 +505,7 @@ describe('[4.1] Redshift Data API without a server', () => {
     assert.equal(batch.WorkgroupName, 'wg');
   });
 
-  test('[4.1.15] a record is changed and removed by one statement that compares the value; read by its key', async () => {
+  test('[columnar-t184] a record is changed and removed by one statement that compares the value; read by its key', async () => {
     const { sent } = fakeDataApi([
       { statuses: ['FINISHED'], pages: [] },
       { statuses: ['FINISHED'], resultRows: 0 },
@@ -550,12 +550,12 @@ describe('[4.1] Redshift Data API without a server', () => {
   });
 });
 
-describe('[4.2] Redshift errors', () => {
+describe('Redshift errors', () => {
   afterEach(() => {
     columnars.$testReset();
   });
 
-  test('[4.2.1] maps SQLSTATE codes, AWS exceptions and sockets', () => {
+  test('[columnar-t185] maps SQLSTATE codes, AWS exceptions and sockets', () => {
     const db = ColumnarRedshift.create().configure({ host: 'localhost', database: 'dev' }).attach();
     const error = (fields: Record<string, unknown>): Error =>
       Object.assign(new Error('failed'), fields);
@@ -579,7 +579,7 @@ describe('[4.2] Redshift errors', () => {
     }
   });
 
-  test('[4.2.2] a cluster that cannot be reached stops connect; cluster is the default mode', async () => {
+  test('[columnar-t186] a cluster that cannot be reached stops connect; cluster is the default mode', async () => {
     const db = ColumnarRedshift.create()
       .configure({ host: '127.0.0.1', port: 1, database: 'dev' })
       .native({ pool: { connectionTimeoutMillis: 1000 } })
@@ -588,7 +588,7 @@ describe('[4.2] Redshift errors', () => {
     await assert.rejects(db.connect(), ColumnarUnavailableError);
   });
 
-  test('[4.2.3] a serialization failure is a conflict: SQLSTATE 40001 and 40P01, Redshift error 1023 by its message', () => {
+  test('[columnar-t187] a serialization failure is a conflict: SQLSTATE 40001 and 40P01, Redshift error 1023 by its message', () => {
     const db = ColumnarRedshift.create().configure({ host: 'localhost', database: 'dev' }).attach();
     const error = (message: string, fields: Record<string, unknown>): Error =>
       Object.assign(new Error(message), fields);
@@ -614,14 +614,14 @@ interface Internals {
   _dataConfig(): redshiftData.RedshiftDataClientConfig;
 }
 
-describe('[4.3] Redshift native options', () => {
+describe('Redshift native options', () => {
   afterEach(() => {
     columnars.$testReset();
   });
 
   const internals = (db: ColumnarRedshift): Internals => db as unknown as Internals;
 
-  test('[4.3.1] the pool takes .native({ pool }) under the options; port 5439 when missing', () => {
+  test('[columnar-t188] the pool takes .native({ pool }) under the options; port 5439 when missing', () => {
     const ca = { ca: 'pem' };
     const db = ColumnarRedshift.create()
       .configure({
@@ -648,7 +648,7 @@ describe('[4.3] Redshift native options', () => {
     });
   });
 
-  test('[4.3.2] the AWS client takes .native({ dataApi }) under the region and the endpoint', () => {
+  test('[columnar-t189] the AWS client takes .native({ dataApi }) under the region and the endpoint', () => {
     const db = ColumnarRedshift.create()
       .configure({ ...DATA, region: 'eu-west-1', endpoint: 'http://localhost:4566' })
       .native({ dataApi: { maxAttempts: 2 } })
@@ -660,7 +660,7 @@ describe('[4.3] Redshift native options', () => {
     });
   });
 
-  test('[4.3.3] the pool never waits forever: connect 10 s, statements 5 min, TCP keepalive on; 0 turns a limit off', () => {
+  test('[columnar-t190] the pool never waits forever: connect 10 s, statements 5 min, TCP keepalive on; 0 turns a limit off', () => {
     const plain = { host: 'rs', database: 'dev', user: 'ada', password: 'secret' };
     const defaults = ColumnarRedshift.create('defaults').configure(plain).attach();
     testMatch.like(internals(defaults)._poolConfig(), {
@@ -689,7 +689,7 @@ describe('[4.3] Redshift native options', () => {
     });
   });
 
-  test('[4.3.4] the credentials of the options go to the AWS client over .native({ dataApi }); none without a source', async () => {
+  test('[columnar-t191] the credentials of the options go to the AWS client over .native({ dataApi }); none without a source', async () => {
     const fromNative = { accessKeyId: 'native', secretAccessKey: 'native' };
     const db = ColumnarRedshift.create('keys')
       .configure({ ...DATA, accessKeyId: 'AKIDRS', secretAccessKey: 'secret' })
@@ -702,7 +702,7 @@ describe('[4.3] Redshift native options', () => {
     assert.equal(internals(chain)._dataConfig().credentials, undefined);
   });
 
-  test('[4.3.5] credential options that do not fit together are a developer error', () => {
+  test('[columnar-t192] credential options that do not fit together are a developer error', () => {
     const db = ColumnarRedshift.create('misfit')
       .configure({ ...DATA, roleSessionName: 'reports' })
       .attach();
@@ -713,7 +713,7 @@ describe('[4.3] Redshift native options', () => {
   });
 });
 
-describe('[4.4] config', () => {
+describe('config', () => {
   afterEach(() => {
     columnars.$testReset();
     config.$testReset();
@@ -727,7 +727,7 @@ describe('[4.4] config', () => {
     }
   };
 
-  test('[4.4.1] the main connection reads COLUMNAR_REDSHIFT_*, another name its own keys', () => {
+  test('[columnar-t193] the main connection reads COLUMNAR_REDSHIFT_*, another name its own keys', () => {
     clearAws();
     vi.stubEnv('COLUMNAR_REDSHIFT_HOST', 'rs.example.com');
     vi.stubEnv('COLUMNAR_REDSHIFT_PORT', '5440');
@@ -765,7 +765,7 @@ describe('[4.4] config', () => {
     assert.equal(lake.mode, 'data-api');
   });
 
-  test('[4.4.2] the region and the endpoint fall back to the keys of the AWS SDK', () => {
+  test('[columnar-t194] the region and the endpoint fall back to the keys of the AWS SDK', () => {
     clearAws();
     vi.stubEnv('COLUMNAR_REDSHIFT_DATABASE', 'dev');
     vi.stubEnv('AWS_REGION', 'eu-central-1');
@@ -778,7 +778,7 @@ describe('[4.4] config', () => {
     });
   });
 
-  test('[4.4.3] an unknown mode and a missing database fail at connect with the config error', async () => {
+  test('[columnar-t195] an unknown mode and a missing database fail at connect with the config error', async () => {
     clearAws();
     vi.stubEnv('COLUMNAR_REDSHIFT_DATABASE', 'dev');
     vi.stubEnv('COLUMNAR_REDSHIFT_MODE', 'serverless');
@@ -790,12 +790,12 @@ describe('[4.4] config', () => {
     await assert.rejects(missing.connect(), ConfigLoadError);
   });
 
-  test('[4.4.4] cluster mode without a host fails at connect, never reaching PGHOST', async () => {
+  test('[columnar-t196] cluster mode without a host fails at connect, never reaching PGHOST', async () => {
     const db = ColumnarRedshift.create('no-host').configure({ database: 'dev' }).attach();
     const error = await testTool.rejectionOf(db.connect());
     assert.equal((error as DeveloperError).code, 'leyyo.columnar.redshift.missing-host');
   });
-  test('[4.4.5] COLUMNAR_REDSHIFT_CONNECT_TIMEOUT_MS sets the connect timeout of the pool', () => {
+  test('[columnar-t197] COLUMNAR_REDSHIFT_CONNECT_TIMEOUT_MS sets the connect timeout of the pool', () => {
     clearAws();
     vi.stubEnv('COLUMNAR_REDSHIFT_HOST', 'rs');
     vi.stubEnv('COLUMNAR_REDSHIFT_DATABASE', 'dev');
@@ -806,8 +806,8 @@ describe('[4.4] config', () => {
   });
 });
 
-describe('[4.5] sealed fields', () => {
-  test('[4.5.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+describe('sealed fields', () => {
+  test('[columnar-t198] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
     const sealed = registry
       .decoratorsOf(ColumnarRedshiftConfig, { def: registry.get(Sealed) })
       .map((e) => e.member)
@@ -838,12 +838,12 @@ describe('[4.5] sealed fields', () => {
   });
 });
 
-describe.skipIf(host === undefined)('[4.6] broken connections', () => {
+describe.skipIf(host === undefined)('broken connections', () => {
   afterEach(() => {
     columnars.$testReset();
   });
 
-  test('[4.6.1] a client of the pool whose session is ended while checked out never stops the process', async () => {
+  test('[columnar-t199] a client of the pool whose session is ended while checked out never stops the process', async () => {
     const db = ColumnarRedshift.create('broken').configure(cluster).attach();
     await db.connect();
     try {
@@ -860,7 +860,7 @@ describe.skipIf(host === undefined)('[4.6] broken connections', () => {
     }
   });
 
-  test('[4.6.2] a statement over queryTimeoutMs is stopped by the server itself (statement_timeout), not only given up on', async () => {
+  test('[columnar-t200] a statement over queryTimeoutMs is stopped by the server itself (statement_timeout), not only given up on', async () => {
     const db = ColumnarRedshift.create('slow')
       .configure({ ...cluster, queryTimeoutMs: 500 })
       .attach();
@@ -878,13 +878,13 @@ describe.skipIf(host === undefined)('[4.6] broken connections', () => {
   });
 });
 
-describe('[4.7] settings out of range', () => {
+describe('settings out of range', () => {
   afterEach(() => {
     columnars.$testReset();
     config.$testReset();
   });
 
-  test('[4.7.1] a poll interval below 1 ms or a time above 2147483647 ms is refused in the options and at the config load', () => {
+  test('[columnar-t201] a poll interval below 1 ms or a time above 2147483647 ms is refused in the options and at the config load', () => {
     for (const options of [{ pollIntervalMs: 0 }, { connectTimeoutMs: 2_147_483_648 }]) {
       assert.throws(
         () =>
