@@ -3,7 +3,7 @@
 Leyyo monorepo of columnar (analytical) databases (the leyyo `mon` rules). The base package
 `@leyyo/columnar` lives in `workspaces/base`; every driver is `@leyyo/columnar-{role}` in
 `workspaces/{role}`. The root `workspaces` field lists them in build order. The design and its
-decisions are in `docs/design.md`, the later phases in `docs/todo.md`; `workspaces.md` lists the
+decisions are in `docs/design.md`, the later phases in `docs/todo.md` of leyyo/common-mono; `workspaces.md` lists the
 drivers planned. The developer tools (version, commit, publish, banner) come from the global leyyo
 CLI (`npm i -g @leyyo/cli-runner`); nothing a CI runs needs it.
 
