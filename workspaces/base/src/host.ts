@@ -5,6 +5,7 @@ import {
   type Connection,
   OnBootstrap,
   OnShutdown,
+  type HookCall,
   healthChecks,
 } from '@leyyo/core';
 import { ColumnarUnavailableError } from './errors/columnar-unavailable.error.ts';
@@ -58,7 +59,16 @@ export class ColumnarHost {
    * and goes on closing in the background; a later failure of it is logged too.
    */
   @OnShutdown()
-  async close(timeoutMs: number = COLUMNAR_CLOSE_TIMEOUT_MS): Promise<void> {
+  async close(limit?: number | HookCall): Promise<void> {
+    // The lifecycle calls a hook with its HookCall: the budget is the default, cut to the time the
+    // hook has left; a direct call may give the budget itself.
+    const timeoutMs =
+      typeof limit === 'number'
+        ? limit
+        : Math.min(
+            COLUMNAR_CLOSE_TIMEOUT_MS,
+            limit === undefined || !(limit.timeoutMs > 0) ? Infinity : limit.timeoutMs,
+          );
     connections.stop('columnar');
     const list = columnars.list();
     const results = await Promise.allSettled(list.map((d) => this._closeWithin(d, timeoutMs)));

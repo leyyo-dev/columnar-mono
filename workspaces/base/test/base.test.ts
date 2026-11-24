@@ -482,6 +482,28 @@ describe('host close', () => {
       logger.$testReset();
     }
   });
+
+  test('[columnar-t220] the HookCall of the lifecycle gives the close its budget, never NaN', async () => {
+    const stuck = FakeDatabase.create('stuck').configure({}).attach();
+    FakeDatabase.create('other').configure({}).attach();
+    const host = new ColumnarHost();
+    await host.connect();
+    stuck.shutGate = new Promise(() => undefined);
+    const lines = logger.$testCapture();
+    try {
+      const startedAt = Date.now();
+      await host.close({ stage: 'shutdown', signal: new AbortController().signal, timeoutMs: 50 });
+      assert.ok(Date.now() - startedAt < 1000);
+      testMatch.same(
+        lines
+          .filter((l) => l.message.startsWith('A columnar connection did not close in time'))
+          .map((l) => l.fields),
+        [{ database: 'stuck', timeoutMs: 50 }],
+      );
+    } finally {
+      logger.$testReset();
+    }
+  });
 });
 
 describe('settings out of range', () => {
