@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/columnar-databricks",
-  "version": "2.0.9",
+  "version": "2.0.10",
   "description": "The Databricks SQL driver of the Leyyo columnar base, on @databricks/sql",
   "keywords": [
     "leyyo",
@@ -11,13 +11,13 @@
     "x-be-component",
     "x-mr-child"
   ],
-  "homepage": "https://github.com/leyyonet/columnar-mono#readme",
+  "homepage": "https://github.com/leyyo-dev/columnar-mono#readme",
   "bugs": {
-    "url": "https://github.com/leyyonet/columnar-mono/issues"
+    "url": "https://github.com/leyyo-dev/columnar-mono/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/leyyonet/columnar-mono.git",
+    "url": "git+https://github.com/leyyo-dev/columnar-mono.git",
     "directory": "workspaces/databricks"
   },
   "license": "ISC",
