@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/columnar-clickhouse",
-  "version": "2.0.10",
+  "version": "2.0.11",
   "description": "The ClickHouse driver of the Leyyo columnar base, on @clickhouse/client",
   "keywords": [
     "leyyo",
@@ -36,7 +36,7 @@
     "dist"
   ],
   "engines": {
-    "node": ">=26"
+    "node": ">=24"
   },
   "scripts": {
     "build": "rimraf dist && tsc -p tsconfig.build.json && node -e \"const fs=require('node:fs');fs.existsSync('src/assets')&&fs.cpSync('src/assets','dist/assets',{recursive:true})\" && leyyo-build manifest",
