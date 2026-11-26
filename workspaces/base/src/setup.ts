@@ -211,9 +211,9 @@ export class ColumnarSetup<
     });
   }
 
-  /** The driver class this setup builds, for the examples of its errors (`ColumnarClickhouse` without a config). */
+  /** The driver class this setup builds, for the examples of its errors (`Columnar<Driver>` without a config, so a memory or third-party driver is never named after another one). */
   private get _className(): string {
-    return setupChecks.classOf(this._own, 'ColumnarClickhouse');
+    return setupChecks.classOf(this._own, 'Columnar<Driver>');
   }
 
   private _assertOpen(): void {
