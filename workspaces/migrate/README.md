@@ -76,6 +76,10 @@ columnarMigrations.define({
   holder and time), written atomically in each database's own way (see the README of each driver).
   Another pod waits up to 5 minutes (`MigrateLockTimeoutError`); the lease of a pod that died is
   taken over once its time is up.
+  A history whose compare-and-set fails (another runner wrote it since this one read it: the
+  lease no longer guards the run) stops the run with `MigrateLeaseLostError` (2026-11-26); the
+  step it just ran stays unrecorded and runs again on the next run, so steps are written to
+  run again. Before, the failed write was ignored and the next steps ran as if it was recorded.
 - **Druid and Pinot.** They have no DML or DDL over their query API, so they hold no records: their
   migrations fail with `leyyo.columnar.no-compare-and-set`. Their tables come from their own
   ingestion specs and table configs, deployed with the application.
