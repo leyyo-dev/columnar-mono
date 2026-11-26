@@ -89,7 +89,7 @@ time), `ColumnarQuotaError` (429: a limit of the database), `ColumnarAuthenticat
 `ColumnarDatabaseError` for anything else. The original error is the
 cause.
 
-`@leyyo/columnar/testing` has `columnarSuite`, the tests every driver passes.
+`@leyyo/columnar/testing/suite` has `columnarSuite`, the tests every driver passes.
 
 ## Hooks
 

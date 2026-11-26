@@ -9,7 +9,7 @@ import {
   ColumnarUnavailableError,
   columnars,
 } from '@leyyo/columnar';
-import { columnarSuite } from '@leyyo/columnar/testing';
+import { columnarSuite } from '@leyyo/columnar/testing/suite';
 import {
   COLUMNAR_DUCKDB_CONFIG,
   ColumnarDuckdb,

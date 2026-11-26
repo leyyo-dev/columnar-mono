@@ -91,7 +91,7 @@ standard TC39 decorators, `@leyyo/core` imported first.
   `workspaces/base/test/contract.test.ts`, through the fake database; the guard tests of every
   package are `guardSuite(...)`. Config sources, thrown errors, waits and the keys of a server
   suite come from `testTool` of `@leyyo/core/testing`.
-- Every driver runs the shared suite of `@leyyo/columnar/testing` (`columnarSuite`). DuckDB runs
+- Every driver runs the shared suite of `@leyyo/columnar/testing/suite` (`columnarSuite`). DuckDB runs
   it always, in memory; the others run it when their own keys are set (`dsr.7.1`) and are skipped
   otherwise. Their values are in the "Env" blocks of the Docker catalog:
   | Keys                                                                                                                           | Local container               |

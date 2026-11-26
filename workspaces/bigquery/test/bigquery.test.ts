@@ -11,7 +11,7 @@ import {
   ColumnarUnavailableError,
   columnars,
 } from '@leyyo/columnar';
-import { columnarSuite } from '@leyyo/columnar/testing';
+import { columnarSuite } from '@leyyo/columnar/testing/suite';
 import {
   bigquery,
   COLUMNAR_BIGQUERY_CONFIG,

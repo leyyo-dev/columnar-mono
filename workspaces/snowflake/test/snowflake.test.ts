@@ -15,7 +15,7 @@ import {
   type ColumnarResult,
   type ColumnarRow,
 } from '@leyyo/columnar';
-import { columnarSuite } from '@leyyo/columnar/testing';
+import { columnarSuite } from '@leyyo/columnar/testing/suite';
 import {
   COLUMNAR_SNOWFLAKE_CONFIG,
   ColumnarSnowflake,
