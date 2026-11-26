@@ -24,6 +24,9 @@ dataSourceContractSuite(8, {
       ? fakeLibraryError('unavailable', 'refused')
       : undefined;
   },
+  drop: (db, isDropped) => {
+    (db as FakeDatabase).isDropped = isDropped;
+  },
   inject: (name) => InjectColumnar(name),
   infra: true,
   reset: () => {

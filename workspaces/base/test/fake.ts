@@ -65,6 +65,8 @@ export class FakeDatabase extends ColumnarBase<FakeClient> {
   openGate: Promise<void> | undefined;
   /** When set, `shut` waits for it before the client counts as closed. */
   shutGate: Promise<void> | undefined;
+  /** When set, the open client's server does not answer, as after a network cut or a restart. */
+  isDropped = false;
   /** Every client `open` gave. */
   readonly opened: FakeClient[] = [];
   /** The options the setup collected. */
@@ -130,6 +132,9 @@ export class FakeDatabase extends ColumnarBase<FakeClient> {
     sql: string,
     params?: ColumnarParams,
   ): Promise<ColumnarResult<R>> {
+    if (this.isDropped) {
+      return Promise.reject(fakeLibraryError('unavailable', 'dropped'));
+    }
     native.calls.push(params === undefined ? { sql } : { sql, params });
     return this._next(native, { rows: [] }) as Promise<ColumnarResult<R>>;
   }

@@ -87,7 +87,7 @@ standard TC39 decorators, `@leyyo/core` imported first.
   (`@leyyo/columnar-duckdb`, `file: ':memory:'`), named in the base's README; there is no
   separate memory store.
 - The contract of every data source area (pool, setup, host, attach guard, optional connections,
-  health checks, hooks, metrics) runs from `dataSourceContractSuite` of `@leyyo/test/vitest` in
+  closed and dropped connections, health checks, hooks, metrics) runs from `dataSourceContractSuite` of `@leyyo/test/vitest` in
   `workspaces/base/test/contract.test.ts`, through the fake database; the guard tests of every
   package are `guardSuite(...)`. Config sources, thrown errors, waits and the keys of a server
   suite come from `testTool` of `@leyyo/core/testing`.
