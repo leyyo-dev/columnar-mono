@@ -1,8 +1,8 @@
 import { BaseError, ErrorDef } from '@leyyo/core';
+import { FQN } from '../namespace.ts';
 
 /** The statement is wrong: its syntax, an unknown table or column, wrong types. */
-@ErrorDef({
+@ErrorDef(FQN, {
   message: 'Columnar database {{database}} could not run the statement ({{op}})',
-  fqn: 'leyyo.columnar.ColumnarQueryError',
 })
 export class ColumnarQueryError extends BaseError {}

@@ -1,8 +1,8 @@
 import { BaseError, ErrorDef } from '@leyyo/core';
+import { FQN } from '../namespace.ts';
 
 /** Any other failure of the database or its library. */
-@ErrorDef({
+@ErrorDef(FQN, {
   message: 'Columnar database {{database}} failed ({{op}})',
-  fqn: 'leyyo.columnar.ColumnarDatabaseError',
 })
 export class ColumnarDatabaseError extends BaseError {}
