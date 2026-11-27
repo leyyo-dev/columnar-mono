@@ -34,9 +34,18 @@
 
 The Amazon Redshift driver of `@leyyo/columnar`, in two modes: over the PostgreSQL protocol with
 the `pg` of `@leyyo/sql-postgres` (a peer dependency, so the process keeps one `pg`), or through
-the Redshift Data API (`@aws-sdk/client-redshift-data`, re-exported as `redshiftData`). `pg` comes
-from `@leyyo/sql-postgres/sdk` and is loaded when a connection in the PostgreSQL mode opens, so a
-process whose connections all use the Data API never loads it.
+the Redshift Data API (`@aws-sdk/client-redshift-data`, re-exported as `redshiftData` from
+`@leyyo/columnar-redshift/sdk`). `pg` comes from `@leyyo/sql-postgres/sdk` and is loaded when a
+connection in the PostgreSQL mode opens, and the Data API client when a connection of the Data API
+opens: a process whose connections all use the Data API never loads `pg`, one whose connections
+all use a cluster never loads the Data API client, and importing the driver loads neither.
+
+The Data API client is re-exported from the `/sdk` entry only; an application that imported
+`redshiftData` from `@leyyo/columnar-redshift` changes the import (breaking):
+
+```ts
+import { redshiftData } from '@leyyo/columnar-redshift/sdk'; // was: import { redshiftData } from '@leyyo/columnar-redshift'
+```
 
 ```ts
 import { COLUMNAR_REDSHIFT_CONFIG, ColumnarRedshift } from '@leyyo/columnar-redshift';
@@ -62,7 +71,7 @@ await rsData.execute('SELECT * FROM orders WHERE id = :id', { id: 7 });
 `database`. A cluster connection takes `host`, `port`, `user`, `password` and `ssl`; a Data API
 connection exactly one of `workgroupName` and `clusterIdentifier` (checked when it opens), with
 `secretArn` or `dbUser`, `region`, `endpoint` and `pollIntervalMs`. `queryTimeoutMs` serves both;
-`connectTimeoutMs` is the cluster pool's, `cancelTimeoutMs` the Data API's.
+`connectTimeoutMs` is the cluster pool's, `cancelTimeoutMs` the Data API's; `eager` serves both.
 The config reads them from `COLUMNAR_REDSHIFT_*` (`COLUMNAR_REDSHIFT_RS_*` for the connection
 named `rs`); `region` falls back to `AWS_REGION` and `endpoint` to `AWS_ENDPOINT_URL_REDSHIFT_DATA`
 and `AWS_ENDPOINT_URL`. Redshift is no PostgreSQL server, so pg's `PG*` variables are not read
@@ -72,6 +81,11 @@ as aliases. The Data API's credentials are those of `@leyyo/cloud-aws`: `_ACCESS
 `.native(...)` takes pg's pool options under `pool` (an `ssl` object with the CA is kept when
 `ssl` is true) and the AWS client's under `dataApi` (a credential provider, retries); where they
 set what the options set, the options win and a warning is logged.
+
+The connection opens on its first call (`execute`, `insert`, `ping`, a record), and the driver loads
+the library of its mode then; its config is still checked at start. `eager: true`
+(`COLUMNAR_REDSHIFT_EAGER`, or `COLUMNAR_EAGER` for every connection) opens it at bootstrap (see
+"When a connection opens" of `@leyyo/columnar`).
 
 `native` is pg's `Pool` or the `RedshiftDataClient`. On the Data API parameter values are sent as
 text and are never null (write `NULL` into the statement). `insert` writes multi-row `INSERT`s; a
@@ -145,6 +159,7 @@ as a single transaction.
 | `COLUMNAR_REDSHIFT_QUERY_TIMEOUT_MS`        | integer \| undefined                                      | (optional) |        |                                                      |
 | `COLUMNAR_REDSHIFT_CONNECT_TIMEOUT_MS`      | integer \| undefined                                      | (optional) |        |                                                      |
 | `COLUMNAR_REDSHIFT_CANCEL_TIMEOUT_MS`       | integer \| undefined                                      | (optional) |        |                                                      |
+| `COLUMNAR_REDSHIFT_EAGER`                   | boolean \| undefined                                      | (optional) |        |                                                      |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 

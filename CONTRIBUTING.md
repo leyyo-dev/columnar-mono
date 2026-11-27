@@ -22,7 +22,8 @@ CLI (`npm i -g @leyyo/cli-runner`); nothing a CI runs needs it.
   `await import(...)` when a connection in the PostgreSQL mode opens); `columnar-druid`
   and `columnar-pinot` send HTTP through `@leyyo/http`.
 - No package reads environment variables itself: a driver's config (`COLUMNAR_{DRIVER}_*`) is read
-  only when an application configures a connection with it.
+  only when an application configures a connection with it; the base's `ColumnarConfig`
+  (`COLUMNAR_EAGER`) is read when a connection decides whether it is eager.
 - There is no `columnar-contracts` and no `columnar-types`.
 - Inside this repository packages resolve to their source through the `@leyyo/columnar-mono`
   condition (tsconfig `customConditions`, Vitest `resolve.conditions`), in builds to `dist/`.

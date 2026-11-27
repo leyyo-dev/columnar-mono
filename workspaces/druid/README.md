@@ -55,9 +55,13 @@ await events.execute('SELECT channel, COUNT(*) AS n FROM wiki WHERE __time > ? G
 ```
 
 `ColumnarDruid.create().configure(COLUMNAR_DRUID_CONFIG).attach()` reads `COLUMNAR_DRUID_URL`,
-`_USER`, `_PASSWORD` (secret), `_TIMEOUT_MS` and `_QUERY_TIMEOUT_MS` at bootstrap; a connection
+`_USER`, `_PASSWORD` (secret), `_TIMEOUT_MS`, `_QUERY_TIMEOUT_MS` and `_EAGER` at bootstrap; a connection
 named other than `main` reads `COLUMNAR_DRUID_<NAME>_*`. `tokenProvider`, `basicAuth`, `headers`
 and `context` only code gives; the config (`ColumnarDruidConf`) has the rest.
+
+The connection opens on its first call (`execute`, `ping`), not at bootstrap; its config is still
+checked at start. `eager: true` (`COLUMNAR_DRUID_EAGER`, or `COLUMNAR_EAGER` for every connection)
+opens it at bootstrap (see "When a connection opens" of `@leyyo/columnar`).
 
 Parameters are positional (`?`, an array) and typed from their values: strings `VARCHAR`,
 integers and bigints `BIGINT`, other numbers `DOUBLE`, booleans `BOOLEAN`, dates `TIMESTAMP`.
@@ -91,6 +95,7 @@ Druid has no `UPDATE` or conditional write over its query API, so it keeps no re
 | `COLUMNAR_DRUID_QUERY_TIMEOUT_MS`   | integer \| undefined | (optional) |        |         |
 | `COLUMNAR_DRUID_MAX_RESPONSE_BYTES` | integer \| undefined | (optional) |        |         |
 | `COLUMNAR_DRUID_CANCEL_TIMEOUT_MS`  | integer \| undefined | (optional) |        |         |
+| `COLUMNAR_DRUID_EAGER`              | boolean \| undefined | (optional) |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 

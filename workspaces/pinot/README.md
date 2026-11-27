@@ -57,9 +57,13 @@ await metrics.execute(
 ```
 
 `ColumnarPinot.create().configure(COLUMNAR_PINOT_CONFIG).attach()` reads `COLUMNAR_PINOT_URL`,
-`_USER`, `_PASSWORD` (secret), `_TIMEOUT_MS` and `_QUERY_TIMEOUT_MS` at bootstrap; a connection
+`_USER`, `_PASSWORD` (secret), `_TIMEOUT_MS`, `_QUERY_TIMEOUT_MS` and `_EAGER` at bootstrap; a connection
 named other than `main` reads `COLUMNAR_PINOT_<NAME>_*`. `tokenProvider`, `basicAuth`, `headers`
 and `queryOptions` only code gives; the config (`ColumnarPinotConf`) has the rest.
+
+The connection opens on its first call (`execute`, `ping`), not at bootstrap; its config is still
+checked at start. `eager: true` (`COLUMNAR_PINOT_EAGER`, or `COLUMNAR_EAGER` for every connection)
+opens it at bootstrap (see "When a connection opens" of `@leyyo/columnar`).
 
 Pinot's SQL API takes no parameters (`hasParams` is `false`): write the values into the
 statement. Rows come back keyed by column name; `LONG` and `LONG_ARRAY` values as strings, parsed
@@ -93,6 +97,7 @@ Pinot has no `UPDATE` or conditional write over its query API, so it keeps no re
 | `COLUMNAR_PINOT_TIMEOUT_MS`         | integer \| undefined | (optional) |        |         |
 | `COLUMNAR_PINOT_QUERY_TIMEOUT_MS`   | integer \| undefined | (optional) |        |         |
 | `COLUMNAR_PINOT_MAX_RESPONSE_BYTES` | integer \| undefined | (optional) |        |         |
+| `COLUMNAR_PINOT_EAGER`              | boolean \| undefined | (optional) |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 

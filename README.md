@@ -28,8 +28,9 @@
 # @leyyo/columnar-mono
 
 Columnar (analytical) databases of the Leyyo platform for Node.js: the columnar base and its
-drivers. A connection is named, set up the same way for every database, opens at bootstrap and
-closes at shutdown, and is injected into services. It runs statements with `execute` and loads
+drivers. A connection is named, set up the same way for every database, opens on its first call
+(at bootstrap when eager) and closes at shutdown, and is injected into services. A driver loads
+its library only when a connection opens and re-exports it from its `/sdk` entry only. It runs statements with `execute` and loads
 rows in bulk with `insert`; everything else goes through the library's own client (`native`).
 Errors of every library come out as the same error classes. Each workspace versions on its own.
 

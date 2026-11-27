@@ -33,7 +33,16 @@
 # @leyyo/columnar-databricks
 
 The Databricks SQL driver of `@leyyo/columnar`, on `@databricks/sql`. Applications import the
-library from here (`databricks`) and never install it themselves.
+library from `@leyyo/columnar-databricks/sdk` (`databricks`) and never install it themselves.
+
+The library is loaded when a connection opens, never when the driver is imported: importing
+`@leyyo/columnar-databricks` loads no `@databricks/sql`. It is re-exported from the `/sdk` entry
+only; an application that imported `databricks` from `@leyyo/columnar-databricks` changes the import
+(breaking):
+
+```ts
+import { databricks } from '@leyyo/columnar-databricks/sdk'; // was: import { databricks } from '@leyyo/columnar-databricks'
+```
 
 ```ts
 import { COLUMNAR_DATABRICKS_CONFIG, ColumnarDatabricks } from '@leyyo/columnar-databricks';
@@ -57,11 +66,16 @@ await lake.insert('orders', [{ id: 1, day: '2026-11-07' }]);
 ```
 
 The config reads `host` and `path` (the HTTP path of the warehouse; both required), `token`,
-`catalog`, `schema` and `queryTimeoutMs` from `COLUMNAR_DATABRICKS_*`
+`catalog`, `schema`, `queryTimeoutMs` and `eager` from `COLUMNAR_DATABRICKS_*`
 (`COLUMNAR_DATABRICKS_LAKE_*` for the connection named `lake`). The Spark `configuration` of the
 session only the options give. Without a token, `.native(...)` gives the authentication
 (`{ authType: 'databricks-oauth', ... }`); with one, the connection logs in with the token. Where
 `.native(...)` sets what the options set, the options win and a warning is logged.
+
+The connection opens on its first call (`execute`, `insert`, `ping`, a record), and the driver loads
+`@databricks/sql` then; its config is still checked at start. `eager: true`
+(`COLUMNAR_DATABRICKS_EAGER`, or `COLUMNAR_EAGER` for every connection) opens it at bootstrap (see
+"When a connection opens" of `@leyyo/columnar`).
 
 A connection holds one session; `native` is that session. When the server lets it expire, the
 connection opens a new one and runs a read again on it (a write fails once); read `native` again
@@ -105,6 +119,7 @@ needs the same two table properties.
 | `COLUMNAR_DATABRICKS_CATALOG`          | text \| undefined    | (optional) |        |         |
 | `COLUMNAR_DATABRICKS_SCHEMA`           | text \| undefined    | (optional) |        |         |
 | `COLUMNAR_DATABRICKS_QUERY_TIMEOUT_MS` | integer \| undefined | (optional) |        |         |
+| `COLUMNAR_DATABRICKS_EAGER`            | boolean \| undefined | (optional) |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 

@@ -223,15 +223,15 @@ const rsData = ColumnarRedshift.create('rs-data')
 
 ## Named connections in the lifecycle (2026-11-08)
 
-**Situation.** A service reads from ClickHouse and BigQuery; each connection must open at start,
-close at shutdown and be visible in health checks and metrics.
+**Situation.** A service reads from ClickHouse and BigQuery; each connection must be opened,
+closed at shutdown and be visible in health checks and metrics.
 
 **In NestJS.** A provider per client and the lifecycle hooks, Terminus indicators and metrics by
 hand.
 
 **What Leyyo offers.** The `dsr` pattern: `create(name)`, `.configure(...)`, `.native(...)`,
-`.attach()`; the pool `columnars`; `@InjectColumnar`; `ColumnarHost` opens and closes every
-connection.
+`.attach()`; the pool `columnars`; `@InjectColumnar`; `ColumnarHost` puts every connection into
+the lifecycle: it opens on its first call (at bootstrap when eager) and closes at shutdown.
 
 ```ts
 class ReportService {
@@ -246,7 +246,8 @@ class ReportService {
   and `columnar_operation_duration_seconds`, without code.
 - `columnars.hook(...)` tells hooks and transports when a connection opened or closed, with
   secrets as HMAC digests.
-- A connection named `dwh` reads `COLUMNAR_BIGQUERY_DWH_*`; nothing connects before bootstrap.
+- A connection named `dwh` reads `COLUMNAR_BIGQUERY_DWH_*`, checked at bootstrap; nothing connects
+  before its first call, or before bootstrap when it is eager.
 
 **columnar-u22**
 
@@ -288,3 +289,46 @@ columnarSeeds.define({
 instead of pretending, since their tables come from ingestion specs deployed with the application.
 
 **columnar-u23**
+
+## A columnar connection that opens on its first call (2026-11-27)
+
+**Situation.** A service attaches a ClickHouse connection for its event dashboards and a Snowflake
+warehouse that only a monthly export reads. Its pods start often (autoscaling, deploys), and every
+start loads `@clickhouse/client` and `snowflake-sdk`, logs in to Snowflake and runs a check on
+both, though most pods never touch the warehouse before they are replaced. A CLI task of the same
+image pays the same to run one statement.
+
+**In NestJS.** There is no official module: teams make each client in a provider factory, which
+runs when the module starts. The library is imported with the module, and whether the client
+connects at start (Snowflake's `connect`, a check query) or on its first query depends on each
+client and on the code around it.
+
+**What Leyyo offers.** A connection opens on its first `execute`, `insert`, `ping` or record; its
+config is still read and checked at start, with every other section, so a missing key stops the
+start. The driver loads its library only when the connection opens, and keeps it out of its main
+entry (`@leyyo/columnar-snowflake/sdk`). `.configure({ eager: true })`,
+`COLUMNAR_SNOWFLAKE_EAGER` or `COLUMNAR_EAGER` opens it at bootstrap again where that matters
+more. DuckDB in memory, the test database, still opens at start.
+
+```ts
+ColumnarClickhouse.configure(COLUMNAR_CLICKHOUSE_CONFIG); // checked at start, opened by its first call
+ColumnarSnowflake.named('dwh').configure(COLUMNAR_SNOWFLAKE_CONFIG); // COLUMNAR_SNOWFLAKE_DWH_EAGER=true to open it at start
+
+await columnars.get().execute('SELECT 1');
+```
+
+**What it brings.**
+
+- A pod that never uses a connection never connects nor loads its library; the start is shorter.
+- The health check is `UP` without a ping until the connection opens, so a connection nobody used
+  yet never takes a pod out of traffic, and on BigQuery runs no query job.
+- Concurrent first calls share one open.
+- A first open that fails costs one call: a required connection fails it and tries again on its
+  next; an optional one is marked down, fails its calls at once and is opened again in the
+  background.
+- The cost moves to the first call: it pays the connect and the load, and a wrong secret or an
+  unreachable server shows there, not at start. `COLUMNAR_EAGER=true` brings the start-time check
+  back without a code change.
+- Migrations and seeds at start open only the connections they have steps for.
+
+**columnar-u227** columnar-t223, columnar-t224, columnar-t225, columnar-t226

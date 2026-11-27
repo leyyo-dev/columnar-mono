@@ -97,6 +97,14 @@ columnarMigrations.define({
 | `COLUMNAR_SEED_ON_START`     | seeds at start (`leyyo start --seed`), off by default                  |
 | `columnarMigrate.migrate()`  | the same from code; `.seed(...)`                                       |
 
+At start, the migrations run at bootstrap right after `ColumnarHost` has checked the config of the
+connections and opened the eager ones, and the seeds at the end of bootstrap, after the
+migrations; both before anything serves. They open only the connections they have steps for: a
+connection left for its first call (`@leyyo/columnar`, "When a connection opens") that has no
+migration or seed stays closed and opens on its first call later. A connection that cannot open
+for its steps stops the start. A process started for a task (`leyyo run`) skips the settings at
+start; a task opens a connection on its first statement on it.
+
 ## Testing
 
 DuckDB in memory (`@leyyo/columnar-duckdb`, `file: ':memory:'`) runs the migrations of a test

@@ -10,7 +10,8 @@ handed to the application through DI. It is the analytical sibling of leyyo/sql-
 its shape; it is a thin layer, not a data access library:
 
 - one setup chain per database, with the same Leyyo options for all of them,
-- named connections, opened at bootstrap and closed at shutdown,
+- named connections, opened on their first call (at bootstrap when eager, see "When a connection
+  opens") and closed at shutdown,
 - one `execute` for statements, one `insert` for bulk loads, the driver's own client (`native`)
   for everything else,
 - one set of error classes, mapped from every driver's errors.
@@ -35,13 +36,13 @@ leyyo/document-mono.
 Databases are not providers (`prv.6.1`): there may be several of a kind and each owns
 connections. columnar-mono has the shape of sql-mono:
 
-| sql-mono     | columnar-mono     | Role                                                        |
-| ------------ | ----------------- | ----------------------------------------------------------- |
-| `SqlBase`    | `ColumnarBase`    | abstract base of a connection; drivers extend it            |
-| `SqlSetup`   | `ColumnarSetup`   | the setup chain, ending with `.attach()`                    |
-| `sqls`       | `columnars`       | the pool of attached connections, by name (`prv.6.4`)       |
-| `SqlHost`    | `ColumnarHost`    | joins the lifecycle: opens at bootstrap, closes at shutdown |
-| `@InjectSql` | `@InjectColumnar` | lazy accessor over the pool                                 |
+| sql-mono     | columnar-mono     | Role                                                                       |
+| ------------ | ----------------- | -------------------------------------------------------------------------- |
+| `SqlBase`    | `ColumnarBase`    | abstract base of a connection; drivers extend it                           |
+| `SqlSetup`   | `ColumnarSetup`   | the setup chain, ending with `.attach()`                                   |
+| `sqls`       | `columnars`       | the pool of attached connections, by name (`prv.6.4`)                      |
+| `SqlHost`    | `ColumnarHost`    | joins the lifecycle: opens the eager ones at bootstrap, closes at shutdown |
+| `@InjectSql` | `@InjectColumnar` | lazy accessor over the pool                                                |
 
 Why not on top of `@leyyo/sql`: a columnar database has no constraints, deadlocks or raised
 errors, often no affected-row count, but quotas, slot limits and bulk inserts. Its error classes
@@ -64,7 +65,10 @@ and its methods differ, so it gets a base of its own (decided 2026-11-07).
 - All `x-be-component`, `x-mr-child`. No `columnar-types` and no `columnar-contracts`: nothing
   is shared with front ends.
 - `@leyyo/core` and `@leyyo/columnar` are peer dependencies of every driver.
-- A driver is the only package that installs its library, and re-exports it (`prv.3.2`).
+- A driver is the only package that installs its library, and re-exports it from its `/sdk` entry
+  (`prv.3.2`; `clickhouse` from `@leyyo/columnar-clickhouse/sdk`), never from its main entry, so
+  the application never adds the library to its own package.json and importing the driver loads no
+  library.
 - `@leyyo/columnar` never imports a driver or a library.
 - Inside the repository packages resolve to their source through the `@leyyo/columnar-mono`
   condition, in builds to `dist/`.
@@ -104,7 +108,9 @@ Every driver follows the leyyo `dsr` rule (since 2026-11-08):
   over the PostgreSQL protocol, `data-api` over the Redshift Data API. Its native is
   `{ pool?, dataApi? }`.
 - `.attach()`: creates the connection, adds it to the pool and returns it. Nothing connects, and
-  no config is read, before `ColumnarHost` opens it at bootstrap.
+  no config is read, before bootstrap; then `ColumnarHost` reads the config of every connection
+  and opens the eager ones, and any other opens on its first call (see "When a connection
+  opens").
 
 ## 5. Common options
 
@@ -168,12 +174,14 @@ class ReportService {
 ```
 
 - `ColumnarHost` is `@Injectable` and joins the application when `@leyyo/columnar` is imported:
-  it opens every connection at bootstrap (one that fails stops the start) and closes them at
-  shutdown.
+  it reads the config of every connection at bootstrap, opens the eager ones then (a required one
+  that fails stops the start), leaves the others for their first call (see "When a connection
+  opens") and closes them at shutdown.
 - Every connection gets a non-critical health check in `healthChecks` of `@leyyo/core`,
   `columnar-<name>`, which runs `ping()` (`SELECT 1`) once the application plugs a health package
   into the core (`@leyyo/app-infra` does it when imported). On BigQuery that is a query job per
-  check.
+  check. A connection that has not opened yet is `UP` (`connection: idle`) without a ping, and the
+  check never opens it.
 
 ## 7. The connection
 
@@ -317,7 +325,8 @@ Taken on 2026-11-07:
     is NULL. `.configure({ dataset })` of BigQuery is the default dataset of statements and of `insert`.
 12. **Snowflake.** One connection of snowflake-sdk; parameters positional only. `insert` binds
     every row to one `INSERT`, which the SDK sends through a stage when there are many; a missing
-    column binds NULL. The SDK's own log file is off.
+    column binds NULL. The SDK's own log file is off (set once, when the first open loads the
+    SDK).
 13. **Redshift.** One class, `mode` `cluster` or `data-api`, `native` pg's pool or the Data API
     client. On a cluster parameters are `$1` (an array), on the Data API `:name` (an object, values
     sent as text, never null). `insert` writes multi-row `INSERT`s with `DEFAULT` for a missing
@@ -349,7 +358,8 @@ Taken on 2026-11-07:
     parser and would cover far less than an embedded engine. `@leyyo/columnar-duckdb` with
     `file: ':memory:'` stands in for it, named in the base's README, as SQLite `:memory:` does for
     leyyo/sql-mono; the shared suite runs against it always. Its SQL is DuckDB's: tests that need
-    another dialect run against that system.
+    another dialect run against that system. A database in memory opens at bootstrap unless its
+    `eager` says otherwise (see "When a connection opens").
 21. **Metrics** (2026-11-07; through `metricFactory` of `@leyyo/core` since 2026-11-16, no longer
     through `@leyyo/app-infra`). `columnar_operations_total{connection,
 op, result}` and `columnar_operation_duration_seconds{connection, op}`, measured in the base
@@ -399,3 +409,40 @@ longest timer of Node.js (a longer one, `Infinity` or `NaN` fires at once); an i
 (`*IntervalMs`, Redshift's `pollIntervalMs`) from 1, since 0 would poll without a pause; a size
 (`*Bytes`) a whole number from 0. `columnarLimits` of `@leyyo/columnar` checks them: options in code
 at `.attach()`, a config section at its load (`validate`), with `leyyo.columnar.invalid-options`.
+
+## When a connection opens (2026-11-27, broker-308)
+
+- `ColumnarHost` reads and checks the config of every attached connection at bootstrap, so a
+  missing or wrong key stops the start whether the connection opens then or not. It registers each
+  with `connections` of `@leyyo/core` (`ConnectionSpec`: `open`, `probe`, `unavailable`,
+  `direction`, `isEager`) and starts them: an eager connection opens at bootstrap, any other is
+  idle until its first `execute`, `insert`, `ping`, `getRecord` or `setRecordIf`, which opens it
+  through `connection.ensureOpen()` (`openOnFirstUse` of the base; concurrent first calls share
+  one open). The health check of an idle connection is `UP` without a ping, and the ping never
+  opens it.
+- A columnar database is `outbound` (`static direction` of `ColumnarBase`): it only takes the
+  application's calls, so nothing inbound needs it open at start.
+- Which connection is eager: `COLUMNAR_EAGER` (`ColumnarConfig`, `COLUMNAR_CONFIG`, for every
+  connection) wins; else the connection's own `eager` (option, or `COLUMNAR_{DRIVER}_EAGER`,
+  `COLUMNAR_{DRIVER}_{NAME}_EAGER` for a named one); else the driver's `eagerOf(options)`, which
+  is `static defaultEager` (`false` on `ColumnarBase`). `$leyyo.isEager()` gives the result once
+  the config is loaded.
+- DuckDB overrides `eagerOf`: a database in memory (`file: ':memory:'`), the memory implementation
+  of the base (decision 20), opens at bootstrap unless its `eager` says otherwise; it reads no
+  server and no secret, so its `native` reads right after the start.
+- A driver loads its library in `open()` with `await import(...)` (types with `import type`) and
+  re-exports it only from `@leyyo/columnar-{driver}/sdk`; the main entry no longer exports
+  `duckdb`, `clickhouse`, `bigquery`, `snowflake`, `databricks` or `redshiftData` (breaking). A
+  process whose connection never opens never loads the library. Redshift loads the Data API client
+  only for a `data-api` connection and `pg` only for a `cluster` one; Snowflake turns the SDK's log
+  off once, when it loads it; ClickHouse maps its client's errors by their class name, so mapping
+  needs no loaded library. Druid and Pinot have no library of their own.
+- A first open that fails fails that call: a required connection tries again on its next call, an
+  optional one is marked down and reopened in the background, as at bootstrap. After shutdown
+  nothing opens a connection again.
+- `native` before the open throws `leyyo.columnar.not-open`, whose fix names `connect()`, a call
+  first, or `eager: true`.
+- The migrations and seeds of `@leyyo/columnar-migrate` that run at start open only the
+  connections they have steps for.
+- The contract suite and the tests that need a connection open at bootstrap configure
+  `eager: true`.

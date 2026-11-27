@@ -36,7 +36,7 @@ import { COLUMNAR_CLICKHOUSE_CONFIG, ColumnarClickhouse } from '@leyyo/columnar-
 
 ColumnarClickhouse.create('events') // `main` without a name
   .configure(COLUMNAR_CLICKHOUSE_CONFIG) // COLUMNAR_CLICKHOUSE_EVENTS_*, or the options themselves
-  .attach(); // opens at bootstrap, closes at shutdown
+  .attach(); // opens on its first call (at bootstrap when eager), closes at shutdown
 
 @Injectable()
 class EventService {
@@ -126,16 +126,58 @@ A hook runs after the work and is never awaited by it; a failing hook is logged 
 never fails `connect` or `close`. Nothing is built while no hook is attached. Only the application
 attaches.
 
+## When a connection opens
+
+A connection opens on its first call unless it is eager:
+
+| Connection                                                                        | Opens                                                                  |
+| --------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| eager: `.configure({ eager: true })`, `COLUMNAR_{DRIVER}_EAGER`, `COLUMNAR_EAGER` | at bootstrap                                                           |
+| DuckDB in memory (`file: ':memory:'`), unless `eager: false`                      | at bootstrap (see `@leyyo/columnar-duckdb`)                            |
+| any other                                                                         | on its first `execute`, `insert`, `ping`, `getRecord` or `setRecordIf` |
+
+```ts
+ColumnarClickhouse.configure(COLUMNAR_CLICKHOUSE_CONFIG); // checked at start, opened by its first call
+ColumnarBigquery.named('dwh').configure({ ...options, eager: true }); // opened at bootstrap
+```
+
+- The config of every connection is read and checked at bootstrap, opened or not: a missing or
+  wrong key stops the start (`ConfigLoadError`) though nothing connects.
+- A connection that opens on its first call loads its driver's library then (the driver imports it
+  with `await import(...)`), so a process whose connection is never used never loads
+  `@duckdb/node-api`, `@clickhouse/client`, `@google-cloud/bigquery`, `snowflake-sdk`,
+  `@databricks/sql`, `@aws-sdk/client-redshift-data` or `pg`. That first call pays the connect and
+  the load, and a wrong password or an unreachable server shows on it, not at start. Concurrent
+  first calls share one open.
+- A first open that fails costs that call: a required connection fails it with the mapped error
+  (`ColumnarUnavailableError` for a refused connection) and tries again on its next call; an
+  optional one is marked down, fails its calls at once and is opened again in the background (see
+  "Optional connections").
+- `COLUMNAR_EAGER` (`ColumnarConfig`, `COLUMNAR_CONFIG`) wins over `COLUMNAR_{DRIVER}_EAGER` and
+  `eager` of every connection: `true` opens every connection at bootstrap, `false` leaves every one
+  for its first call, DuckDB in memory too. Turn it on where a late credential error or the cost of
+  the first call matters more than a faster start.
+- A connection named other than `main` reads its own key, `COLUMNAR_{DRIVER}_{NAME}_EAGER`
+  (`COLUMNAR_BIGQUERY_DWH_EAGER`).
+- `.native` of a connection that has not opened yet throws `leyyo.columnar.not-open`: read it after
+  a call on the connection, `await columnars.get('dwh').connect()` before it, or make the
+  connection eager.
+- The migrations and seeds of `@leyyo/columnar-migrate` that run at start open only the
+  connections they have steps for.
+- After shutdown nothing opens a connection again: its calls fail with `ColumnarUnavailableError`.
+- `connection.$leyyo.isEager()` tells what the settings decided, once the config is loaded.
+
 ## Optional connections
 
-Every connection is required: one that cannot open at bootstrap stops the start. A connection
-the application can run without says so where it is defined:
+Every connection is required: an eager one that cannot open at bootstrap stops the start, and one
+left for its first call fails that call. A connection the application can run without says so
+where it is defined:
 
 ```ts
 ColumnarClickhouse.named('reports').configure(REPORTS_CONFIG).optional();
 ```
 
-When it cannot open, it is logged once as down (`connections` of `@leyyo/core`) and tried again
+When it cannot open (at bootstrap or on its first call), it is logged once as down (`connections` of `@leyyo/core`) and tried again
 in the background; its operations fail at once with `ColumnarUnavailableError` until it is back,
 logged once too. An operation that fails with `ColumnarUnavailableError` marks it down the same
 way; no other class does (a timeout, a limit or a refused right fails only that statement). Its health check shows `required: false`,
@@ -144,7 +186,8 @@ and `usedBy` lists the classes that inject it (`@InjectColumnar`).
 ## Health and metrics
 
 `ColumnarHost` registers a non-critical health check per connection, `columnar-<name>` (`ping()`,
-`SELECT 1`), in `healthChecks` of `@leyyo/core`, and `columnarMetrics` measures the operations
+`SELECT 1`), in `healthChecks` of `@leyyo/core`; a connection that has not opened yet is `UP`
+(`connection: idle`) without a ping, which never opens it, and `columnarMetrics` measures the operations
 through `metricFactory` of `@leyyo/core`, creating its metrics at their first use:
 
 | Metric                                | Labels                       |
@@ -194,6 +237,9 @@ import { ColumnarDuckdb } from '@leyyo/columnar-duckdb';
 ColumnarDuckdb.named('events').configure({ file: ':memory:' });
 ```
 
+A database in memory opens at bootstrap (it reads no server and no secret), so its `native` reads
+right after the start; `eager: false` leaves it for its first call.
+
 Its SQL is DuckDB's, not that of the production database: a test that needs the dialect of
 ClickHouse, BigQuery or another system runs against that system (see `CONTRIBUTING.md`).
 
@@ -201,7 +247,12 @@ ClickHouse, BigQuery or another system runs against that system (see `CONTRIBUTI
 
 ## Environment variables
 
-None: the package reads no environment variable.
+| Key              | Type                 | Default    | Secret | Aliases |
+| ---------------- | -------------------- | ---------- | ------ | ------- |
+| `COLUMNAR_EAGER` | boolean \| undefined | (optional) |        |         |
+
+`ColumnarConfig` (`COLUMNAR_CONFIG`), for every columnar connection of the process; it wins over
+the same key of a driver's config (`COLUMNAR_{DRIVER}_EAGER`) and over `.configure(...)`.
 
 ## Errors
 
