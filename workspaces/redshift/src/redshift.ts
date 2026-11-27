@@ -27,7 +27,7 @@ import {
   type ColumnarSettings,
   type ColumnarHook,
 } from '@leyyo/columnar';
-import { pg } from '@leyyo/sql-postgres';
+import type { pg } from '@leyyo/sql-postgres/sdk';
 import { awsCredentials } from '@leyyo/cloud-aws';
 import type { ColumnarRedshiftMode } from './columnar-redshift-mode.ts';
 import { ColumnarRedshiftConfig, type ColumnarRedshiftOptions } from './config/redshift.config.ts';
@@ -249,6 +249,8 @@ export class ColumnarRedshift extends ColumnarBase<RedshiftNative, ColumnarRedsh
       }
       return client;
     }
+    // pg is loaded on the first open of a cluster connection, so a data-api one never loads it.
+    const { pg } = await import('@leyyo/sql-postgres/sdk');
     const pool = new pg.Pool(this._poolConfig());
     // pg-pool listens to the errors of a client only while it is idle; a client that breaks while
     // it is checked out (through `native`) emits with nobody listening, and the process would
