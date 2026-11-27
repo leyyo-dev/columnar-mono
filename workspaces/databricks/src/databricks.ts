@@ -1,4 +1,5 @@
-import { DBSQLClient } from '@databricks/sql';
+// Types only: the library is loaded when the connection opens (`open`).
+import type { DBSQLClient } from '@databricks/sql';
 import { closing, type HookSet, logger } from '@leyyo/core';
 import {
   ColumnarAuthenticationError,
@@ -174,10 +175,14 @@ export class ColumnarDatabricks extends ColumnarBase<
     this._library = library ?? {};
   }
 
-  /** Connects, opens the session and checks it; the options win over `.native(...)`. */
+  /**
+   * Loads `@databricks/sql` (an application whose connection never opens never loads it),
+   * connects, opens the session and checks it; the options win over `.native(...)`.
+   */
   protected async open(): Promise<DatabricksSession> {
     const { catalog, schema, configuration } = this.resolved();
     const timeoutMs = this.queryLimitMs;
+    const { DBSQLClient } = await import('@databricks/sql');
     const client = new DBSQLClient({ logger: silent });
     try {
       await client.connect(this._connectionOptions());

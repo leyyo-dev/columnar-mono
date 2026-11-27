@@ -1,5 +1,6 @@
 import { DeveloperError, logger, type HookSet } from '@leyyo/core';
-import { BigQuery, type BigQueryOptions, type Query } from '@google-cloud/bigquery';
+// Types only: the library is loaded when the connection opens (`open`).
+import type { BigQuery, BigQueryOptions, Query } from '@google-cloud/bigquery';
 import {
   ColumnarAuthenticationError,
   ColumnarBase,
@@ -123,7 +124,8 @@ export class ColumnarBigquery extends ColumnarBase<BigQuery, ColumnarBigqueryOpt
   }
 
   /**
-   * Creates the client and runs a query; the options win over `.native(...)`, but a login of
+   * Loads `@google-cloud/bigquery` (an application whose connection never opens never loads it),
+   * creates the client and runs a query; the options win over `.native(...)`, but a login of
    * `.native(...)` (`authClient`, `credentials`, `keyFilename`) wins over the credential options of
    * `@leyyo/cloud-gcp`. Without either, the client takes Application Default Credentials.
    * @throws {DeveloperError} `leyyo.cloud.gcp.invalid-credentials` when the credentials JSON is not
@@ -161,6 +163,7 @@ export class ColumnarBigquery extends ColumnarBase<BigQuery, ColumnarBigqueryOpt
         own.authClient = await auth.getClient();
       }
     }
+    const { BigQuery } = await import('@google-cloud/bigquery');
     const native = new BigQuery({ ...this._library, ...own });
     await this._query(native, { query: 'SELECT 1' });
     return native;

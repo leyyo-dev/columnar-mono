@@ -3,9 +3,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { strict as assert } from 'node:assert';
-import { config, packageAssets, tasks, type DeveloperError } from '@leyyo/core';
+import { config, connections, packageAssets, tasks, type DeveloperError } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
-import { columnars, type ColumnarBase } from '@leyyo/columnar';
+import { ColumnarHost, columnars, type ColumnarBase } from '@leyyo/columnar';
 import { ColumnarClickhouse } from '@leyyo/columnar-clickhouse';
 import { ColumnarDuckdb } from '@leyyo/columnar-duckdb';
 import { MigrateLeaseLostError, MigrateLockTimeoutError } from '@leyyo/migrate';
@@ -13,6 +13,7 @@ import {
   COLUMNAR_MIGRATE_HISTORY_KEY,
   COLUMNAR_MIGRATE_LEASE_KEY,
   columnarMigrate,
+  ColumnarMigrateHost,
   columnarMigrations,
   columnarSeeds,
 } from '@leyyo/columnar-migrate';
@@ -57,6 +58,7 @@ beforeEach(() => {
 afterEach(async () => {
   vi.useRealTimers();
   await Promise.allSettled(columnars.list().map((d) => d.close()));
+  connections.$testReset();
   columnars.$testReset();
   columnarMigrations.$testReset();
   columnarSeeds.$testReset();
@@ -265,5 +267,37 @@ describe('a history written by another runner', () => {
     // The next step never ran, and the other runner's history stands as it wrote it.
     testMatch.same(ran, ['1']);
     assert.equal(await db.getRecord(COLUMNAR_MIGRATE_HISTORY_KEY), other);
+  });
+});
+
+describe('the migrations at start', () => {
+  test('[columnar-t226] COLUMNAR_MIGRATE_ON_START opens the connections with steps; one without steps, or a start without it, leaves them idle', async () => {
+    const ran: string[] = [];
+    salesMigration(ran);
+    config.$testReset();
+    config.load({
+      sources: [testTool.source({ DEPLOY_ENV: 'test', COLUMNAR_MIGRATE_ON_START: 'true' }, 'env')],
+    });
+    const main = ColumnarDuckdb.create().configure({ file: ':memory:', eager: false }).attach();
+    const other = ColumnarDuckdb.create('other')
+      .configure({ file: ':memory:', eager: false })
+      .attach();
+    await new ColumnarHost().connect();
+    assert.equal(main.isConnected, false);
+    await new ColumnarMigrateHost().migrate();
+    assert.equal(main.isConnected, true);
+    assert.equal(other.isConnected, false);
+    assert.equal(connections.find('columnar', 'other')?.isIdle, true);
+    testMatch.same(ran, ['1']);
+    await main.close();
+    connections.$testReset();
+    columnars.$testReset();
+    config.$testReset();
+    config.load({ sources: [testTool.source({ DEPLOY_ENV: 'test' }, 'env')] });
+    const idle = ColumnarDuckdb.create().configure({ file: ':memory:', eager: false }).attach();
+    await new ColumnarHost().connect();
+    await new ColumnarMigrateHost().migrate();
+    assert.equal(idle.isConnected, false);
+    testMatch.same(ran, ['1']);
   });
 });

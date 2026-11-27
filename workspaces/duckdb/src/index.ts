@@ -6,5 +6,3 @@ export {
   ColumnarDuckdbConfig,
   type ColumnarDuckdbOptions,
 } from './config/duckdb.config.ts';
-// The only DuckDB library of the process; applications import it from here.
-export * as duckdb from '@duckdb/node-api';

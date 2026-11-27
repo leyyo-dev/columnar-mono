@@ -111,4 +111,9 @@ export class ColumnarRedshiftConfig
    * polling gave up on may take; 5 s when missing, no limit with `0`.
    */
   @Field('leyyo.core.Integer | undefined') cancelTimeoutMs: number | undefined;
+  /**
+   * `COLUMNAR_REDSHIFT_EAGER`: the connection opens at start; off when missing (it opens on its first
+   * call). `COLUMNAR_EAGER` wins over it.
+   */
+  @Field('boolean | undefined') eager: boolean | undefined;
 }

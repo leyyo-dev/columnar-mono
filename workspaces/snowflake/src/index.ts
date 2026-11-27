@@ -10,5 +10,3 @@ export {
   ColumnarSnowflakeSetup,
   type ColumnarSnowflakeNative,
 } from './snowflake.ts';
-// The only snowflake-sdk of the process; applications import it from here.
-export { default as snowflake } from 'snowflake-sdk';

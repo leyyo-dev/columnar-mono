@@ -1,5 +1,7 @@
 import {
   BaseError,
+  config,
+  type ConnectionDirection,
   connections,
   DeveloperError,
   logger,
@@ -16,6 +18,7 @@ import { ColumnarQueryError } from './errors/columnar-query.error.ts';
 import { ColumnarQuotaError } from './errors/columnar-quota.error.ts';
 import { ColumnarTimeoutError } from './errors/columnar-timeout.error.ts';
 import { ColumnarUnavailableError } from './errors/columnar-unavailable.error.ts';
+import { ColumnarConfig } from './config/columnar.config.ts';
 import { columnarHooks, type ColumnarHook } from './hooks.ts';
 import { columnarMetrics, type ColumnarOperation } from './metrics.ts';
 import { columnarLimits } from './limits.ts';
@@ -99,6 +102,14 @@ export interface ColumnarOptions {
    * `COLUMNAR_LIMIT_DEFAULTS.cancelTimeoutMs` (5 s) when missing, no limit with `0`.
    */
   readonly cancelTimeoutMs?: number | undefined;
+  /**
+   * Whether the connection opens at start. Off by default (on for DuckDB in memory): a columnar
+   * database only takes the application's calls, so it opens on its first call (a statement, an
+   * insert, a record, a ping), where the driver loads its library and makes its client, and a
+   * wrong secret shows there. Its config is still read and checked at start. `COLUMNAR_EAGER`
+   * wins over it.
+   */
+  readonly eager?: boolean | undefined;
 }
 
 /**
@@ -116,6 +127,11 @@ export interface ColumnarBaseLeyyo<O> {
   options(): O;
   /** What `.native(...)` gave the driver; `undefined` without it. */
   readonly library: unknown;
+  /**
+   * Whether the connection opens at start: `COLUMNAR_EAGER`, else its own `eager`, else the
+   * driver's default (`defaultEager`, `eagerOf`). Reads its options (after the config load).
+   */
+  isEager(): boolean;
 }
 
 const NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
@@ -152,8 +168,8 @@ const OWN_ERRORS: readonly ColumnarErrorClass[] = [
 ];
 
 /**
- * A named connection to a columnar database. Drivers extend it; the lifecycle opens it at
- * bootstrap and closes it at shutdown.
+ * A named connection to a columnar database. Drivers extend it; it opens on its first call (at
+ * bootstrap when it is eager) and the lifecycle closes it at shutdown.
  */
 export abstract class ColumnarBase<
   N = unknown,
@@ -180,6 +196,20 @@ export abstract class ColumnarBase<
     const setup = this.create(name);
     return { configure: (value) => setup.configure(value) };
   }
+
+  /**
+   * What the driver does with its server: `outbound` for a columnar database (it only takes the
+   * application's calls; nothing inbound is mounted on it). Read by `ColumnarHost` to decide when
+   * the connection opens (`connections.start` of `@leyyo/core`).
+   */
+  static direction: ConnectionDirection = 'outbound';
+
+  /**
+   * Whether a connection of the driver opens at start when neither its own `eager` (option or
+   * key) nor `COLUMNAR_EAGER` says: off, so it opens on its first call. A driver whose connections
+   * should open at start in some setups (DuckDB in memory) overrides `eagerOf`.
+   */
+  static defaultEager = false;
 
   /** The name of the connection, unique among the columnar connections of the process. */
   readonly name: string;
@@ -239,8 +269,26 @@ export abstract class ColumnarBase<
    * @internal
    */
   get $leyyo(): ColumnarBaseLeyyo<O> {
-    this._columnarLeyyo ??= { options: () => this.resolved(), library: this._columnarLibrary };
+    this._columnarLeyyo ??= {
+      options: () => this.resolved(),
+      library: this._columnarLibrary,
+      isEager: () => this._areaSettings()?.eager ?? this.eagerOf(this.resolved()),
+    };
     return this._columnarLeyyo;
+  }
+
+  /** What the driver does with its server: the `static direction` of its class. */
+  get direction(): ConnectionDirection {
+    return (this.constructor as { direction?: ConnectionDirection }).direction ?? 'outbound';
+  }
+
+  /**
+   * Whether the connection opens at start when `COLUMNAR_EAGER` does not say: its own `eager`,
+   * else the driver's `static defaultEager`. A driver whose connections should open at start in
+   * some setups (DuckDB in memory) overrides it.
+   */
+  protected eagerOf(options: O): boolean {
+    return options.eager ?? (this.constructor as { defaultEager?: boolean }).defaultEager === true;
   }
 
   /**
@@ -395,8 +443,8 @@ export abstract class ColumnarBase<
         'The native client exists once the connection is open',
         {
           database: this.name,
-          hint: 'The library client is created when ColumnarHost opens the connection at bootstrap; before that there is none.',
-          fix: `Read .native of the "${this.name}" connection in a method that runs after bootstrap (a request handler, an @OnBootstrap of your own), never in a constructor or at import time.\nCheck .isConnected first when it may run earlier.`,
+          hint: 'The library client is created when the connection opens: on its first call, or at bootstrap (ColumnarHost) for an eager one; before that there is none.',
+          fix: `Await connect() of the "${this.name}" connection before reading .native, read it after a call on it, or open it at start with .configure({ eager: true }) (COLUMNAR_<DRIVER>_EAGER=true, COLUMNAR_EAGER=true).\nCheck .isConnected first when it may run earlier.`,
         },
       );
     }
@@ -409,7 +457,9 @@ export abstract class ColumnarBase<
   }
 
   /**
-   * Opens the connection; the lifecycle calls it at bootstrap. Does nothing when it is open.
+   * Opens the connection: `ColumnarHost` calls it at bootstrap for an eager connection, else its
+   * first call does, after the config is loaded. Does nothing when it is open; a second call while
+   * one is in flight shares it.
    * @throws {ColumnarUnavailableError} and the other error classes, mapped from the library's error.
    */
   async connect(): Promise<void> {
@@ -486,8 +536,8 @@ export abstract class ColumnarBase<
 
   /**
    * Runs one statement with its parameters and waits for its result.
-   * @throws {ColumnarUnavailableError} when the connection is not open, and the other error
-   * classes, mapped from the library's error.
+   * @throws {ColumnarUnavailableError} when the connection cannot open (it opens on its first
+   * call) or is closed, and the other error classes, mapped from the library's error.
    * @throws {DeveloperError} `leyyo.columnar.no-params` when the database takes no parameters.
    */
   async execute<R = Record<string, unknown>>(
@@ -501,8 +551,8 @@ export abstract class ColumnarBase<
 
   /**
    * Loads rows into a table in one go, the bulk path of the database; nothing for no rows.
-   * @throws {ColumnarUnavailableError} when the connection is not open, and the other error
-   * classes, mapped from the library's error.
+   * @throws {ColumnarUnavailableError} when the connection cannot open (it opens on its first
+   * call) or is closed, and the other error classes, mapped from the library's error.
    * @throws {DeveloperError} `leyyo.columnar.no-insert` when the database loads rows only through
    * its own ingestion, `leyyo.columnar.invalid-table` for a table name that does not match
    * `tableNamePattern`.
@@ -513,8 +563,8 @@ export abstract class ColumnarBase<
 
   /**
    * The health check of the database: runs `pingSql`, measured as `ping`, not as `execute`.
-   * @throws {ColumnarUnavailableError} when the connection is not open, and the other error
-   * classes, mapped from the library's error.
+   * @throws {ColumnarUnavailableError} when the connection cannot open (it opens on its first
+   * call) or is closed, and the other error classes, mapped from the library's error.
    */
   async ping(): Promise<void> {
     await this._measureOperation('ping', () =>
@@ -532,8 +582,8 @@ export abstract class ColumnarBase<
    * @throws {DeveloperError} `leyyo.columnar.invalid-record-key`,
    * `leyyo.columnar.no-compare-and-set` for a database that cannot write a record atomically
    * (Druid, Pinot).
-   * @throws {ColumnarUnavailableError} when the connection is not open, and the other error
-   * classes, mapped from the library's error.
+   * @throws {ColumnarUnavailableError} when the connection cannot open (it opens on its first
+   * call) or is closed, and the other error classes, mapped from the library's error.
    */
   getRecord(key: string): Promise<string | undefined> {
     return this._measureOperation('get-record', async () => {
@@ -555,8 +605,8 @@ export abstract class ColumnarBase<
    * @returns Whether it was written.
    * @throws {DeveloperError} `leyyo.columnar.invalid-record-key`,
    * `leyyo.columnar.no-compare-and-set`.
-   * @throws {ColumnarUnavailableError} when the connection is not open, and the other error
-   * classes, mapped from the library's error.
+   * @throws {ColumnarUnavailableError} when the connection cannot open (it opens on its first
+   * call) or is closed, and the other error classes, mapped from the library's error.
    */
   setRecordIf(
     key: string,
@@ -755,6 +805,25 @@ export abstract class ColumnarBase<
   }
 
   /**
+   * Opens a connection left for its first call, through its entry in `connections` of
+   * `@leyyo/core` (`ensureOpen`): concurrent first calls share one open, and an optional one known
+   * to be down fails at once. Does nothing when it is open, or when no host registered it (the
+   * operation then fails with `ColumnarUnavailableError`).
+   * @throws {BaseError} what the open throws, or `ColumnarUnavailableError` once the host stopped.
+   */
+  protected async openOnFirstUse(): Promise<void> {
+    if (this._native !== undefined) {
+      return;
+    }
+    await connections.find('columnar', this.name)?.ensureOpen();
+  }
+
+  /** `COLUMNAR_EAGER`, once the config is loaded. */
+  private _areaSettings(): ColumnarConfig | undefined {
+    return config.isLoaded ? config.get(ColumnarConfig) : undefined;
+  }
+
+  /**
    * Runs an operation and measures it for `columnarMetrics`: its count by result and its duration.
    * The labels are the connection and the operation, never the statement or its values.
    */
@@ -767,6 +836,9 @@ export abstract class ColumnarBase<
     }
     const startedAt = performance.now();
     try {
+      if (op !== 'connect') {
+        await this.openOnFirstUse();
+      }
       const result = await work();
       columnarMetrics.measured(this.name, op, 'ok', (performance.now() - startedAt) / 1000);
       connection?.report();
@@ -795,7 +867,11 @@ export abstract class ColumnarBase<
     return e instanceof BaseError ? e : ColumnarDatabaseError.from(e, { database: this.name, op });
   }
 
-  /** Creates the client of the library and checks that the database answers. */
+  /**
+   * Creates the client of the library and checks that the database answers. A driver loads its
+   * library here (`await import(...)`, types with `import type`), so an application whose
+   * connection never opens never loads it.
+   */
   protected abstract open(): Promise<N>;
   /** Closes the client of the library. */
   protected abstract shut(native: N): Promise<void>;

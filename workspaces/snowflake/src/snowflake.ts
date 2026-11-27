@@ -15,13 +15,9 @@ import {
   type ColumnarSettings,
   type ColumnarHook,
 } from '@leyyo/columnar';
-import snowflake, {
-  type Bind,
-  type Binds,
-  type Column,
-  type Connection,
-  type ConnectionOptions,
-} from 'snowflake-sdk';
+// Types only: the library is loaded when the connection opens (`open`).
+import type SnowflakeSdk from 'snowflake-sdk';
+import type { Bind, Binds, Column, Connection, ConnectionOptions } from 'snowflake-sdk';
 import {
   ColumnarSnowflakeConfig,
   type ColumnarSnowflakeOptions,
@@ -58,9 +54,6 @@ export class ColumnarSnowflakeSetup extends ColumnarSetup<
   ColumnarSnowflakeOptions,
   ColumnarSnowflakeNative
 > {}
-
-// The SDK writes a log file of its own by default; its errors reach the caller, mapped.
-snowflake.configure({ logLevel: 'OFF' });
 
 /** Error codes of the Snowflake server and their classes; they win over the SQLSTATE. */
 const SERVER_CODES: Readonly<Record<string, ColumnarErrorClass>> = {
@@ -112,6 +105,21 @@ const SAFE_DIGITS = 15;
  */
 export class ColumnarSnowflake extends ColumnarBase<Connection, ColumnarSnowflakeOptions> {
   private readonly _library: ColumnarSnowflakeNative;
+  /** snowflake-sdk, loaded once per process by the first open (`_loadSdk`). */
+  private static _sdk: Promise<typeof SnowflakeSdk> | undefined;
+
+  /**
+   * Loads snowflake-sdk once; concurrent first opens share one load. The SDK writes a log file of
+   * its own by default, so its log is turned off once, at the load: its errors reach the caller,
+   * mapped.
+   */
+  private static _loadSdk(): Promise<typeof SnowflakeSdk> {
+    ColumnarSnowflake._sdk ??= import('snowflake-sdk').then((m) => {
+      m.default.configure({ logLevel: 'OFF' });
+      return m.default;
+    });
+    return ColumnarSnowflake._sdk;
+  }
 
   /** The setup of a Snowflake connection. */
   static create(name?: string): ColumnarSnowflakeSetup {
@@ -132,8 +140,12 @@ export class ColumnarSnowflake extends ColumnarBase<Connection, ColumnarSnowflak
     this._library = library ?? {};
   }
 
-  /** Creates the connection and checks it; the options win over `.native(...)`. */
+  /**
+   * Loads snowflake-sdk (an application whose connection never opens never loads it), creates the
+   * connection and checks it; the options win over `.native(...)`.
+   */
   protected async open(): Promise<Connection> {
+    const snowflake = await ColumnarSnowflake._loadSdk();
     const connection = snowflake.createConnection(this._connectionOptions());
     await this._connect(connection);
     try {

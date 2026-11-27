@@ -1,12 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { closing, DeveloperError, type HookSet, logger } from '@leyyo/core';
-import {
-  ClickHouseError,
-  ClickHouseLogLevel,
-  createClient,
-  type ClickHouseClient,
-  type ClickHouseClientConfigOptions,
-  type ClickHouseSettings,
+// Types only: the library is loaded when the connection opens (`open`).
+import type * as ClickhouseApi from '@clickhouse/client';
+import type {
+  ClickHouseClient,
+  ClickHouseClientConfigOptions,
+  ClickHouseSettings,
 } from '@clickhouse/client';
 import {
   ColumnarAuthenticationError,
@@ -51,6 +50,9 @@ export class ColumnarClickhouseSetup extends ColumnarSetup<
 > {}
 
 const log = logger.named('leyyo.columnar.ColumnarClickhouse');
+
+/** The class name of the errors the ClickHouse server sends, in `@clickhouse/client`. */
+const CLICKHOUSE_ERROR = 'ClickHouseError';
 
 /** The keys of the client's options that the options of the connection set. */
 const OWN_KEYS = ['url', 'username', 'password', 'database'] as const;
@@ -148,9 +150,13 @@ export class ColumnarClickhouse extends ColumnarBase<ClickHouseClient, ColumnarC
     this._library = library ?? {};
   }
 
-  /** Creates the client and checks the credentials; the options win over `.native(...)`. */
+  /**
+   * Loads `@clickhouse/client` (an application whose connection never opens never loads it),
+   * creates the client and checks the credentials; the options win over `.native(...)`.
+   */
   protected async open(): Promise<ClickHouseClient> {
-    const client = createClient(this._clientConfig());
+    const api = await import('@clickhouse/client');
+    const client = api.createClient(this._clientConfig(api));
     try {
       // A query, not a ping: the ping endpoint answers without checking the credentials.
       await client.command({ query: 'SELECT 1' });
@@ -331,11 +337,7 @@ export class ColumnarClickhouse extends ColumnarBase<ClickHouseClient, ColumnarC
     try {
       return await call();
     } catch (e) {
-      if (
-        e instanceof Error &&
-        !(e instanceof ClickHouseError) &&
-        TIMEOUT_MESSAGE.test(e.message)
-      ) {
+      if (e instanceof Error && !this._isClickhouseError(e) && TIMEOUT_MESSAGE.test(e.message)) {
         void this._kill(native, queryId);
       }
       throw e;
@@ -360,8 +362,29 @@ export class ColumnarClickhouse extends ColumnarBase<ClickHouseClient, ColumnarC
     }
   }
 
+  /**
+   * Whether `e` is a `ClickHouseError` of `@clickhouse/client` (an error the server sent), matched
+   * by the name of its class along its prototypes, so the library need not be loaded to map an
+   * error (it is loaded on open).
+   */
+  private _isClickhouseError(e: unknown): e is ClickhouseApi.ClickHouseError {
+    if (!(e instanceof Error) || typeof (e as { code?: unknown }).code !== 'string') {
+      return false;
+    }
+    for (
+      let proto: unknown = Object.getPrototypeOf(e);
+      proto !== null && proto !== Error.prototype;
+      proto = Object.getPrototypeOf(proto)
+    ) {
+      if ((proto as { constructor?: { name?: unknown } }).constructor?.name === CLICKHOUSE_ERROR) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   protected errorClassOf(e: unknown): ColumnarErrorClass | undefined {
-    if (e instanceof ClickHouseError) {
+    if (this._isClickhouseError(e)) {
       return CODES[e.code];
     }
     const code = this._codeOf(e);
@@ -384,7 +407,7 @@ export class ColumnarClickhouse extends ColumnarBase<ClickHouseClient, ColumnarC
    * over it. By default 64-bit integers come back as strings, so no digit is lost, and the client
    * logs nothing: its errors reach the caller, mapped.
    */
-  private _clientConfig(): ClickHouseClientConfigOptions {
+  private _clientConfig(api: typeof ClickhouseApi): ClickHouseClientConfigOptions {
     const { url, user, password, database, queryTimeoutMs: given } = this.resolved();
     const own = this._library;
     this.warnOverridden(own, OWN_KEYS);
@@ -393,7 +416,7 @@ export class ColumnarClickhouse extends ColumnarBase<ClickHouseClient, ColumnarC
       ...own.clickhouse_settings,
     } satisfies ClickHouseSettings;
     const config: ClickHouseClientConfigOptions = {
-      log: { level: ClickHouseLogLevel.OFF },
+      log: { level: api.ClickHouseLogLevel.OFF },
       ...own,
       url,
       ...(user === undefined ? {} : { username: user }),

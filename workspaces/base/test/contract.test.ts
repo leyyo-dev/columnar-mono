@@ -13,7 +13,9 @@ dataSourceContractSuite(8, {
   area: 'columnar',
   tech: 'fake',
   pool: columnars,
-  setup: (name) => FakeDatabase.create(name).configure({}),
+  // The contract opens every connection at bootstrap: eager, as before connections opened on their
+  // first call (broker-308); the lazy open is covered by columnar-t223 and the tests after it.
+  setup: (name) => FakeDatabase.create(name).configure({ eager: true }),
   bare: (name) => FakeDatabase.create(name),
   host: () => new ColumnarHost(),
   operate: (db) => db.execute('SELECT 1'),

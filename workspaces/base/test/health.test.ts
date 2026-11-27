@@ -27,7 +27,7 @@ describe('health checks', () => {
   });
   test('[columnar-t73] refused credentials, a timeout or a limit fail that statement only; the connection stays up', async () => {
     config.load({ sources: [testTool.source()] });
-    const cache = FakeDatabase.create('cache').configure({}).optional().attach();
+    const cache = FakeDatabase.create('cache').configure({ eager: true }).optional().attach();
     const host = new ColumnarHost();
     await host.connect();
     onTestFinished(() => host.close());

@@ -12,8 +12,11 @@ CLI (`npm i -g @leyyo/cli-runner`); nothing a CI runs needs it.
 - `@leyyo/core` comes from the registry (leyyo/common-mono publishes it). It is a peer dependency
   of every package, and a dev dependency for its own tests.
 - `@leyyo/columnar` is a peer dependency of every driver, linked with `"*"` as a dev dependency.
-- The library of a driver is installed by that driver only and re-exported from it (`duckdb`,
-  `clickhouse`, `bigquery`, `snowflake`, `redshiftData`).
+- The library of a driver is installed by that driver only, loaded with `await import(...)` when
+  a connection opens (types with `import type`), and re-exported only from its `/sdk` entry
+  (`duckdb`, `clickhouse`, `bigquery`, `snowflake`, `databricks`, `redshiftData`), so importing a
+  driver loads no library (`dsr.3.8`). An error of a library is mapped without loading it (by its
+  class name, or once the open loaded it).
 - A driver on a library another Leyyo package already installs builds on that package instead, as
   a peer dependency: `columnar-redshift` takes `pg` from `@leyyo/sql-postgres/sdk` (with
   `await import(...)` when a connection in the PostgreSQL mode opens); `columnar-druid`
@@ -34,7 +37,12 @@ standard TC39 decorators, `@leyyo/core` imported first.
   driver `Columnar{Driver}` extends `ColumnarBase`, its setup `ColumnarSetup` (`.configure(...)`,
   `.native(...)`, `.attach()`); its config `Columnar{Driver}Config` (`COLUMNAR_{DRIVER}_*`) is on
   demand. `.attach()` adds the connection to the pool (`columnars.get(name)`, `main` by default,
-  `@InjectColumnar`), and `ColumnarHost` opens and closes them with the lifecycle.
+  `@InjectColumnar`), and `ColumnarHost` reads every config at bootstrap and registers the
+  connections with `connections` of `@leyyo/core`: a columnar database is `outbound`
+  (`static direction`), so a connection opens on its first call (`openOnFirstUse` in the base), at
+  bootstrap only when eager (`eager`, `COLUMNAR_{DRIVER}_EAGER`, `COLUMNAR_EAGER`, which wins;
+  DuckDB in memory is eager by default through `eagerOf`). Tests that need an open at bootstrap
+  (the contract suite) configure `eager: true`.
 - A driver reads its options (`this.resolved()`, `this.queryTimeoutMs`) when it opens, never in
   its constructor: a config is read at bootstrap, after the load.
 - The fields of a config class that say where and as whom a driver connects (URLs, hosts, files,

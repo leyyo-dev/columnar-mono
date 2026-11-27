@@ -11,6 +11,7 @@ export {
   type ColumnarResult,
   type ColumnarRow,
 } from './base.ts';
+export { COLUMNAR_CONFIG, ColumnarConfig } from './config/columnar.config.ts';
 export { ColumnarAuthenticationError } from './errors/columnar-authentication.error.ts';
 export { ColumnarConflictError } from './errors/columnar-conflict.error.ts';
 export { ColumnarDatabaseError } from './errors/columnar-database.error.ts';

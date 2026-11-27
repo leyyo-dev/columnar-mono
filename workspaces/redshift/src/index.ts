@@ -15,5 +15,3 @@ export {
   type RedshiftPool,
   type RedshiftPoolConfig,
 } from './redshift.ts';
-// The only client of the Redshift Data API of the process; pg comes from @leyyo/sql-postgres.
-export * as redshiftData from '@aws-sdk/client-redshift-data';

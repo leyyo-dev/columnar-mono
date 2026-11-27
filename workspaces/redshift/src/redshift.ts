@@ -1,13 +1,10 @@
-import {
-  BatchExecuteStatementCommand,
-  CancelStatementCommand,
-  DescribeStatementCommand,
-  ExecuteStatementCommand,
-  GetStatementResultCommand,
+// Types only: the library is loaded when a connection of the Data API opens (`open`).
+import type * as RedshiftDataApi from '@aws-sdk/client-redshift-data';
+import type {
+  Field,
   RedshiftDataClient,
-  type Field,
-  type RedshiftDataClientConfig,
-  type SqlParameter,
+  RedshiftDataClientConfig,
+  SqlParameter,
 } from '@aws-sdk/client-redshift-data';
 import { DeveloperError, logger, type BaseError, type HookSet } from '@leyyo/core';
 import {
@@ -206,6 +203,8 @@ interface StatementFailure {
  */
 export class ColumnarRedshift extends ColumnarBase<RedshiftNative, ColumnarRedshiftOptions> {
   private readonly _library: ColumnarRedshiftNative;
+  /** The Data API client library, loaded by `open` in the `data-api` mode. */
+  private _dataApi: typeof RedshiftDataApi | undefined;
 
   /** The setup of a Redshift connection. */
   static create(name?: string): ColumnarRedshiftSetup {
@@ -226,20 +225,53 @@ export class ColumnarRedshift extends ColumnarBase<RedshiftNative, ColumnarRedsh
     this._library = library ?? {};
   }
 
+  /**
+   * Whether `native` is the client of the Data API; never before the library was loaded by `open`
+   * (a cluster connection never loads it).
+   */
+  private _isData(native: RedshiftNative): native is RedshiftDataClient {
+    return this._dataApi !== undefined && native instanceof this._dataApi.RedshiftDataClient;
+  }
+
+  /**
+   * The Data API client library, for the code that runs on an open data-api connection.
+   * @throws {DeveloperError} `leyyo.columnar.not-open` before a data-api connection opened.
+   */
+  private get _data(): typeof RedshiftDataApi {
+    if (this._dataApi === undefined) {
+      throw new DeveloperError(
+        'leyyo.columnar.not-open',
+        'The Redshift Data API client is loaded when a data-api connection opens',
+        {
+          database: this.name,
+          hint: 'The driver loads @aws-sdk/client-redshift-data when a connection in the data-api mode opens; nothing runs on the library before that.',
+          fix: `Await connect() of the "${this.name}" connection, or make a call on it, before the code that needs the library.`,
+        },
+      );
+    }
+    return this._dataApi;
+  }
+
   /** How the connection talks to the database, from its options; `cluster` when missing. */
   get mode(): ColumnarRedshiftMode {
     return this.resolved().mode ?? 'cluster';
   }
 
   /**
-   * Creates the pool or the client of the Data API and checks the database answers; the options
-   * win over `.native(...)`.
+   * Loads the library of the mode (`@aws-sdk/client-redshift-data`, or `pg` from
+   * `@leyyo/sql-postgres/sdk`; an application whose connection never opens loads neither), creates
+   * the pool or the client of the Data API and checks the database answers; the options win over
+   * `.native(...)`.
    * @throws {DeveloperError} `leyyo.columnar.redshift.data-target`,
    * `leyyo.columnar.redshift.missing-host`.
    */
   protected async open(): Promise<RedshiftNative> {
     if (this.mode === 'data-api') {
-      const client = new RedshiftDataClient(this._dataConfig());
+      // The Data API client is loaded on the first open of a data-api connection, so a cluster
+      // one never loads it.
+      const api = await import('@aws-sdk/client-redshift-data');
+      this._dataApi = api;
+      const client = new api.RedshiftDataClient(this._dataConfig());
       this._keepLongs(client);
       try {
         await this._runData(client, 'SELECT 1', undefined, 'connect');
@@ -279,7 +311,7 @@ export class ColumnarRedshift extends ColumnarBase<RedshiftNative, ColumnarRedsh
   }
 
   protected async shut(native: RedshiftNative): Promise<void> {
-    if (native instanceof RedshiftDataClient) {
+    if (this._isData(native)) {
       native.destroy();
       return;
     }
@@ -291,7 +323,7 @@ export class ColumnarRedshift extends ColumnarBase<RedshiftNative, ColumnarRedsh
     sql: string,
     params?: ColumnarParams,
   ): Promise<ColumnarResult<R>> {
-    if (native instanceof RedshiftDataClient) {
+    if (this._isData(native)) {
       if (params !== undefined && Array.isArray(params)) {
         throw new DeveloperError(
           'leyyo.columnar.redshift.positional-params',
@@ -340,7 +372,7 @@ export class ColumnarRedshift extends ColumnarBase<RedshiftNative, ColumnarRedsh
     const size = Math.max(1, Math.floor(MAX_PARAMS[this.mode] / Math.max(1, columns.length)));
     for (let start = 0; start < rows.length; start += size) {
       const chunk = rows.slice(start, start + size);
-      if (native instanceof RedshiftDataClient) {
+      if (this._isData(native)) {
         const parameters: SqlParameter[] = [];
         const values = chunk.map((r) =>
           this._valuesOf(columns, r, (v) => {
@@ -420,7 +452,7 @@ export class ColumnarRedshift extends ColumnarBase<RedshiftNative, ColumnarRedsh
 
   /** Inserts a record while its key has none, under the lock of the table; the rows inserted. */
   private async _createRecord(native: RedshiftNative, key: string, value: string): Promise<number> {
-    if (native instanceof RedshiftDataClient) {
+    if (this._isData(native)) {
       const { affected } = await this._runData(
         native,
         [RECORDS_SQL.lock, RECORDS_SQL.insertIfMissing],
@@ -463,7 +495,7 @@ export class ColumnarRedshift extends ColumnarBase<RedshiftNative, ColumnarRedsh
     sql: string,
     values: Readonly<Record<string, string>>,
   ): Promise<ColumnarResult<R>> {
-    if (native instanceof RedshiftDataClient) {
+    if (this._isData(native)) {
       return this.run<R>(native, sql, values);
     }
     const positional = this._positional(sql, values);
@@ -552,12 +584,14 @@ export class ColumnarRedshift extends ColumnarBase<RedshiftNative, ColumnarRedsh
     const isBatch = typeof sql !== 'string';
     const { Id: id } =
       typeof sql === 'string'
-        ? await native.send(new ExecuteStatementCommand({ Sql: sql, ...target }))
-        : await native.send(new BatchExecuteStatementCommand({ Sqls: [...sql], ...target }));
+        ? await native.send(new this._data.ExecuteStatementCommand({ Sql: sql, ...target }))
+        : await native.send(
+            new this._data.BatchExecuteStatementCommand({ Sqls: [...sql], ...target }),
+          );
     const started = Date.now();
     let waitMs = data.pollIntervalMs ?? 100;
     for (;;) {
-      const status = await native.send(new DescribeStatementCommand({ Id: id }));
+      const status = await native.send(new this._data.DescribeStatementCommand({ Id: id }));
       switch (status.Status) {
         case 'FINISHED':
           if (isBatch) {
@@ -603,7 +637,7 @@ export class ColumnarRedshift extends ColumnarBase<RedshiftNative, ColumnarRedsh
     const limitMs = this.cancelLimitMs;
     try {
       await native.send(
-        new CancelStatementCommand({ Id: id }),
+        new this._data.CancelStatementCommand({ Id: id }),
         limitMs === undefined ? {} : { abortSignal: AbortSignal.timeout(limitMs) },
       );
     } catch (e) {
@@ -620,7 +654,7 @@ export class ColumnarRedshift extends ColumnarBase<RedshiftNative, ColumnarRedsh
     let token: string | undefined;
     do {
       const page = await native.send(
-        new GetStatementResultCommand({
+        new this._data.GetStatementResultCommand({
           Id: id,
           ...(token === undefined ? {} : { NextToken: token }),
         }),

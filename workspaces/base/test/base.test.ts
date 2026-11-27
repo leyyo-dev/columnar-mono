@@ -66,8 +66,8 @@ describe('setup', () => {
 
 describe('host', () => {
   test('[columnar-t43] opens every connection at bootstrap and closes them at shutdown', async () => {
-    const one = FakeDatabase.create('one').configure({}).attach();
-    const two = FakeDatabase.create('two').configure({}).attach();
+    const one = FakeDatabase.create('one').configure({ eager: true }).attach();
+    const two = FakeDatabase.create('two').configure({ eager: true }).attach();
     const host = new ColumnarHost();
     await host.connect();
     testMatch.same([one.isConnected, two.isConnected], [true, true]);
@@ -78,7 +78,7 @@ describe('host', () => {
   });
 
   test('[columnar-t44] a connection that cannot open stops the bootstrap with a mapped error', async () => {
-    const db = FakeDatabase.create('broken').configure({}).attach();
+    const db = FakeDatabase.create('broken').configure({ eager: true }).attach();
     db.failOpen = fakeLibraryError('other', 'refused');
     const error = await testTool.rejectionOf(new ColumnarHost().connect());
     assert.ok(error instanceof ColumnarDatabaseError);
@@ -460,8 +460,8 @@ describe('host close', () => {
 
   test('[columnar-t70] a connection that never closes is given up after the close budget, 8 s by default, and named once', async () => {
     assert.equal(COLUMNAR_CLOSE_TIMEOUT_MS, 8000);
-    const stuck = FakeDatabase.create('stuck').configure({}).attach();
-    const other = FakeDatabase.create('other').configure({}).attach();
+    const stuck = FakeDatabase.create('stuck').configure({ eager: true }).attach();
+    const other = FakeDatabase.create('other').configure({ eager: true }).attach();
     const host = new ColumnarHost();
     await host.connect();
     stuck.shutGate = new Promise(() => undefined);
@@ -484,8 +484,8 @@ describe('host close', () => {
   });
 
   test('[columnar-t220] the HookCall of the lifecycle gives the close its budget, never NaN', async () => {
-    const stuck = FakeDatabase.create('stuck').configure({}).attach();
-    FakeDatabase.create('other').configure({}).attach();
+    const stuck = FakeDatabase.create('stuck').configure({ eager: true }).attach();
+    FakeDatabase.create('other').configure({ eager: true }).attach();
     const host = new ColumnarHost();
     await host.connect();
     stuck.shutGate = new Promise(() => undefined);

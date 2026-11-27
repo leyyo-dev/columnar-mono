@@ -1,10 +1,11 @@
 import { logger, type HookSet } from '@leyyo/core';
-import {
+// Types only: the library is loaded when the connection opens (`open`).
+import type * as DuckdbApi from '@duckdb/node-api';
+import type {
+  DuckDBAppender,
+  DuckDBConnection,
   DuckDBInstance,
-  ResultReturnType,
-  type DuckDBAppender,
-  type DuckDBConnection,
-  type DuckDBValue,
+  DuckDBValue,
 } from '@duckdb/node-api';
 import {
   ColumnarAuthenticationError,
@@ -77,6 +78,8 @@ const VALUE_MESSAGES = [/^input is not /i, /could not be found/i];
 export class ColumnarDuckdb extends ColumnarBase<DuckDBConnection, ColumnarDuckdbOptions> {
   private readonly _library: ColumnarDuckdbNative;
   private _instance: DuckDBInstance | undefined;
+  /** `@duckdb/node-api`, loaded by `open`; the code that runs on an open connection reads it. */
+  private _api: typeof DuckdbApi | undefined;
   /** The calls of the connection, one after another (`_serial`). */
   private _queue: Promise<unknown> = Promise.resolve();
 
@@ -99,13 +102,28 @@ export class ColumnarDuckdb extends ColumnarBase<DuckDBConnection, ColumnarDuckd
     this._library = library ?? {};
   }
 
-  /** Opens the database and checks it answers; `isReadOnly` of the options wins over `.native(...)`. */
+  /**
+   * Opens at start when the database is in memory (`file: ':memory:'`), the memory implementation
+   * of the base: it reads no server and no secret, so its `native` reads right after the start.
+   * Its own `eager` (`eager: false` keeps it for its first call) and `COLUMNAR_EAGER` win.
+   */
+  protected override eagerOf(options: ColumnarDuckdbOptions): boolean {
+    return options.eager ?? (options.file === ':memory:' || super.eagerOf(options));
+  }
+
+  /**
+   * Loads `@duckdb/node-api` (an application whose connection never opens never loads it, nor its
+   * native binding), opens the database and checks it answers; `isReadOnly` of the options wins
+   * over `.native(...)`.
+   */
   protected async open(): Promise<DuckDBConnection> {
     const { file, isReadOnly } = this.resolved();
     if (isReadOnly !== undefined && this._library['access_mode'] !== undefined) {
       log.warn('access_mode of .native(...) is overridden by the options', { database: this.name });
     }
-    const instance = await DuckDBInstance.create(file, {
+    const api = await import('@duckdb/node-api');
+    this._api = api;
+    const instance = await api.DuckDBInstance.create(file, {
       ...this._library,
       ...(isReadOnly === undefined ? {} : { access_mode: isReadOnly ? 'READ_ONLY' : 'READ_WRITE' }),
     });
@@ -134,6 +152,8 @@ export class ColumnarDuckdb extends ColumnarBase<DuckDBConnection, ColumnarDuckd
   ): Promise<ColumnarResult<R>> {
     const values = params as DuckDBValue[] | Record<string, DuckDBValue> | undefined;
     const reader = await this._serial(native, () => native.runAndReadAll(sql, values));
+    // Loaded by `open`, which gave the connection this runs on.
+    const { ResultReturnType } = this._api ?? (await import('@duckdb/node-api'));
     switch (reader.returnType) {
       case ResultReturnType.QUERY_RESULT:
         return { rows: reader.getRowObjectsJS().map((r) => this._textIntegers(r)) as R[] };

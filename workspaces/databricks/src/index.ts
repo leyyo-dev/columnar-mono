@@ -13,5 +13,3 @@ export {
   type DatabricksConnectionOptions,
   type DatabricksSession,
 } from './databricks.ts';
-// The only @databricks/sql of the process; applications import it from here.
-export * as databricks from '@databricks/sql';

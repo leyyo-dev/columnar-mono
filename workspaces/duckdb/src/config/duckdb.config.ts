@@ -35,4 +35,9 @@ export class ColumnarDuckdbConfig implements ColumnarDuckdbOptions {
    * limit with `0`.
    */
   @Field('leyyo.core.Integer | undefined') queryTimeoutMs: number | undefined;
+  /**
+   * `COLUMNAR_DUCKDB_EAGER`: the connection opens at start; when missing, on for a database in
+   * memory (`:memory:`), else off (it opens on its first call). `COLUMNAR_EAGER` wins over it.
+   */
+  @Field('boolean | undefined') eager: boolean | undefined;
 }

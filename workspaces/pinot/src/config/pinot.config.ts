@@ -68,4 +68,9 @@ export class ColumnarPinotConfig implements ColumnarPinotConf {
    * with `ColumnarQueryError`; 64 MiB when missing, no limit with `0`.
    */
   @Field('leyyo.core.Integer | undefined') maxResponseBytes: number | undefined;
+  /**
+   * `COLUMNAR_PINOT_EAGER`: the connection opens at start; off when missing (it opens on its first
+   * call). `COLUMNAR_EAGER` wins over it.
+   */
+  @Field('boolean | undefined') eager: boolean | undefined;
 }

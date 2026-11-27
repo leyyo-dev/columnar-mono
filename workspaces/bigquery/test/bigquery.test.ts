@@ -13,12 +13,12 @@ import {
 } from '@leyyo/columnar';
 import { columnarSuite } from '@leyyo/columnar/testing/suite';
 import {
-  bigquery,
   COLUMNAR_BIGQUERY_CONFIG,
   ColumnarBigquery,
   ColumnarBigqueryConfig,
   type ColumnarBigqueryOptions,
 } from '@leyyo/columnar-bigquery';
+import { bigquery } from '@leyyo/columnar-bigquery/sdk';
 import { gcpCredentials } from '@leyyo/cloud-gcp';
 
 // Runs against the emulator when COLUMNAR_BIGQUERY_API_ENDPOINT is set (http://localhost:9050),

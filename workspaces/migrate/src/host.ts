@@ -9,12 +9,18 @@ const MAX_TIMER_MS = 2_147_483_647;
 
 /**
  * Applies the migrations at bootstrap when `COLUMNAR_MIGRATE_ON_START` is on: after `ColumnarHost`
- * opened the connections, before the ready stage. A run of `leyyo run` skips it. Joins the
- * application when the package is imported.
+ * registered the connections, before the ready stage. A connection with steps opens here, on the
+ * first call of its run (a connection opens on its first call otherwise); one without steps stays
+ * as it is. A run of `leyyo run` skips it. Joins the application when the package is imported.
  */
 @Injectable()
 export class ColumnarMigrateHost {
-  /** Applies the pending migrations of every attached connection, when asked to. */
+  /**
+   * Applies the pending migrations of every attached connection, when asked to; the connections
+   * with steps open for it.
+   * @throws {BaseError} the error of a connection that cannot open, or of a failing step, which
+   * stops the start.
+   */
   @OnBootstrap({ after: [ColumnarHost], timeoutMs: MAX_TIMER_MS })
   async migrate(): Promise<void> {
     if (!tasks.isTask && config.get(ColumnarMigrateConfig).onStart) {
@@ -30,7 +36,10 @@ export class ColumnarMigrateHost {
  */
 @Injectable()
 export class ColumnarSeedHost {
-  /** Applies the pending seeds of every attached connection, when asked to. */
+  /**
+   * Applies the pending seeds of every attached connection, when asked to; the connections with
+   * steps open for it.
+   */
   @OnBootstrap(migrateHooks.seedHook(() => ColumnarSeedHost, MAX_TIMER_MS))
   async seed(): Promise<void> {
     if (!tasks.isTask && config.get(ColumnarSeedConfig).onStart) {

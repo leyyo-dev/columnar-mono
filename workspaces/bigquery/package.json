@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/columnar-bigquery",
-  "version": "2.0.15",
+  "version": "2.0.16",
   "description": "The BigQuery driver of the Leyyo columnar base, on @google-cloud/bigquery",
   "keywords": [
     "leyyo",
@@ -30,6 +30,11 @@
       "@leyyo/columnar-mono": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./sdk": {
+      "@leyyo/columnar-mono": "./src/sdk.ts",
+      "types": "./dist/sdk.d.ts",
+      "default": "./dist/sdk.js"
     }
   },
   "files": [
@@ -56,13 +61,13 @@
   },
   "peerDependencies": {
     "@leyyo/cloud-gcp": "^0.1.0",
-    "@leyyo/columnar": "^2.0.0",
-    "@leyyo/core": "^2.0.0"
+    "@leyyo/columnar": "^2.0.21",
+    "@leyyo/core": "^2.0.112"
   },
   "devDependencies": {
     "@leyyo/cloud-gcp": "^0.1.0",
     "@leyyo/columnar": "*",
-    "@leyyo/core": "^2.0.0",
+    "@leyyo/core": "^2.0.112",
     "@leyyo/test": "^2.0.27"
   },
   "dependencies": {

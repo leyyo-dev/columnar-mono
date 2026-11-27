@@ -1,5 +1,6 @@
 import {
   connections,
+  type ConnectionSpec,
   logger,
   Injectable,
   type Connection,
@@ -24,32 +25,44 @@ export const COLUMNAR_CLOSE_TIMEOUT_MS = 8_000;
 // The pool with the methods the package uses itself.
 
 /**
- * Puts the columnar connections into the lifecycle: they open at bootstrap and close at shutdown.
- * Every connection gets a non-critical health check, `columnar-<name>`, through `healthChecks` of
- * `@leyyo/core`; it runs once the application plugs a health package into the core. Joins the
+ * Puts the columnar connections into the lifecycle: an eager connection (`.configure({ eager: true })`,
+ * `COLUMNAR_<DRIVER>_EAGER`, `COLUMNAR_EAGER`, DuckDB in memory by default) opens at bootstrap, any
+ * other on its first call; all close at shutdown. Every connection gets a non-critical health
+ * check, `columnar-<name>`, through `healthChecks` of `@leyyo/core` (`UP` and idle until the
+ * connection opens); it runs once the application plugs a health package into the core. Joins the
  * application when the package is imported; never call it yourself.
  */
 @Injectable()
 export class ColumnarHost {
   /**
-   * Attaches the setups left without `.attach()`, then opens every connection; a required one that
-   * fails stops the start, an optional one (`.optional()`) is tried again in the background.
+   * Attaches the setups left without `.attach()`, reads the config of every connection (a wrong
+   * config stops the start, opened or not), then opens the eager ones; any other opens on its first
+   * call (its driver loads its library then). A required one that fails stops the start, an
+   * optional one (`.optional()`) is tried again in the background.
    */
   @OnBootstrap()
   async connect(): Promise<void> {
     columnars.$leyyo.verify();
-    await Promise.all(
-      columnars.list().map((d) =>
-        connections.open({
-          area: 'columnar',
-          name: d.name,
-          open: () => d.connect(),
-          probe: () => connections.probe(d),
-          unavailable: () => new ColumnarUnavailableError({ database: d.name, op: 'down' }),
-        }),
-      ),
-    );
+    const list = columnars.list();
+    // Read and checked at start, also for a connection that opens later.
+    list.forEach((d) => d.$leyyo.options());
+    const specs = list.map((d) => this._specOf(d));
+    specs.forEach((s) => connections.register(s));
+    await Promise.all(specs.map((s) => connections.start(s)));
     this._registerChecks();
+  }
+
+  /** How `connections` opens a connection, and when (its direction, whether it is eager). */
+  private _specOf(database: ColumnarBase): ConnectionSpec {
+    return {
+      area: 'columnar',
+      name: database.name,
+      open: () => database.connect(),
+      probe: () => connections.probe(database),
+      unavailable: () => new ColumnarUnavailableError({ database: database.name, op: 'down' }),
+      direction: database.direction,
+      isEager: database.$leyyo.isEager(),
+    };
   }
 
   /**

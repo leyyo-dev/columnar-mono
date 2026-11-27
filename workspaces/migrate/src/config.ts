@@ -11,7 +11,8 @@ export const COLUMNAR_SEED_CONFIG = 'leyyo.columnar.migrate.ColumnarSeedConfig';
 export class ColumnarMigrateConfig {
   /**
    * `COLUMNAR_MIGRATE_ON_START` (`leyyo start --migrate`): applies the pending migrations of every
-   * attached columnar connection at bootstrap, once it is open and before anything serves.
+   * attached columnar connection at bootstrap, before anything serves; a connection with steps
+   * opens for it, also one that would open on its first call.
    */
   @Field('boolean') onStart = false;
 }
@@ -22,7 +23,7 @@ export class ColumnarSeedConfig {
   /**
    * `COLUMNAR_SEED_ON_START` (`leyyo start --seed`): applies the pending seeds of `DEPLOY_ENV` on
    * every attached columnar connection at the end of bootstrap, after the migrations, before anything
-   * serves.
+   * serves; a connection with steps opens for it, also one that would open on its first call.
    */
   @Field('boolean') onStart = false;
 }
