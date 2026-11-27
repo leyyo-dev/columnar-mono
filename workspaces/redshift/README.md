@@ -34,7 +34,9 @@
 
 The Amazon Redshift driver of `@leyyo/columnar`, in two modes: over the PostgreSQL protocol with
 the `pg` of `@leyyo/sql-postgres` (a peer dependency, so the process keeps one `pg`), or through
-the Redshift Data API (`@aws-sdk/client-redshift-data`, re-exported as `redshiftData`).
+the Redshift Data API (`@aws-sdk/client-redshift-data`, re-exported as `redshiftData`). `pg` comes
+from `@leyyo/sql-postgres/sdk` and is loaded when a connection in the PostgreSQL mode opens, so a
+process whose connections all use the Data API never loads it.
 
 ```ts
 import { COLUMNAR_REDSHIFT_CONFIG, ColumnarRedshift } from '@leyyo/columnar-redshift';

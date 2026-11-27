@@ -15,7 +15,8 @@ CLI (`npm i -g @leyyo/cli-runner`); nothing a CI runs needs it.
 - The library of a driver is installed by that driver only and re-exported from it (`duckdb`,
   `clickhouse`, `bigquery`, `snowflake`, `redshiftData`).
 - A driver on a library another Leyyo package already installs builds on that package instead, as
-  a peer dependency: `columnar-redshift` takes `pg` from `@leyyo/sql-postgres`; `columnar-druid`
+  a peer dependency: `columnar-redshift` takes `pg` from `@leyyo/sql-postgres/sdk` (with
+  `await import(...)` when a connection in the PostgreSQL mode opens); `columnar-druid`
   and `columnar-pinot` send HTTP through `@leyyo/http`.
 - No package reads environment variables itself: a driver's config (`COLUMNAR_{DRIVER}_*`) is read
   only when an application configures a connection with it.

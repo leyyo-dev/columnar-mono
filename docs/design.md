@@ -49,17 +49,17 @@ and its methods differ, so it gets a base of its own (decided 2026-11-07).
 
 ## 3. Packages
 
-| Folder                  | Package                      | Library                                                               | Runs                    |
-| ----------------------- | ---------------------------- | --------------------------------------------------------------------- | ----------------------- |
-| `workspaces/base`       | `@leyyo/columnar`            | none                                                                  |                         |
-| `workspaces/duckdb`     | `@leyyo/columnar-duckdb`     | `@duckdb/node-api`                                                    | in process, file/memory |
-| `workspaces/clickhouse` | `@leyyo/columnar-clickhouse` | `@clickhouse/client`                                                  | server, HTTP            |
-| `workspaces/bigquery`   | `@leyyo/columnar-bigquery`   | `@google-cloud/bigquery`                                              | cloud, jobs             |
-| `workspaces/snowflake`  | `@leyyo/columnar-snowflake`  | `snowflake-sdk`                                                       | cloud                   |
-| `workspaces/redshift`   | `@leyyo/columnar-redshift`   | `pg` (from `@leyyo/sql-postgres`) and `@aws-sdk/client-redshift-data` | cluster or Data API     |
-| `workspaces/databricks` | `@leyyo/columnar-databricks` | `@databricks/sql`                                                     | cloud, SQL warehouse    |
-| `workspaces/druid`      | `@leyyo/columnar-druid`      | none: Druid's SQL API over HTTP                                       | server, HTTP            |
-| `workspaces/pinot`      | `@leyyo/columnar-pinot`      | none: Pinot broker's SQL API over HTTP                                | server, HTTP            |
+| Folder                  | Package                      | Library                                                                   | Runs                    |
+| ----------------------- | ---------------------------- | ------------------------------------------------------------------------- | ----------------------- |
+| `workspaces/base`       | `@leyyo/columnar`            | none                                                                      |                         |
+| `workspaces/duckdb`     | `@leyyo/columnar-duckdb`     | `@duckdb/node-api`                                                        | in process, file/memory |
+| `workspaces/clickhouse` | `@leyyo/columnar-clickhouse` | `@clickhouse/client`                                                      | server, HTTP            |
+| `workspaces/bigquery`   | `@leyyo/columnar-bigquery`   | `@google-cloud/bigquery`                                                  | cloud, jobs             |
+| `workspaces/snowflake`  | `@leyyo/columnar-snowflake`  | `snowflake-sdk`                                                           | cloud                   |
+| `workspaces/redshift`   | `@leyyo/columnar-redshift`   | `pg` (from `@leyyo/sql-postgres/sdk`) and `@aws-sdk/client-redshift-data` | cluster or Data API     |
+| `workspaces/databricks` | `@leyyo/columnar-databricks` | `@databricks/sql`                                                         | cloud, SQL warehouse    |
+| `workspaces/druid`      | `@leyyo/columnar-druid`      | none: Druid's SQL API over HTTP                                           | server, HTTP            |
+| `workspaces/pinot`      | `@leyyo/columnar-pinot`      | none: Pinot broker's SQL API over HTTP                                    | server, HTTP            |
 
 - All `x-be-component`, `x-mr-child`. No `columnar-types` and no `columnar-contracts`: nothing
   is shared with front ends.
@@ -299,9 +299,10 @@ Taken on 2026-11-07:
 1. **Own base.** `@leyyo/columnar`, not drivers on top of `@leyyo/sql` (section 2).
 2. **Redshift.** Both the PostgreSQL protocol and the Data API, in one package.
 3. **Drivers.** DuckDB, ClickHouse, BigQuery, Snowflake, Redshift, Databricks, Druid, Pinot.
-4. **`pg` for Redshift.** `@leyyo/columnar-redshift` takes `pg` from `@leyyo/sql-postgres` (a
-   peer dependency), so the process keeps one copy of `pg`; it opens its own pool and never
-   appears in `sqls`.
+4. **`pg` for Redshift.** `@leyyo/columnar-redshift` takes `pg` from `@leyyo/sql-postgres/sdk`
+   (`@leyyo/sql-postgres` is a peer dependency), so the process keeps one copy of `pg`; it loads
+   it when a connection in the PostgreSQL mode opens (a Data API connection never loads it), opens
+   its own pool and never appears in `sqls`.
 5. **HTTP for Druid and Pinot.** Through `@leyyo/http` (`prv.6.2`), a peer dependency.
 6. **`insert` in the base.** Every driver implements it (section 7), except the two that load
    rows only through their own ingestion (decision 15).
