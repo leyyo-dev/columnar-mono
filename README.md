@@ -36,7 +36,8 @@ Errors of every library come out as the same error classes. Each workspace versi
 
 | Workspace  | Folder                  | Package                      | What it is                                                            |
 | ---------- | ----------------------- | ---------------------------- | --------------------------------------------------------------------- |
-| base       | `workspaces/base`       | `@leyyo/columnar`            | the columnar base and the shared driver tests                         |
+| base       | `workspaces/base`       | `@leyyo/columnar`            | the columnar base                                                     |
+| testing    | `workspaces/testing`    | `@leyyo/columnar-testing`    | the shared driver tests, on Vitest; a dev dependency of tests only    |
 | duckdb     | `workspaces/duckdb`     | `@leyyo/columnar-duckdb`     | the DuckDB driver, in process, on @duckdb/node-api                    |
 | clickhouse | `workspaces/clickhouse` | `@leyyo/columnar-clickhouse` | the ClickHouse driver, on @clickhouse/client                          |
 | bigquery   | `workspaces/bigquery`   | `@leyyo/columnar-bigquery`   | the BigQuery driver, on @google-cloud/bigquery                        |

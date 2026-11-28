@@ -45,6 +45,8 @@ npm install --save-dev vitest @leyyo/columnar-testing
 
 ```ts
 import { columnarSuite } from '@leyyo/columnar-testing';
+
+columnarSuite(2, { attach, dialect });
 ```
 
 It is a test package: a dev dependency of tests only, never a dependency of production code, so
@@ -52,4 +54,9 @@ an application installed with `npm ci --omit=dev` carries neither it nor Vitest.
 
 ## Exports
 
-- `columnarSuite`
+- `columnarSuite`: the behaviour every columnar driver must have; it works on a table of its own, drops it and closes the connection at the end.
+
+Types:
+
+- `ColumnarSuiteTarget`: what the suite runs on.
+- `ColumnarSuiteDialect`: the statements of the suite in the database's own dialect.
