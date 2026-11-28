@@ -32,7 +32,7 @@ import {
 import { redshiftData } from '@leyyo/columnar-redshift/sdk';
 
 // The cluster suite runs when COLUMNAR_REDSHIFT_HOST is set, with _PORT, _DATABASE, _USER,
-// _PASSWORD and _SSL (locally the PostgreSQL container my-postgres). The Data API suite runs when
+// _PASSWORD and _SSL (locally the PostgreSQL container ly-postgres). The Data API suite runs when
 // COLUMNAR_REDSHIFT_WORKGROUP_NAME or _CLUSTER_IDENTIFIER is set, with _DATABASE, _SECRET_ARN or
 // _DB_USER, _REGION and the AWS credentials of the environment; the mode follows from the keys.
 // Skipped otherwise.

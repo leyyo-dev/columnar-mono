@@ -279,8 +279,8 @@ One class per kind (`err.1.2`), in `@leyyo/columnar`, extending the base classes
   `execute`, `insert`, the error classes.
 - DuckDB runs it always, in memory.
 - Every driver's server tests read its own keys (`dsr.7.1`, listed in `CONTRIBUTING.md`) and are
-  skipped without them. Local containers of the Docker catalog: `my-clickhouse`,
-  `my-bigquery-emulator`, `my-pinot`, and `my-postgres` for Redshift's cluster mode; Druid needs a
+  skipped without them. Local containers of the leyyo catalog: `ly-clickhouse`,
+  `ly-bigquery-emulator`, `ly-pinot`, and `ly-postgres` for Redshift's cluster mode; Druid needs a
   compose setup of its own.
 - Cloud only, run when their account is set: BigQuery (without an endpoint, Application Default
   Credentials), Snowflake, Redshift's Data API, Databricks. Their error mapping and statement

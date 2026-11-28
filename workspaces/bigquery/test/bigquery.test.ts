@@ -21,10 +21,10 @@ import {
 import { bigquery } from '@leyyo/columnar-bigquery/sdk';
 import { gcpCredentials } from '@leyyo/cloud-gcp';
 
-// Runs against the emulator when COLUMNAR_BIGQUERY_API_ENDPOINT is set (http://localhost:9050),
-// with _PROJECT_ID and _DATASET (`leyyo` and `suite` when missing), or against BigQuery when
-// COLUMNAR_BIGQUERY_PROJECT_ID and _DATASET are set without an endpoint (Application Default
-// Credentials); skipped otherwise.
+// Runs against the emulator when COLUMNAR_BIGQUERY_API_ENDPOINT is set
+// (ly-bigquery-emulator: http://localhost:39050), with _PROJECT_ID and _DATASET (`leyyo` and
+// `suite` when missing), or against BigQuery when COLUMNAR_BIGQUERY_PROJECT_ID and _DATASET are
+// set without an endpoint (Application Default Credentials); skipped otherwise.
 const env = testTool.envOf('COLUMNAR_BIGQUERY');
 const emulator = env['apiEndpoint'];
 const project = env['projectId'];

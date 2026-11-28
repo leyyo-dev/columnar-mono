@@ -30,8 +30,9 @@ import {
   type ColumnarClickhouseOptions,
 } from '@leyyo/columnar-clickhouse';
 
-// Runs against a real server when COLUMNAR_CLICKHOUSE_URL is set (http://localhost:8123), with
-// _USER, _PASSWORD and _DATABASE as the server needs; skipped otherwise.
+// Runs against a real server when COLUMNAR_CLICKHOUSE_URL is set (ly-clickhouse:
+// http://localhost:38123), with _USER, _PASSWORD and _DATABASE as the server needs; skipped
+// otherwise.
 const env = testTool.envOf('COLUMNAR_CLICKHOUSE');
 const url = env['url'];
 const options: ColumnarClickhouseOptions = {

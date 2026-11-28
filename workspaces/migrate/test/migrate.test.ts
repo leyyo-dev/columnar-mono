@@ -187,7 +187,7 @@ describe('SQL files', () => {
   });
 });
 
-// The server test runs when COLUMNAR_CLICKHOUSE_URL is set (my-clickhouse, http://localhost:8123).
+// The server test runs when COLUMNAR_CLICKHOUSE_URL is set (ly-clickhouse, http://localhost:38123).
 const clickhouse = testTool.envOf('COLUMNAR_CLICKHOUSE');
 
 describe.skipIf(clickhouse['url'] === undefined)('ClickHouse', () => {

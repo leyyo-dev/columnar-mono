@@ -103,17 +103,17 @@ standard TC39 decorators, `@leyyo/core` imported first.
   suite come from `testTool` of `@leyyo/core/testing`.
 - Every driver runs the shared suite of `@leyyo/columnar/testing/suite` (`columnarSuite`). DuckDB runs
   it always, in memory; the others run it when their own keys are set (`dsr.7.1`) and are skipped
-  otherwise. Their values are in the "Env" blocks of the Docker catalog:
+  otherwise. Their values are in the "Env" blocks of the leyyo catalog (`docker-compose/test-containers/README.md` of leyyo/docker-compose; start a container with `docker compose -f ~/projects/leyyo/docker-compose/test-containers/compose.yaml --profile <name> up -d`):
   | Keys                                                                                                                           | Local container               |
   | ------------------------------------------------------------------------------------------------------------------------------ | ----------------------------- |
-  | `COLUMNAR_CLICKHOUSE_URL`, `_USER`, `_PASSWORD`, `_DATABASE`                                                                   | `my-clickhouse`               |
-  | `COLUMNAR_BIGQUERY_API_ENDPOINT`, `_PROJECT_ID`, `_DATASET`                                                                    | `my-bigquery-emulator`        |
+  | `COLUMNAR_CLICKHOUSE_URL`, `_USER`, `_PASSWORD`, `_DATABASE`                                                                   | `ly-clickhouse`               |
+  | `COLUMNAR_BIGQUERY_API_ENDPOINT`, `_PROJECT_ID`, `_DATASET`                                                                    | `ly-bigquery-emulator`        |
   | `COLUMNAR_BIGQUERY_PROJECT_ID`, `_DATASET` without an endpoint: BigQuery itself, with ADC                                      | none                          |
-  | `COLUMNAR_REDSHIFT_HOST`, `_PORT`, `_DATABASE`, `_USER`, `_PASSWORD` (cluster mode)                                            | `my-postgres` (same protocol) |
+  | `COLUMNAR_REDSHIFT_HOST`, `_PORT`, `_DATABASE`, `_USER`, `_PASSWORD` (cluster mode)                                            | `ly-postgres` (same protocol) |
   | `COLUMNAR_REDSHIFT_WORKGROUP_NAME` or `_CLUSTER_IDENTIFIER`, with `_DATABASE` (Data API); AWS credentials from the environment | none                          |
   | `COLUMNAR_SNOWFLAKE_ACCOUNT`, `_USER`, `_PASSWORD`, `_WAREHOUSE`, `_DATABASE`, `_SCHEMA`, `_ROLE`                              | none                          |
   | `COLUMNAR_DATABRICKS_HOST`, `_PATH`, `_TOKEN`, `_CATALOG`, `_SCHEMA`                                                           | none                          |
-  | `COLUMNAR_PINOT_URL`; `COLUMNAR_DRUID_URL` (no shared suite: a few statements on the server's tables)                          | `my-pinot`; Druid none        |
+  | `COLUMNAR_PINOT_URL`; `COLUMNAR_DRUID_URL` (no shared suite: a few statements on the server's tables)                          | `ly-pinot`; Druid none        |
 
 ## Before committing
 
