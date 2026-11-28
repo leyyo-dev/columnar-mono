@@ -259,7 +259,7 @@ describe('hooks', () => {
     const opened: SourceOpened[] = [];
     columnars.hook({ opened: (e) => void opened.push(e) }, { digestKey: key });
     const db = ColumnarClickhouse.create()
-      .configure({ url: 'http://ch:8123', user: 'ada', password: 'Fener77!!' })
+      .configure({ url: 'http://ch:8123', user: 'ada', password: 'Foobar123!!' })
       .attach();
     await db.connect();
     await db.close();
@@ -270,8 +270,8 @@ describe('hooks', () => {
       given: 'options',
       fields: { url: 'http://ch:8123', user: 'ada' },
     });
-    testMatch.same(opened[0]?.fields['password'], sourceHookTool.digest('Fener77!!', key));
-    assert.ok(!JSON.stringify(opened).includes('Fener77'));
+    testMatch.same(opened[0]?.fields['password'], sourceHookTool.digest('Foobar123!!', key));
+    assert.ok(!JSON.stringify(opened).includes('Foobar123'));
   });
 });
 
