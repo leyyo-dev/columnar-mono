@@ -1,12 +1,13 @@
 {
   "name": "@leyyo/columnar",
-  "version": "2.0.24",
+  "version": "2.0.25",
   "description": "The columnar base of the Leyyo platform for Node.js: named connections, one execute, one insert, one set of errors and the shared driver tests",
   "keywords": [
     "leyyo",
     "columnar",
     "database",
     "analytics",
+    "stable",
     "typescript",
     "x-be-component",
     "x-mr-child"

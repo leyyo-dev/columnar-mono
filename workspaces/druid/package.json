@@ -1,12 +1,13 @@
 {
   "name": "@leyyo/columnar-druid",
-  "version": "2.0.14",
+  "version": "2.0.15",
   "description": "The Apache Druid driver of the Leyyo columnar base, over its SQL API through @leyyo/http",
   "keywords": [
     "leyyo",
     "columnar",
     "database",
     "druid",
+    "experimental",
     "typescript",
     "x-be-component",
     "x-mr-child"

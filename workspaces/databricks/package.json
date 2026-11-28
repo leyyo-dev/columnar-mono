@@ -1,12 +1,13 @@
 {
   "name": "@leyyo/columnar-databricks",
-  "version": "2.0.16",
+  "version": "2.0.17",
   "description": "The Databricks SQL driver of the Leyyo columnar base, on @databricks/sql",
   "keywords": [
     "leyyo",
     "columnar",
     "database",
     "databricks",
+    "experimental",
     "typescript",
     "x-be-component",
     "x-mr-child"

@@ -1,12 +1,13 @@
 {
   "name": "@leyyo/columnar-pinot",
-  "version": "2.0.13",
+  "version": "2.0.14",
   "description": "The Apache Pinot driver of the Leyyo columnar base, over its broker SQL API through @leyyo/http",
   "keywords": [
     "leyyo",
     "columnar",
     "database",
     "pinot",
+    "experimental",
     "typescript",
     "x-be-component",
     "x-mr-child"

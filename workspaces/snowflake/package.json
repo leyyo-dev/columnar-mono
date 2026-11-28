@@ -1,12 +1,13 @@
 {
   "name": "@leyyo/columnar-snowflake",
-  "version": "2.0.14",
+  "version": "2.0.15",
   "description": "The Snowflake driver of the Leyyo columnar base, on snowflake-sdk",
   "keywords": [
     "leyyo",
     "columnar",
     "database",
     "snowflake",
+    "experimental",
     "typescript",
     "x-be-component",
     "x-mr-child"

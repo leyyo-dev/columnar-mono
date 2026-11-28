@@ -1,12 +1,13 @@
 {
   "name": "@leyyo/columnar-redshift",
-  "version": "2.0.19",
+  "version": "2.0.20",
   "description": "The Redshift driver of the Leyyo columnar base: the PostgreSQL protocol through @leyyo/sql-postgres, or the Redshift Data API",
   "keywords": [
     "leyyo",
     "columnar",
     "database",
     "redshift",
+    "experimental",
     "typescript",
     "x-be-component",
     "x-mr-child"

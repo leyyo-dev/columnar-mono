@@ -1,12 +1,13 @@
 {
   "name": "@leyyo/columnar-clickhouse",
-  "version": "2.0.18",
+  "version": "2.0.19",
   "description": "The ClickHouse driver of the Leyyo columnar base, on @clickhouse/client",
   "keywords": [
     "leyyo",
     "columnar",
     "database",
     "clickhouse",
+    "experimental",
     "typescript",
     "x-be-component",
     "x-mr-child"
