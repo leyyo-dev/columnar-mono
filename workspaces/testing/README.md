@@ -1,0 +1,55 @@
+<!-- prettier-ignore-start -->
+<!-- banner:start -->
+```text
+                    ░██
+                    ░██
+ ░███████  ░███████ ░██░██    ░██░█████████████ ░████████  ░██████  ░██░████
+░██    ░██░██    ░██░██░██    ░██░██   ░██   ░██░██    ░██      ░██ ░███
+░██       ░██    ░██░██░██    ░██░██   ░██   ░██░██    ░██ ░███████ ░██
+░██    ░██░██    ░██░██░██   ░███░██   ░██   ░██░██    ░██░██   ░██ ░██
+ ░███████  ░███████ ░██ ░█████░██░██   ░██   ░██░██    ░██ ░█████░██░██
+
+   ░██                        ░██   ░██
+   ░██                        ░██
+░████████░███████  ░███████░████████░██░████████  ░████████
+   ░██  ░██    ░██░██         ░██   ░██░██    ░██░██    ░██
+   ░██  ░█████████ ░███████   ░██   ░██░██    ░██░██    ░██
+   ░██  ░██              ░██  ░██   ░██░██    ░██░██   ░███
+    ░████░███████  ░███████    ░████░██░██    ░██ ░█████░██
+                                                        ░██
+                                                  ░███████
+```
+<!-- banner:end -->
+<!-- prettier-ignore-end -->
+
+🟩 leyyo
+🟩 columnar
+🟩 testing
+🟩 stable
+
+🟦 typescript
+
+🟥 x-be-component
+🟥 x-mr-child
+
+Stability: stable — follows semantic versioning from 1.0.
+
+# @leyyo/columnar-testing
+
+The shared tests of the columnar packages, on Vitest: every package built on `@leyyo/columnar` runs
+them from its own test file against its own connection, so all of them keep the same behaviour.
+
+```bash
+npm install --save-dev vitest @leyyo/columnar-testing
+```
+
+```ts
+import { columnarSuite } from '@leyyo/columnar-testing';
+```
+
+It is a test package: a dev dependency of tests only, never a dependency of production code, so
+an application installed with `npm ci --omit=dev` carries neither it nor Vitest.
+
+## Exports
+
+- `columnarSuite`

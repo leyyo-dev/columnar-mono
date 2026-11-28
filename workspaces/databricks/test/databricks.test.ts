@@ -15,7 +15,7 @@ import {
   type ColumnarResult,
   type ColumnarRow,
 } from '@leyyo/columnar';
-import { columnarSuite } from '@leyyo/columnar/testing/suite';
+import { columnarSuite } from '@leyyo/columnar-testing';
 import { DBSQLClient } from '@databricks/sql';
 import {
   COLUMNAR_DATABRICKS_CONFIG,

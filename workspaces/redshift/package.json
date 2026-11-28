@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/columnar-redshift",
-  "version": "2.0.20",
+  "version": "2.0.21",
   "description": "The Redshift driver of the Leyyo columnar base: the PostgreSQL protocol through @leyyo/sql-postgres, or the Redshift Data API",
   "keywords": [
     "leyyo",
@@ -70,6 +70,7 @@
   "devDependencies": {
     "@leyyo/cloud-aws": "^0.1.0",
     "@leyyo/columnar": "*",
+    "@leyyo/columnar-testing": "*",
     "@leyyo/core": "^2.0.112",
     "@leyyo/sql": "^2.0.0",
     "@leyyo/sql-postgres": "^2.0.16",

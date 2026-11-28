@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/columnar",
-  "version": "2.0.25",
+  "version": "2.0.26",
   "description": "The columnar base of the Leyyo platform for Node.js: named connections, one execute, one insert, one set of errors and the shared driver tests",
   "keywords": [
     "leyyo",
@@ -31,11 +31,6 @@
       "@leyyo/columnar-mono": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
-    },
-    "./testing/suite": {
-      "@leyyo/columnar-mono": "./src/testing/suite/index.ts",
-      "types": "./dist/testing/suite/index.d.ts",
-      "default": "./dist/testing/suite/index.js"
     }
   },
   "files": [
@@ -61,18 +56,12 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^2.0.128",
-    "vitest": "^5.0.0"
+    "@leyyo/core": "^2.0.128"
   },
   "devDependencies": {
     "@leyyo/core": "^2.0.128",
     "@leyyo/test": "^2.0.27",
     "@leyyo/http": "^2.0.0",
     "@leyyo/server": "^2.0.0"
-  },
-  "peerDependenciesMeta": {
-    "vitest": {
-      "optional": true
-    }
   }
 }

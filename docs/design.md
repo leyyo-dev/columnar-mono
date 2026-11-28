@@ -275,7 +275,7 @@ One class per kind (`err.1.2`), in `@leyyo/columnar`, extending the base classes
 
 ## 9. Tests
 
-- `@leyyo/columnar/testing/suite` ships the shared suite (`columnarSuite`): setup checks, the pool,
+- `@leyyo/columnar-testing` ships the shared suite (`columnarSuite`): setup checks, the pool,
   `execute`, `insert`, the error classes.
 - DuckDB runs it always, in memory.
 - Every driver's server tests read its own keys (`dsr.7.1`, listed in `CONTRIBUTING.md`) and are
