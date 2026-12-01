@@ -1,4 +1,5 @@
 import './guard.ts';
+import './literals.ts';
 
 export {
   COLUMNAR_DEFAULT_NAME,
@@ -11,6 +12,10 @@ export {
   type ColumnarResult,
   type ColumnarRow,
 } from './base.ts';
+export {
+  ColumnarConnectionScopeItems,
+  type ColumnarConnectionScope,
+} from './columnar-connection-scope.ts';
 export { COLUMNAR_CONFIG, ColumnarConfig } from './config/columnar.config.ts';
 export { ColumnarAuthenticationError } from './errors/columnar-authentication.error.ts';
 export { ColumnarConflictError } from './errors/columnar-conflict.error.ts';

@@ -22,6 +22,7 @@ import { ColumnarConfig } from './config/columnar.config.ts';
 import { columnarHooks, type ColumnarHook } from './hooks.ts';
 import { columnarMetrics, type ColumnarOperation } from './metrics.ts';
 import { columnarLimits } from './limits.ts';
+import type { ColumnarConnectionScope } from './columnar-connection-scope.ts';
 
 /** One of the error classes of the package; a driver maps the errors of its library to them. */
 export type ColumnarErrorClass =
@@ -110,6 +111,15 @@ export interface ColumnarOptions {
    * wins over it.
    */
   readonly eager?: boolean | undefined;
+  /**
+   * How long the client of the connection lives: `process` (default), one client for the process;
+   * `request`, one client per request, only on a driver that runs per request
+   * (`connectionScopes`), else a developer error (`leyyo.columnar.unsupported-scope`). Given in
+   * code only: no driver config reads it, as it follows the runtime, not the deployment.
+   * It never opens at start: with `eager: true` or `COLUMNAR_EAGER=true` the request scope is a
+   * developer error (`leyyo.columnar.eager-request`).
+   */
+  readonly connectionScope?: ColumnarConnectionScope | undefined;
 }
 
 /**
@@ -129,12 +139,15 @@ export interface ColumnarBaseLeyyo<O> {
   readonly library: unknown;
   /**
    * Whether the connection opens at start: `COLUMNAR_EAGER`, else its own `eager`, else the
-   * driver's default (`defaultEager`, `eagerOf`). Reads its options (after the config load).
+   * driver's default (`defaultEager`, `eagerOf`); never with the request scope. Reads its options
+   * (after the config load).
    */
   isEager(): boolean;
 }
 
 const NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
+/** The scopes of a driver that opens one client for the process. */
+const PROCESS_SCOPE: readonly ColumnarConnectionScope[] = Object.freeze(['process']);
 
 const log = logger.named('leyyo.columnar.ColumnarBase');
 
@@ -232,7 +245,8 @@ export abstract class ColumnarBase<
   /**
    * Takes the driver, the name, where the settings come from, what `.native(...)` gave and the
    * hooks `.hook(...)` gave.
-   * @throws {DeveloperError} `leyyo.columnar.invalid-name`.
+   * @throws {DeveloperError} `leyyo.columnar.invalid-name`, `leyyo.columnar.unsupported-scope`,
+   * `leyyo.columnar.eager-request`.
    */
   protected constructor(
     tech: string,
@@ -261,6 +275,7 @@ export abstract class ColumnarBase<
     // Options given in code are checked at attach; a config section checks itself at its load.
     if ('options' in settings) {
       columnarLimits.check(settings.options);
+      this._checkScope(settings.options);
     }
   }
 
@@ -272,7 +287,9 @@ export abstract class ColumnarBase<
     this._columnarLeyyo ??= {
       options: () => this.resolved(),
       library: this._columnarLibrary,
-      isEager: () => this._areaSettings()?.eager ?? this.eagerOf(this.resolved()),
+      isEager: () =>
+        !this._isPerRequest(this._areaSettings()?.eager) &&
+        (this._areaSettings()?.eager ?? this.eagerOf(this.resolved())),
     };
     return this._columnarLeyyo;
   }
@@ -294,7 +311,8 @@ export abstract class ColumnarBase<
   /**
    * The options, resolved once: those given in code, or the values of the config, read after the
    * config is loaded. Drivers read them when they open, never in their constructor.
-   * @throws {ConfigLoadError}, {DeveloperError} `leyyo.core.config.wrong-config`.
+   * @throws {ConfigLoadError}, {DeveloperError} `leyyo.core.config.wrong-config`,
+   * `leyyo.columnar.unsupported-scope`, `leyyo.columnar.eager-request`.
    */
   protected resolved(): O {
     if (this._columnarResolved === undefined) {
@@ -308,6 +326,8 @@ export abstract class ColumnarBase<
         // Checked once more after `toOptions`: a driver may turn the config's values.
         const options = this.toOptions(read.config);
         columnarLimits.check(options);
+        // Options in code were checked at attach; a driver may turn the config's values.
+        this._checkScope(options);
         this._columnarResolved = options;
       }
     }
@@ -320,6 +340,73 @@ export abstract class ColumnarBase<
    */
   protected toOptions(values: C): O {
     return values as unknown as O;
+  }
+
+  /**
+   * Refuses a `connectionScope` the driver does not run, and `eager: true` with the request scope.
+   * @throws {DeveloperError} `leyyo.columnar.unsupported-scope`, `leyyo.columnar.eager-request`.
+   */
+  private _checkScope(options: O): void {
+    const scope = this._scopeOf(options);
+    if (this.connectionScopes.includes(scope)) {
+      if (scope === 'request' && options.eager === true) {
+        this._refuseEagerRequest('eager: true');
+      }
+      return;
+    }
+    const driver = this.constructor.name;
+    throw new DeveloperError(
+      'leyyo.columnar.unsupported-scope',
+      `${driver} (${this.name}) does not run with the connection scope ${scope}`,
+      {
+        database: this.name,
+        driver,
+        scope,
+        scopes: [...this.connectionScopes],
+        hint: 'A client per request is for runtimes that forbid reusing a socket across requests (Cloudflare Workers); the drivers of Node.js open one client for the process.',
+        fix: `Leave connectionScope out of the options of ${driver} (process), or use a driver that runs per request.`,
+      },
+    );
+  }
+
+  /** The `connectionScope` of the options; `process` without it. */
+  private _scopeOf(options: O): ColumnarConnectionScope {
+    return options.connectionScope ?? 'process';
+  }
+
+  /**
+   * Whether the connection has the request scope, so nothing opens it at start: its client opens
+   * per request.
+   * @throws {DeveloperError} `leyyo.columnar.eager-request` when `COLUMNAR_EAGER` (`area`) turns it
+   * on.
+   */
+  private _isPerRequest(area: boolean | undefined): boolean {
+    if (this._scopeOf(this.resolved()) !== 'request') {
+      return false;
+    }
+    if (area === true) {
+      this._refuseEagerRequest('COLUMNAR_EAGER=true');
+    }
+    return true;
+  }
+
+  /**
+   * Refuses to open a connection with the request scope at start.
+   * @throws {DeveloperError} `leyyo.columnar.eager-request`.
+   */
+  private _refuseEagerRequest(given: string): never {
+    const driver = this.constructor.name;
+    throw new DeveloperError(
+      'leyyo.columnar.eager-request',
+      `${driver} (${this.name}) opens a client per request and cannot open at start (${given})`,
+      {
+        database: this.name,
+        driver,
+        given,
+        hint: 'With connectionScope request the client opens for each request and closes after it; at start there is no request, so the connection cannot be eager.',
+        fix: `Leave eager out of the options of the "${this.name}" connection (or set it false) and unset COLUMNAR_EAGER and COLUMNAR_<DRIVER>_EAGER, or use connectionScope process.`,
+      },
+    );
   }
 
   /** Whether `code` is an error code of a Node.js socket that could not connect or broke. */
@@ -433,7 +520,10 @@ export abstract class ColumnarBase<
     /^[A-Za-z_][A-Za-z0-9_$]*(?:\.[A-Za-z_][A-Za-z0-9_$]*){0,2}$/;
 
   /**
-   * The client of the driver's library, for what Leyyo does not offer.
+   * The client of the driver's library, for what Leyyo does not offer. With `connectionScope`
+   * `process` it is one object for the process; with `request` it may be the client of the
+   * current request only: read it where it is used, never keep it in a field or across requests
+   * (Workers refuse a socket of another request).
    * @throws {DeveloperError} `leyyo.columnar.not-open` before `connect`.
    */
   get native(): N {
@@ -449,6 +539,25 @@ export abstract class ColumnarBase<
       );
     }
     return this._native;
+  }
+
+  /**
+   * How long the client of the connection lives: `process` (default), one client opened once and
+   * shared by every call until shutdown, so `native` is the same object for every call; `request`,
+   * one client per request (an edge driver), so `native` belongs to the request that reads it and
+   * is never kept beyond it. Read from the options, so after the config is loaded for a config
+   * source.
+   */
+  get connectionScope(): ColumnarConnectionScope {
+    return this._scopeOf(this.resolved());
+  }
+
+  /**
+   * The connection scopes the driver runs: `process` only; a driver that opens a client per
+   * request adds `request`. Asked while the connection is built, so a getter, never a field.
+   */
+  protected get connectionScopes(): readonly ColumnarConnectionScope[] {
+    return PROCESS_SCOPE;
   }
 
   /** Whether the connection is open. */

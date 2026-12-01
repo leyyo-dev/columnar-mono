@@ -177,6 +177,28 @@ ColumnarBigquery.named('dwh').configure({ ...options, eager: true }); // opened 
 - After shutdown nothing opens a connection again: its calls fail with `ColumnarUnavailableError`.
 - `connection.$leyyo.isEager()` tells what the settings decided, once the config is loaded.
 
+### Connection scope
+
+`connectionScope` of the options (`ColumnarOptions`, a `ColumnarConnectionScope`) says how long the
+client lives: `process` (the default) opens it once (at bootstrap when a connection is eager, else
+on its first call) and shares it with every call until shutdown, so `native` is one object for the
+process. `request` is for runtimes that forbid reusing a socket across requests (Cloudflare
+Workers): one client per request, so `native` belongs to the request that reads it and is never
+kept in a field or across requests. `connection.connectionScope` tells the scope, once the config
+is loaded for a connection that reads its config.
+
+- It is given in code only (`.configure({ connectionScope })`): no driver config reads it, since it
+  follows the runtime, not the deployment.
+- Every driver runs `process` only today, DuckDB included. `request` on one is the developer error
+  `leyyo.columnar.unsupported-scope`, never ignored: at `.attach()` for options in code, or at start
+  when a driver turns the values of its config into options that ask for it. A driver that runs per
+  request adds `request` to its `connectionScopes`.
+- A request connection never opens at start: `eager: true` with it is the developer error
+  `leyyo.columnar.eager-request` at `.attach()`, `COLUMNAR_EAGER=true` the same at start; a
+  driver's own default eagerness (DuckDB in memory) is ignored under `request`.
+- The scope does not change when a connection opens: a `process` connection is still left for its
+  first call unless it is eager.
+
 ## Optional connections
 
 Every connection is required: an eager one that cannot open at bootstrap stops the start, and one
@@ -282,23 +304,27 @@ The error classes the package defines.
 
 The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
 
-| Code                                | Message                                                                         |
-| ----------------------------------- | ------------------------------------------------------------------------------- |
-| `leyyo.core.setup.attached`         | This columnar setup is already attached; create a new one                       |
-| `leyyo.columnar.duplicate-name`     | A columnar connection of this name is already attached                          |
-| `leyyo.columnar.invalid-name`       | A columnar connection name is kebab-case                                        |
-| `leyyo.columnar.invalid-record-key` | Invalid record key: ${key}                                                      |
-| `leyyo.columnar.missing-options`    | A columnar setup needs .configure(...) before .attach()                         |
-| `leyyo.columnar.no-compare-and-set` | ${tech} (${name}) cannot write a record atomically                              |
-| `leyyo.columnar.no-insert`          | This columnar database loads rows only through its own ingestion                |
-| `leyyo.columnar.no-params`          | This columnar database takes no parameters; write the values into the statement |
-| `leyyo.columnar.not-found`          | No columnar connection of this name                                             |
-| `leyyo.columnar.not-open`           | The native client exists once the connection is open                            |
-| `leyyo.core.setup.repeated-option`  | .${method}() can be called once on a columnar setup                             |
-| `leyyo.columnar.wrong-class`        | The columnar connection of this name is of another class                        |
+| Code                                | Message                                                                                 |
+| ----------------------------------- | --------------------------------------------------------------------------------------- |
+| `leyyo.core.setup.attached`         | This columnar setup is already attached; create a new one                               |
+| `leyyo.columnar.duplicate-name`     | A columnar connection of this name is already attached                                  |
+| `leyyo.columnar.eager-request`      | ${driver} (${this.name}) opens a client per request and cannot open at start (${given}) |
+| `leyyo.columnar.invalid-name`       | A columnar connection name is kebab-case                                                |
+| `leyyo.columnar.invalid-record-key` | Invalid record key: ${key}                                                              |
+| `leyyo.columnar.missing-options`    | A columnar setup needs .configure(...) before .attach()                                 |
+| `leyyo.columnar.no-compare-and-set` | ${tech} (${name}) cannot write a record atomically                                      |
+| `leyyo.columnar.no-insert`          | This columnar database loads rows only through its own ingestion                        |
+| `leyyo.columnar.no-params`          | This columnar database takes no parameters; write the values into the statement         |
+| `leyyo.columnar.not-found`          | No columnar connection of this name                                                     |
+| `leyyo.columnar.not-open`           | The native client exists once the connection is open                                    |
+| `leyyo.columnar.unsupported-scope`  | ${driver} (${this.name}) does not run with the connection scope ${scope}                |
+| `leyyo.core.setup.repeated-option`  | .${method}() can be called once on a columnar setup                                     |
+| `leyyo.columnar.wrong-class`        | The columnar connection of this name is of another class                                |
 
 ## Literals
 
-The package defines no literals.
+| Type                      | List                           | Values               |
+| ------------------------- | ------------------------------ | -------------------- |
+| `ColumnarConnectionScope` | `ColumnarConnectionScopeItems` | `process`, `request` |
 
 <!-- lists:end -->
