@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/columnar-migrate",
-  "version": "2.0.11",
+  "version": "2.0.12",
   "description": "Migrations and seeds of the columnar databases of @leyyo/columnar: steps in code, SQL files, history and lease in records",
   "keywords": [
     "leyyo",
@@ -59,14 +59,14 @@
   },
   "peerDependencies": {
     "@leyyo/columnar": "^2.0.21",
-    "@leyyo/core": "^2.0.112",
+    "@leyyo/core": "^2.0.141",
     "@leyyo/migrate": "^2.0.4"
   },
   "devDependencies": {
     "@leyyo/columnar": "*",
     "@leyyo/columnar-clickhouse": "*",
     "@leyyo/columnar-duckdb": "*",
-    "@leyyo/core": "^2.0.112",
+    "@leyyo/core": "^2.0.141",
     "@leyyo/migrate": "^2.0.4",
     "@leyyo/test": "^2.0.27"
   },
