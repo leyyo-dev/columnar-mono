@@ -48,7 +48,7 @@ AxiosProvider.create().client({ timeoutMs: 10_000 }).attach();
 
 const metrics = ColumnarPinot.create('metrics')
   .configure({
-    url: 'http://pinot-broker:8099',
+    url: 'https://pinot-broker:8099',
     queryTimeoutMs: 10_000,
     queryOptions: { useMultistageEngine: true },
   }) // or COLUMNAR_PINOT_CONFIG
@@ -88,6 +88,18 @@ and it wins over them), never a token and Basic auth together.
 
 Pinot has no `UPDATE` or conditional write over its query API, so it keeps no records: `getRecord` and `setRecordIf` throw the developer error `leyyo.columnar.no-compare-and-set` (keep leases and migrations of a Pinot cluster elsewhere).
 
+## Transport security
+
+**Behaviour change (2026-12-02, common-1660):** the calls go through `HttpClient` of
+`@leyyo/http`, which reports its address to the transport policy of `@leyyo/core` when the
+connection opens (at bootstrap with `eager`, else on the first call): off loopback the `url`
+must be `https://` in every environment, else the open fails with
+`leyyo.core.transport.refused` (columnar-t242). On loopback (`http://localhost:...`) nothing
+changes. Only when something else protects the path (a service mesh doing mTLS, a closed
+network), give the connection an exception with its reason: `.configure({ ..., insecure: { reason: 'mTLS by the mesh' } })` or `COLUMNAR_PINOT_INSECURE_REASON`, or trust the network of
+the deployment once (`TRANSPORT_TRUSTED_HOSTS`). The reason is required in `staging` and
+`production`; every exception is listed in the health output (`transport-exceptions`).
+
 <!-- lists:start -->
 
 ## Environment variables
@@ -98,6 +110,7 @@ Pinot has no `UPDATE` or conditional write over its query API, so it keeps no re
 | `COLUMNAR_PINOT_USER`               | text \| undefined    | (optional) |        |         |
 | `COLUMNAR_PINOT_PASSWORD`           | text \| undefined    | (optional) | secret |         |
 | `COLUMNAR_PINOT_TIMEOUT_MS`         | integer \| undefined | (optional) |        |         |
+| `COLUMNAR_PINOT_INSECURE_REASON`    | text \| undefined    | (optional) |        |         |
 | `COLUMNAR_PINOT_QUERY_TIMEOUT_MS`   | integer \| undefined | (optional) |        |         |
 | `COLUMNAR_PINOT_MAX_RESPONSE_BYTES` | integer \| undefined | (optional) |        |         |
 | `COLUMNAR_PINOT_EAGER`              | boolean \| undefined | (optional) |        |         |

@@ -207,7 +207,7 @@ describe('config', () => {
   });
 
   test('[columnar-t98] the main database reads COLUMNAR_CLICKHOUSE_*, another name its own keys', () => {
-    vi.stubEnv('COLUMNAR_CLICKHOUSE_URL', 'http://ch:8123');
+    vi.stubEnv('COLUMNAR_CLICKHOUSE_URL', 'https://ch:8443');
     vi.stubEnv('COLUMNAR_CLICKHOUSE_USER', 'ada');
     vi.stubEnv('COLUMNAR_CLICKHOUSE_PASSWORD', 'secret');
     vi.stubEnv('COLUMNAR_CLICKHOUSE_DATABASE', 'app');
@@ -223,7 +223,7 @@ describe('config', () => {
       .attach();
     config.load({ sources: [envSource()] });
     testMatch.like(main.$leyyo.options(), {
-      url: 'http://ch:8123',
+      url: 'https://ch:8443',
       user: 'ada',
       password: 'secret',
       database: 'app',
@@ -259,7 +259,7 @@ describe('hooks', () => {
     const opened: SourceOpened[] = [];
     columnars.hook({ opened: (e) => void opened.push(e) }, { digestKey: key });
     const db = ColumnarClickhouse.create()
-      .configure({ url: 'http://ch:8123', user: 'ada', password: 'Foobar123!!' })
+      .configure({ url: 'https://ch:8443', user: 'ada', password: 'Foobar123!!' })
       .attach();
     await db.connect();
     await db.close();
@@ -268,7 +268,7 @@ describe('hooks', () => {
       area: 'columnar',
       tech: 'clickhouse',
       given: 'options',
-      fields: { url: 'http://ch:8123', user: 'ada' },
+      fields: { url: 'https://ch:8443', user: 'ada' },
     });
     testMatch.same(opened[0]?.fields['password'], sourceHookTool.digest('Foobar123!!', key));
     assert.ok(!JSON.stringify(opened).includes('Foobar123'));
@@ -281,7 +281,7 @@ describe('sealed fields', () => {
       .decoratorsOf(ColumnarClickhouseConfig, { def: registry.get(Sealed) })
       .map((e) => e.member)
       .sort();
-    testMatch.same(sealed, ['database', 'password', 'url', 'user']);
+    testMatch.same(sealed, ['database', 'insecure', 'password', 'url', 'user']);
   });
 });
 

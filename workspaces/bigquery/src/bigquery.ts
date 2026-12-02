@@ -1,4 +1,4 @@
-import { DeveloperError, logger, type HookSet } from '@leyyo/core';
+import { DeveloperError, logger, transportPolicy, type HookSet } from '@leyyo/core';
 // Types only: the library is loaded when the connection opens (`open`).
 import type { BigQuery, BigQueryOptions, Query } from '@google-cloud/bigquery';
 import {
@@ -121,6 +121,44 @@ export class ColumnarBigquery extends ColumnarBase<BigQuery, ColumnarBigqueryOpt
   ) {
     super('bigquery', name, settings, library, hooks);
     this._library = library ?? {};
+    // Options given in code are checked at attach; a config section when it is read.
+    if ('options' in settings) {
+      this._checkTransport(settings.options);
+    }
+  }
+
+  /**
+   * The options of the config, checked by the transport policy when they are read (at start).
+   * @throws {DeveloperError} `leyyo.core.transport.refused`, `leyyo.core.transport.no-reason`.
+   */
+  protected override toOptions(values: ColumnarBigqueryOptions): ColumnarBigqueryOptions {
+    this._checkTransport(values);
+    return values;
+  }
+
+  /**
+   * Reports another endpoint (`apiEndpoint`) to the transport policy of
+   * `@leyyo/core` (common-1660): an `http://` one (the emulator) goes only on loopback or with an
+   * exception (`insecure`). Google's own endpoint, the default, is `https://` and not reported.
+   * @throws {DeveloperError} `leyyo.core.transport.refused`, `leyyo.core.transport.no-reason`.
+   */
+  private _checkTransport(options: ColumnarBigqueryOptions): void {
+    const endpoint = options.apiEndpoint;
+    if (endpoint === undefined || endpoint === '') {
+      return;
+    }
+    transportPolicy.check({
+      kind: 'bigquery',
+      name: this.name,
+      address: endpoint,
+      // The client takes an endpoint without a scheme as https.
+      tls: /^http:/i.test(endpoint) ? 'none' : 'verified',
+      // The client sends a Google token with every request.
+      hasCredentials: true,
+      insecure: options.insecure,
+      setting:
+        'COLUMNAR_BIGQUERY_API_ENDPOINT (https://, or the emulator on loopback), or COLUMNAR_BIGQUERY_INSECURE_REASON',
+    });
   }
 
   /**

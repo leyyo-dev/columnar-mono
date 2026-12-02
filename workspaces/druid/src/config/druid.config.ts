@@ -1,4 +1,11 @@
-import { Config, Field, Sealed, Secret } from '@leyyo/core';
+import {
+  Config,
+  Field,
+  Sealed,
+  Secret,
+  TransportInsecureConfig,
+  type TransportInsecure,
+} from '@leyyo/core';
 import type { BasicAuthProvider, BasicCredentials, TokenProvider } from '@leyyo/http';
 import { columnarLimits, type ColumnarOptions } from '@leyyo/columnar';
 
@@ -22,6 +29,12 @@ export interface ColumnarDruidConf extends ColumnarOptions {
    * limit of the driver (the client's provider still limits the wait for the headers).
    */
   readonly timeoutMs?: number | undefined;
+  /**
+   * The exception from the transport policy of `@leyyo/core` (common-1660), given to the
+   * `HttpClient`: off loopback the `url` must be `https://` unless the connection has
+   * `insecure: { reason }`. The reason is required in `staging` and `production`.
+   */
+  readonly insecure?: TransportInsecure | undefined;
 }
 
 /** The options of a Druid connection: those of the config, and what only code can give. */
@@ -58,6 +71,8 @@ export class ColumnarDruidConfig implements ColumnarDruidConf {
   @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() password: string | undefined;
   /** `COLUMNAR_DRUID_TIMEOUT_MS`: how long one call may take, its answer too; 5 minutes when missing. */
   @Field('leyyo.core.Integer | undefined') timeoutMs: number | undefined;
+  /** `COLUMNAR_DRUID_INSECURE_REASON`: the exception from the transport policy, with its reason. */
+  @Field(TransportInsecureConfig) @Sealed() insecure!: TransportInsecureConfig;
   /**
    * `COLUMNAR_DRUID_QUERY_TIMEOUT_MS`: the `timeout` of the query context, never longer than
    * `timeoutMs`; the server's own when missing.

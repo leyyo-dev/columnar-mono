@@ -1,4 +1,10 @@
-import { Config, Field, Sealed } from '@leyyo/core';
+import {
+  Config,
+  Field,
+  Sealed,
+  TransportInsecureConfig,
+  type TransportInsecure,
+} from '@leyyo/core';
 import { columnarLimits, type ColumnarOptions } from '@leyyo/columnar';
 import { gcpCredentials, type GcpCredentialsOptions } from '@leyyo/cloud-gcp';
 
@@ -21,6 +27,12 @@ export interface ColumnarBigqueryOptions extends ColumnarOptions, GcpCredentials
   readonly dataset?: string | undefined;
   /** Another endpoint, e.g. the emulator's `http://localhost:9050`; Google's when missing. */
   readonly apiEndpoint?: string | undefined;
+  /**
+   * The exception from the transport policy of `@leyyo/core` (common-1660): off loopback an
+   * `apiEndpoint` must be `https://` unless the connection has `insecure: { reason }`; the
+   * emulator on loopback needs none. The reason is required in `staging` and `production`.
+   */
+  readonly insecure?: TransportInsecure | undefined;
 }
 
 /**
@@ -44,6 +56,8 @@ export class ColumnarBigqueryConfig
   @Field('leyyo.core.PlainText | undefined') @Sealed() dataset: string | undefined;
   /** `COLUMNAR_BIGQUERY_API_ENDPOINT`: another endpoint, e.g. the emulator's; Google's when missing. */
   @Field('leyyo.core.PlainText | undefined') @Sealed() apiEndpoint: string | undefined;
+  /** `COLUMNAR_BIGQUERY_INSECURE_REASON`: the exception from the transport policy, with its reason. */
+  @Field(TransportInsecureConfig) @Sealed() insecure!: TransportInsecureConfig;
   /**
    * `COLUMNAR_BIGQUERY_QUERY_TIMEOUT_MS`: how long a statement may run; 5 minutes when missing, no
    * limit with `0`.

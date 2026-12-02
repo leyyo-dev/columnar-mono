@@ -119,6 +119,26 @@ Where `.native({ pool })` gives `connectionTimeoutMillis` or `statement_timeout`
 do not, the native value is used instead of the default. The Data API is polled until a deadline in any case: `queryTimeoutMs`, or 5
 minutes without it or with `0`; the check of `connect` waits at most 30 seconds.
 
+## Transport security
+
+**Behaviour change (2026-12-02, common-1660):** TLS is on by default off loopback, with the
+server's certificate verified, in every environment, through the transport policy of
+`@leyyo/core` (`transportPolicy`), checked at attach or when the config is read at start. Before,
+a cluster connection had no TLS unless `ssl` was set.
+
+- Without `ssl` (`COLUMNAR_REDSHIFT_SSL`), a host off loopback gets `ssl: true` (or the `pool.ssl`
+  of `.native(...)`). On loopback nothing changes: no TLS setting, so pg's `PGSSLMODE` decides
+  (columnar-t238).
+- `ssl: false`, `.native({ pool: { ssl: { rejectUnauthorized: false } } })` or an `http://`
+  `endpoint` of the Data API off loopback is refused with `leyyo.core.transport.refused`
+  (columnar-t236). A server signed by a private CA is verified against it:
+  `.native({ pool: { ssl: { ca } } })`, never `rejectUnauthorized: false`.
+- Only when something else protects the path (a service mesh doing mTLS, a closed network), give
+  the connection an exception with its reason: `.configure({ ..., ssl: false, insecure: { reason: 'mTLS by the mesh' } })` or `COLUMNAR_REDSHIFT_INSECURE_REASON`, or trust the network of the
+  deployment once (`TRANSPORT_TRUSTED_HOSTS`). The reason is required in `staging` and
+  `production`; every exception is warned about once and listed in the health output
+  (`transport-exceptions`, columnar-t237).
+
 <!-- lists:start -->
 
 ## Records
@@ -144,6 +164,7 @@ as a single transaction.
 | `COLUMNAR_REDSHIFT_USER`                    | text \| undefined                                         | (optional) |        |                                                      |
 | `COLUMNAR_REDSHIFT_PASSWORD`                | text \| undefined                                         | (optional) | secret |                                                      |
 | `COLUMNAR_REDSHIFT_SSL`                     | boolean \| undefined                                      | (optional) |        |                                                      |
+| `COLUMNAR_REDSHIFT_INSECURE_REASON`         | text \| undefined                                         | (optional) |        |                                                      |
 | `COLUMNAR_REDSHIFT_WORKGROUP_NAME`          | text \| undefined                                         | (optional) |        |                                                      |
 | `COLUMNAR_REDSHIFT_CLUSTER_IDENTIFIER`      | text \| undefined                                         | (optional) |        |                                                      |
 | `COLUMNAR_REDSHIFT_SECRET_ARN`              | text \| undefined                                         | (optional) |        |                                                      |

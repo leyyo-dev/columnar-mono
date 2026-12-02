@@ -112,6 +112,24 @@ are dropped as duplicates, and the writer of the row of `E + 1` says who won. Ke
 key-value table with conditional writes) is not used: it needs `keeper_map_path_prefix` on the
 server. Old epochs stay in the table; they may be pruned later.
 
+## Transport security
+
+**Behaviour change (2026-12-02, common-1660):** the connection is checked by the transport policy
+of `@leyyo/core` (`transportPolicy`) at attach, or when the config is read at start. Off loopback
+the `url` must be `https://` with the certificate verified, in every environment: the user and the
+password go with every request. Before, an `http://` URL went anywhere.
+
+- An `http://` URL off loopback, or an `http_agent` of `.native(...)` with
+  `rejectUnauthorized: false`, is refused with `leyyo.core.transport.refused` (columnar-t233). A
+  server signed by a private CA is verified against it: `.native({ tls: { ca_cert } })`.
+- On loopback (`localhost`, `127.0.0.1`, `::1`) nothing changes: `http://localhost:8123` needs no
+  setting (columnar-t235).
+- Only when something else protects the path (a service mesh doing mTLS, a closed network), give
+  the connection an exception with its reason: `.configure({ ..., insecure: { reason: 'mTLS by the mesh' } })` or `COLUMNAR_CLICKHOUSE_INSECURE_REASON`, or trust the network of the deployment
+  once (`TRANSPORT_TRUSTED_HOSTS`). The reason is required in `staging` and `production`; every
+  exception is warned about once and listed in the health output (`transport-exceptions`,
+  columnar-t234).
+
 <!-- lists:start -->
 
 ## Environment variables
@@ -122,6 +140,7 @@ server. Old epochs stay in the table; they may be pruned later.
 | `COLUMNAR_CLICKHOUSE_USER`              | text \| undefined    | (optional) |        |         |
 | `COLUMNAR_CLICKHOUSE_PASSWORD`          | text \| undefined    | (optional) | secret |         |
 | `COLUMNAR_CLICKHOUSE_DATABASE`          | text \| undefined    | (optional) |        |         |
+| `COLUMNAR_CLICKHOUSE_INSECURE_REASON`   | text \| undefined    | (optional) |        |         |
 | `COLUMNAR_CLICKHOUSE_QUERY_TIMEOUT_MS`  | integer \| undefined | (optional) |        |         |
 | `COLUMNAR_CLICKHOUSE_CANCEL_TIMEOUT_MS` | integer \| undefined | (optional) |        |         |
 | `COLUMNAR_CLICKHOUSE_EAGER`             | boolean \| undefined | (optional) |        |         |

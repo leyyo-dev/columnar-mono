@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { closing, DeveloperError, type HookSet, logger } from '@leyyo/core';
+import { closing, DeveloperError, type HookSet, logger, transportPolicy } from '@leyyo/core';
 // Types only: the library is loaded when the connection opens (`open`).
 import type * as ClickhouseApi from '@clickhouse/client';
 import type {
@@ -148,6 +148,45 @@ export class ColumnarClickhouse extends ColumnarBase<ClickHouseClient, ColumnarC
   ) {
     super('clickhouse', name, settings, library, hooks);
     this._library = library ?? {};
+    // Options given in code are checked at attach; a config section when it is read.
+    if ('options' in settings) {
+      this._checkTransport(settings.options);
+    }
+  }
+
+  /**
+   * The options of the config, checked by the transport policy when they are read (at start).
+   * @throws {DeveloperError} `leyyo.core.transport.refused`, `leyyo.core.transport.no-reason`.
+   */
+  protected override toOptions(values: ColumnarClickhouseOptions): ColumnarClickhouseOptions {
+    this._checkTransport(values);
+    return values;
+  }
+
+  /**
+   * Reports the connection to the transport policy of `@leyyo/core` (common-1660): off loopback it
+   * goes over `https://` with the certificate verified (the user and the password go in every
+   * request), unless it has an exception (`insecure`). An `http_agent` of `.native(...)` with
+   * `rejectUnauthorized: false` reads `unverified`.
+   * @throws {DeveloperError} `leyyo.core.transport.refused`, `leyyo.core.transport.no-reason`.
+   */
+  private _checkTransport(options: ColumnarClickhouseOptions): void {
+    const agent = this._library.http_agent as
+      { readonly options?: { readonly rejectUnauthorized?: unknown } } | undefined;
+    const isTls = /^https:/i.test(options.url);
+    transportPolicy.check({
+      kind: 'clickhouse',
+      name: this.name,
+      address: options.url,
+      tls: !isTls
+        ? 'none'
+        : agent?.options?.rejectUnauthorized === false
+          ? 'unverified'
+          : 'verified',
+      hasCredentials: options.user !== undefined || options.password !== undefined,
+      insecure: options.insecure,
+      setting: 'COLUMNAR_CLICKHOUSE_URL (https://), or COLUMNAR_CLICKHOUSE_INSECURE_REASON',
+    });
   }
 
   /**

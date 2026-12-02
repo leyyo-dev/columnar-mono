@@ -116,6 +116,7 @@ export class ColumnarDruid extends ColumnarBase<
       user,
       password,
       basicAuth: given,
+      insecure,
     } = this.resolved();
     const basicAuth =
       given ?? (user === undefined ? undefined : { user, password: password ?? '' });
@@ -130,6 +131,8 @@ export class ColumnarDruid extends ColumnarBase<
       ...(tokenProvider === undefined ? {} : { tokenProvider }),
       ...(basicAuth === undefined ? {} : { basicAuth }),
       ...(headers === undefined ? {} : { headers }),
+      // The transport policy decides at construction: https:// off loopback, else the exception.
+      ...(insecure === undefined ? {} : { insecure }),
     });
     await this.run(client, 'SELECT 1');
     return client;

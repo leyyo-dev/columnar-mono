@@ -820,6 +820,7 @@ describe('sealed fields', () => {
       'endpoint',
       'externalId',
       'host',
+      'insecure',
       'mode',
       'password',
       'port',

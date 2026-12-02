@@ -332,6 +332,7 @@ describe('sealed fields', () => {
       'credentialsJson',
       'dataset',
       'impersonateServiceAccount',
+      'insecure',
       'location',
       'projectId',
     ]);

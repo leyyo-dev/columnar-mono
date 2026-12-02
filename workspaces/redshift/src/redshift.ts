@@ -6,7 +6,14 @@ import type {
   RedshiftDataClientConfig,
   SqlParameter,
 } from '@aws-sdk/client-redshift-data';
-import { DeveloperError, logger, type BaseError, type HookSet } from '@leyyo/core';
+import {
+  DeveloperError,
+  logger,
+  transportPolicy,
+  type BaseError,
+  type HookSet,
+  type TransportTls,
+} from '@leyyo/core';
 import {
   ColumnarAuthenticationError,
   ColumnarBase,
@@ -223,6 +230,88 @@ export class ColumnarRedshift extends ColumnarBase<RedshiftNative, ColumnarRedsh
   ) {
     super('redshift', name, settings, library, hooks);
     this._library = library ?? {};
+    // Options given in code are checked at attach; a config section when it is read.
+    if ('options' in settings) {
+      this._checkTransport(settings.options);
+    }
+  }
+
+  /**
+   * The options of the config, checked by the transport policy when they are read (at start).
+   * @throws {DeveloperError} `leyyo.core.transport.refused`, `leyyo.core.transport.no-reason`.
+   */
+  protected override toOptions(values: ColumnarRedshiftOptions): ColumnarRedshiftOptions {
+    this._checkTransport(values);
+    return values;
+  }
+
+  /**
+   * Reports the connection to the transport policy of `@leyyo/core` (common-1660): off loopback a
+   * `cluster` connection goes with TLS and the certificate verified, a `data-api` one to an
+   * `https://` endpoint (AWS's own when missing, not reported), unless it has an exception
+   * (`insecure`). A cluster without a host is refused when it opens (`missing-host`).
+   * @throws {DeveloperError} `leyyo.core.transport.refused`, `leyyo.core.transport.no-reason`.
+   */
+  private _checkTransport(options: ColumnarRedshiftOptions): void {
+    if ((options.mode ?? 'cluster') === 'data-api') {
+      const { endpoint } = options;
+      if (endpoint === undefined || endpoint === '') {
+        return;
+      }
+      transportPolicy.check({
+        kind: 'redshift-data',
+        name: this.name,
+        address: endpoint,
+        tls: /^http:/i.test(endpoint) ? 'none' : 'verified',
+        // SigV4 signs every request; the statements and the rows still travel.
+        hasCredentials: true,
+        insecure: options.insecure,
+        setting: 'COLUMNAR_REDSHIFT_ENDPOINT (https://), or COLUMNAR_REDSHIFT_INSECURE_REASON',
+      });
+      return;
+    }
+    const { host, port } = options;
+    if (host === undefined || host === '') {
+      return;
+    }
+    const { ssl } = this._sslOf(options);
+    const tls: TransportTls =
+      ssl === undefined || ssl === false
+        ? 'none'
+        : ssl !== true && ssl.rejectUnauthorized === false
+          ? 'unverified'
+          : 'verified';
+    transportPolicy.check({
+      kind: 'redshift',
+      name: this.name,
+      address: `${host}:${String(port ?? DEFAULT_PORT)}`,
+      tls,
+      hasCredentials: options.password !== undefined,
+      insecure: options.insecure,
+      setting:
+        'COLUMNAR_REDSHIFT_SSL, the pool.ssl of .native(...) (a private CA: ssl: { ca }), or COLUMNAR_REDSHIFT_INSECURE_REASON',
+    });
+  }
+
+  /**
+   * The `ssl` of pg: off with `ssl: false`; with `ssl: true` the TLS object of `pool.ssl` of
+   * `.native(...)` (its CA), else verified TLS; when `ssl` is missing, `pool.ssl` of `.native(...)`,
+   * else verified TLS off loopback and nothing on loopback (pg reads `PGSSLMODE` then).
+   */
+  private _sslOf(options: ColumnarRedshiftOptions): Pick<RedshiftPoolConfig, 'ssl'> {
+    const own = this._library.pool?.ssl;
+    if (options.ssl === false) {
+      return { ssl: false };
+    }
+    if (options.ssl === true) {
+      return { ssl: typeof own === 'object' ? own : true };
+    }
+    if (own !== undefined) {
+      return { ssl: own };
+    }
+    return options.host !== undefined && !transportPolicy.isLoopback(options.host)
+      ? { ssl: true }
+      : {};
   }
 
   /**
@@ -866,10 +955,9 @@ export class ColumnarRedshift extends ColumnarBase<RedshiftNative, ColumnarRedsh
       database,
       user,
       password,
-      // ssl: false turns TLS off; true keeps a TLS object of .native(...) (its CA), or plain TLS.
-      ...(ssl === undefined
-        ? {}
-        : { ssl: ssl ? (typeof library.ssl === 'object' ? library.ssl : true) : false }),
+      // ssl: false turns TLS off; true keeps a TLS object of .native(...) (its CA), or verified
+      // TLS; missing, verified TLS off loopback (common-1660).
+      ...this._sslOf(this.resolved()),
       statement_timeout: timeoutMs ?? library.statement_timeout ?? POOL_TIMEOUT_MS.statement,
       connectionTimeoutMillis:
         connectTimeoutMs ?? library.connectionTimeoutMillis ?? POOL_TIMEOUT_MS.connect,

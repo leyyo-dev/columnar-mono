@@ -360,6 +360,6 @@ describe('sealed fields', () => {
       .decoratorsOf(ColumnarDruidConfig, { def: registry.get(Sealed) })
       .map((e) => e.member)
       .sort();
-    testMatch.same(sealed, ['password', 'url', 'user']);
+    testMatch.same(sealed, ['insecure', 'password', 'url', 'user']);
   });
 });

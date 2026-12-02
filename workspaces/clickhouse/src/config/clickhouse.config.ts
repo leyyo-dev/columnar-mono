@@ -1,4 +1,11 @@
-import { Config, Field, Sealed, Secret } from '@leyyo/core';
+import {
+  Config,
+  Field,
+  Sealed,
+  Secret,
+  TransportInsecureConfig,
+  type TransportInsecure,
+} from '@leyyo/core';
 import { columnarLimits, type ColumnarOptions } from '@leyyo/columnar';
 
 /** The FQN of `ColumnarClickhouseConfig`, its token in `.configure(...)`. */
@@ -17,6 +24,12 @@ export interface ColumnarClickhouseOptions extends ColumnarOptions {
   readonly password?: string | undefined;
   /** The database of the statements; the user's default when missing. */
   readonly database?: string | undefined;
+  /**
+   * The exception from the transport policy of `@leyyo/core` (common-1660): off loopback the
+   * `url` must be `https://` with the certificate verified unless the connection has
+   * `insecure: { reason }`. The reason is required in `staging` and `production`.
+   */
+  readonly insecure?: TransportInsecure | undefined;
 }
 
 /**
@@ -38,6 +51,8 @@ export class ColumnarClickhouseConfig implements ColumnarClickhouseOptions {
   @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() password: string | undefined;
   /** `COLUMNAR_CLICKHOUSE_DATABASE`: the database of the statements; the user's default when missing. */
   @Field('leyyo.core.PlainText | undefined') @Sealed() database: string | undefined;
+  /** `COLUMNAR_CLICKHOUSE_INSECURE_REASON`: the exception from the transport policy, with its reason. */
+  @Field(TransportInsecureConfig) @Sealed() insecure!: TransportInsecureConfig;
   /**
    * `COLUMNAR_CLICKHOUSE_QUERY_TIMEOUT_MS`: how long a statement may run; 5 minutes when missing, no
    * limit with `0`.

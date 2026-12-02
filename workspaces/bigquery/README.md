@@ -91,6 +91,18 @@ an INT64 parameter.
 `dataset.table` or `project.dataset.table`. `insert` streams the rows (`insertAll`); a missing
 column is NULL. `queryTimeoutMs` is the job timeout (5 minutes when missing, none with `0`). `native` is the `BigQuery` client.
 
+## Transport security
+
+**Behaviour change (2026-12-02, common-1660):** another endpoint (`apiEndpoint`) is checked by the transport policy of `@leyyo/core` (`transportPolicy`) at attach,
+or when the config is read at start. An `http://` endpoint, such as the emulator's, goes only on
+loopback (`http://localhost:9050` needs no setting); off loopback it is refused with
+`leyyo.core.transport.refused` in every environment (columnar-t239), since the Google token goes
+with every request. Before, any endpoint went. Google's own endpoint, the default, is unchanged.
+An emulator off loopback (in a test cluster) needs an exception with its reason:
+`.configure({ ..., insecure: { reason: 'emulator in the test cluster' } })` or
+`COLUMNAR_BIGQUERY_INSECURE_REASON`; the reason is required in `staging` and `production`, and
+every exception is listed in the health output (`transport-exceptions`, columnar-t240).
+
 <!-- lists:start -->
 
 ## Records
@@ -120,6 +132,7 @@ the key check goes.
 | `COLUMNAR_BIGQUERY_LOCATION`                    | text \| undefined    | (optional) |        |                        |
 | `COLUMNAR_BIGQUERY_DATASET`                     | text \| undefined    | (optional) |        |                        |
 | `COLUMNAR_BIGQUERY_API_ENDPOINT`                | text \| undefined    | (optional) |        |                        |
+| `COLUMNAR_BIGQUERY_INSECURE_REASON`             | text \| undefined    | (optional) |        |                        |
 | `COLUMNAR_BIGQUERY_QUERY_TIMEOUT_MS`            | integer \| undefined | (optional) |        |                        |
 | `COLUMNAR_BIGQUERY_EAGER`                       | boolean \| undefined | (optional) |        |                        |
 

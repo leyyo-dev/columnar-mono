@@ -1,4 +1,12 @@
-import { Alias, Config, Field, Sealed, Secret } from '@leyyo/core';
+import {
+  Alias,
+  Config,
+  Field,
+  Sealed,
+  Secret,
+  TransportInsecureConfig,
+  type TransportInsecure,
+} from '@leyyo/core';
 import { columnarLimits, type ColumnarOptions } from '@leyyo/columnar';
 import { awsCredentials, type AwsCredentialsOptions } from '@leyyo/cloud-aws';
 import type { ColumnarRedshiftMode } from '../columnar-redshift-mode.ts';
@@ -27,8 +35,19 @@ export interface ColumnarRedshiftOptions extends ColumnarOptions, AwsCredentials
   readonly user?: string | undefined;
   /** `cluster`: the password of the user. */
   readonly password?: string | undefined;
-  /** `cluster`: whether to connect with TLS; pg's default (none) when missing. */
+  /**
+   * `cluster`: whether to connect with TLS; when missing, on with the certificate verified off
+   * loopback and pg's default (`PGSSLMODE`) on loopback.
+   */
   readonly ssl?: boolean | undefined;
+  /**
+   * The exception from the transport policy of `@leyyo/core` (common-1660): off loopback a
+   * `cluster` connection goes with TLS and the certificate verified, and a `data-api` `endpoint`
+   * must be `https://`, unless the connection has `insecure: { reason }`, which lets `ssl: false`,
+   * `rejectUnauthorized: false` or an `http://` endpoint through. The reason is required in
+   * `staging` and `production`.
+   */
+  readonly insecure?: TransportInsecure | undefined;
   /** `data-api`: the workgroup of Redshift Serverless; or `clusterIdentifier`. */
   readonly workgroupName?: string | undefined;
   /** `data-api`: the provisioned cluster; or `workgroupName`. */
@@ -79,8 +98,13 @@ export class ColumnarRedshiftConfig
   @Field('leyyo.core.PlainText | undefined') @Sealed() user: string | undefined;
   /** `COLUMNAR_REDSHIFT_PASSWORD`: the password of the user. */
   @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() password: string | undefined;
-  /** `COLUMNAR_REDSHIFT_SSL`: whether to connect with TLS. */
+  /**
+   * `COLUMNAR_REDSHIFT_SSL`: whether to connect with TLS; when missing, on with the certificate
+   * verified off loopback.
+   */
   @Field('boolean | undefined') @Sealed() ssl: boolean | undefined;
+  /** `COLUMNAR_REDSHIFT_INSECURE_REASON`: the exception from the transport policy, with its reason. */
+  @Field(TransportInsecureConfig) @Sealed() insecure!: TransportInsecureConfig;
   /** `COLUMNAR_REDSHIFT_WORKGROUP_NAME`: the workgroup of Redshift Serverless. */
   @Field('leyyo.core.PlainText | undefined') @Sealed() workgroupName: string | undefined;
   /** `COLUMNAR_REDSHIFT_CLUSTER_IDENTIFIER`: the provisioned cluster. */
