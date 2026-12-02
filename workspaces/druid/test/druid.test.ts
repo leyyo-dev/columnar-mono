@@ -49,7 +49,7 @@ describe('Druid without a server', () => {
   test('[columnar-t120] posts the statement, typed parameters and the context', async () => {
     const fake = FakeProvider.create(SELECT_ONE).client({ timeoutMs: 1000 }).attach();
     const db = ColumnarDruid.create()
-      .configure({ url: 'http://druid:8888', context: { priority: 10 }, queryTimeoutMs: 5000 })
+      .configure({ url: 'https://druid:8888', context: { priority: 10 }, queryTimeoutMs: 5000 })
       .attach();
     await db.connect();
     fake.replies.push({
@@ -67,7 +67,7 @@ describe('Druid without a server', () => {
       new Date('2026-11-07T10:00:00Z'),
     ]);
     testMatch.same(result, { rows: [{ id: 1, name: 'a' }] });
-    assert.equal(fake.sent[1]?.url, 'http://druid:8888/druid/v2/sql');
+    assert.equal(fake.sent[1]?.url, 'https://druid:8888/druid/v2/sql');
     testMatch.same(fake.requestBodyOf(1), {
       query: 'SELECT id, name FROM t WHERE id = ? AND f > ?',
       resultFormat: 'object',
@@ -92,7 +92,7 @@ describe('Druid without a server', () => {
 
   test('[columnar-t121] maps the error categories of Druid, then the HTTP status', async () => {
     const fake = FakeProvider.create(SELECT_ONE).client({ timeoutMs: 1000 }).attach();
-    const db = ColumnarDruid.create().configure({ url: 'http://druid:8888' }).attach();
+    const db = ColumnarDruid.create().configure({ url: 'https://druid:8888' }).attach();
     await db.connect();
     const cases: [number, unknown, abstract new (...args: never[]) => object][] = [
       [400, { category: 'INVALID_INPUT', errorMessage: 'Unknown table' }, ColumnarQueryError],
@@ -112,7 +112,7 @@ describe('Druid without a server', () => {
 
   test('[columnar-t122] named parameters, other values and insert are refused', async () => {
     FakeProvider.create(SELECT_ONE).client({ timeoutMs: 1000 }).attach();
-    const db = ColumnarDruid.create().configure({ url: 'http://druid:8888' }).attach();
+    const db = ColumnarDruid.create().configure({ url: 'https://druid:8888' }).attach();
     await db.connect();
     await assert.rejects(db.execute('SELECT 1', { a: 1 }), DeveloperError);
     await assert.rejects(db.execute('SELECT ?', [null]), DeveloperError);
@@ -122,7 +122,7 @@ describe('Druid without a server', () => {
   test('[columnar-t123] sends Basic auth when it is given; Basic auth and a token together are refused', async () => {
     const fake = FakeProvider.create(SELECT_ONE).client({ timeoutMs: 1000 }).attach();
     const db = ColumnarDruid.create()
-      .configure({ url: 'http://druid:8888', basicAuth: { user: 'admin', password: 'secret' } })
+      .configure({ url: 'https://druid:8888', basicAuth: { user: 'admin', password: 'secret' } })
       .attach();
     await db.connect();
     const header = Object.entries(fake.sent[0]?.headers ?? {}).find(
@@ -131,7 +131,7 @@ describe('Druid without a server', () => {
     assert.equal(header, `Basic ${Buffer.from('admin:secret').toString('base64')}`);
     const both = ColumnarDruid.create('both')
       .configure({
-        url: 'http://druid:8888',
+        url: 'https://druid:8888',
         basicAuth: { user: 'a', password: 'b' },
         tokenProvider: () => 't',
       })
@@ -142,7 +142,7 @@ describe('Druid without a server', () => {
   test('[columnar-t124] the user and the password of the options go as Basic auth', async () => {
     const fake = FakeProvider.create(SELECT_ONE).client({ timeoutMs: 1000 }).attach();
     const db = ColumnarDruid.create()
-      .configure({ url: 'http://druid:8888', user: 'ada', password: 'secret' })
+      .configure({ url: 'https://druid:8888', user: 'ada', password: 'secret' })
       .attach();
     await db.connect();
     const header = Object.entries(fake.sent[0]?.headers ?? {}).find(
@@ -153,7 +153,7 @@ describe('Druid without a server', () => {
 
   test('[columnar-t125] BIGINT columns come as strings without losing a digit; narrower ones stay numbers', async () => {
     const fake = FakeProvider.create(SELECT_ONE).client({ timeoutMs: 1000 }).attach();
-    const db = ColumnarDruid.create().configure({ url: 'http://druid:8888' }).attach();
+    const db = ColumnarDruid.create().configure({ url: 'https://druid:8888' }).attach();
     await db.connect();
     fake.replies.push({
       status: 200,
@@ -176,15 +176,15 @@ describe('Druid without a server', () => {
   });
 
   test('[columnar-t126] a call over timeoutMs (the signal that limits the whole call) is ColumnarTimeoutError', () => {
-    const db = ColumnarDruid.create().configure({ url: 'http://druid:8888' }).attach();
-    const error = db.mapError(new HttpClientCanceledError({ url: 'http://druid:8888' }));
+    const db = ColumnarDruid.create().configure({ url: 'https://druid:8888' }).attach();
+    const error = db.mapError(new HttpClientCanceledError({ url: 'https://druid:8888' }));
     assert.ok(error instanceof ColumnarTimeoutError);
     assert.ok(!(error instanceof ColumnarUnavailableError));
   });
   test('[columnar-t127] without timeoutMs a call, its body too, is limited to 5 minutes; 0 turns the limit off', async () => {
     const fake = FakeProvider.create(SELECT_ONE).client({ timeoutMs: 1000 }).attach();
     const limits = vi.spyOn(AbortSignal, 'timeout');
-    const db = ColumnarDruid.create().configure({ url: 'http://druid:8888' }).attach();
+    const db = ColumnarDruid.create().configure({ url: 'https://druid:8888' }).attach();
     await db.connect();
     await db.execute('SELECT 1');
     assert.ok(limits.mock.calls.length > 0);
@@ -198,7 +198,7 @@ describe('Druid without a server', () => {
     );
     limits.mockClear();
     const free = ColumnarDruid.create('free')
-      .configure({ url: 'http://druid:8888', timeoutMs: 0 })
+      .configure({ url: 'https://druid:8888', timeoutMs: 0 })
       .attach();
     await free.connect();
     await free.execute('SELECT 1');
@@ -212,7 +212,7 @@ describe('Druid without a server', () => {
   test('[columnar-t128] a statement the client gave up on is cancelled on the server by its sqlQueryId; the caller keeps its timeout', async () => {
     const fake = FakeProvider.create(SELECT_ONE).client({ timeoutMs: 10_000 }).attach();
     const db = ColumnarDruid.create()
-      .configure({ url: 'http://druid:8888', timeoutMs: 50 })
+      .configure({ url: 'https://druid:8888', timeoutMs: 50 })
       .attach();
     await db.connect();
     fake.replies.push({ status: 200, hang: true }, { status: 202, body: {} });
@@ -227,7 +227,7 @@ describe('Druid without a server', () => {
     assert.equal(fake.sent.length, 3);
     testMatch.like(fake.sent[2], {
       method: 'DELETE',
-      url: `http://druid:8888/druid/v2/sql/${sqlQueryId}`,
+      url: `https://druid:8888/druid/v2/sql/${sqlQueryId}`,
     });
   });
 
@@ -235,7 +235,7 @@ describe('Druid without a server', () => {
     const fake = FakeProvider.create(SELECT_ONE).client({ timeoutMs: 1000 }).attach();
     const timeoutOf = async (options: { queryTimeoutMs?: number; timeoutMs?: number }) => {
       const db = ColumnarDruid.create(`limits-${String(fake.sent.length)}`)
-        .configure({ url: 'http://druid:8888', ...options })
+        .configure({ url: 'https://druid:8888', ...options })
         .attach();
       await db.connect();
       return (fake.requestBodyOf(fake.sent.length - 1) as { context: { timeout?: number } }).context
@@ -258,7 +258,7 @@ describe('Druid without a server', () => {
     );
     const fake = FakeProvider.create(SELECT_ONE).client({ timeoutMs: 10_000 }).attach();
     const db = ColumnarDruid.create('stuck')
-      .configure({ url: 'http://druid:8888', timeoutMs: 50 })
+      .configure({ url: 'https://druid:8888', timeoutMs: 50 })
       .attach();
     await db.connect();
     fake.replies.push({ status: 200, hang: true }, { status: 404, body: {} });
@@ -287,7 +287,7 @@ describe('Druid without a server', () => {
       ['free', 0],
     ] as const) {
       const db = ColumnarDruid.create(name)
-        .configure({ url: 'http://druid:8888', timeoutMs: 50, cancelTimeoutMs })
+        .configure({ url: 'https://druid:8888', timeoutMs: 50, cancelTimeoutMs })
         .attach();
       await db.connect();
       fake.replies.push({ status: 200, hang: true }, { status: 202, body: {} });
@@ -305,7 +305,7 @@ describe('Druid without a server', () => {
 
   test('[columnar-t132] records are refused: Druid has no conditional write, so a lease cannot be taken atomically', async () => {
     const fake = FakeProvider.create(SELECT_ONE).client({ timeoutMs: 1000 }).attach();
-    const db = ColumnarDruid.create().configure({ url: 'http://druid:8888' }).attach();
+    const db = ColumnarDruid.create().configure({ url: 'https://druid:8888' }).attach();
     await db.connect();
     const sent = fake.sent.length;
     const refused = (e: unknown): boolean =>
@@ -324,29 +324,29 @@ describe('config', () => {
   });
 
   test('[columnar-t133] the main connection reads COLUMNAR_DRUID_*, another name its own keys', () => {
-    vi.stubEnv('COLUMNAR_DRUID_URL', 'http://druid-router:8888');
+    vi.stubEnv('COLUMNAR_DRUID_URL', 'https://druid-router:8888');
     vi.stubEnv('COLUMNAR_DRUID_TIMEOUT_MS', '2000');
     vi.stubEnv('COLUMNAR_DRUID_QUERY_TIMEOUT_MS', '30000');
-    vi.stubEnv('COLUMNAR_DRUID_EVENTS_URL', 'http://events:8888');
+    vi.stubEnv('COLUMNAR_DRUID_EVENTS_URL', 'https://events:8888');
     vi.stubEnv('COLUMNAR_DRUID_EVENTS_USER', 'ada');
     vi.stubEnv('COLUMNAR_DRUID_EVENTS_PASSWORD', 'secret');
     const main = ColumnarDruid.create().configure(COLUMNAR_DRUID_CONFIG).attach();
     const events = ColumnarDruid.create('events').configure(COLUMNAR_DRUID_CONFIG).attach();
     config.load({ sources: [envSource()] });
     testMatch.like(main.$leyyo.options(), {
-      url: 'http://druid-router:8888',
+      url: 'https://druid-router:8888',
       timeoutMs: 2000,
       queryTimeoutMs: 30000,
     });
     testMatch.like(events.$leyyo.options(), {
-      url: 'http://events:8888',
+      url: 'https://events:8888',
       user: 'ada',
       password: 'secret',
     });
   });
 
   test('[columnar-t134] COLUMNAR_DRUID_CANCEL_TIMEOUT_MS sets cancelTimeoutMs, a tuning field', () => {
-    vi.stubEnv('COLUMNAR_DRUID_URL', 'http://druid-router:8888');
+    vi.stubEnv('COLUMNAR_DRUID_URL', 'https://druid-router:8888');
     vi.stubEnv('COLUMNAR_DRUID_CANCEL_TIMEOUT_MS', '2500');
     const db = ColumnarDruid.create().configure(COLUMNAR_DRUID_CONFIG).attach();
     config.load({ sources: [envSource()] });

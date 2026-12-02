@@ -2,16 +2,18 @@ import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { strict as assert } from 'node:assert';
 import { config, connections, packageAssets, tasks, type DeveloperError } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { ColumnarHost, columnars, type ColumnarBase } from '@leyyo/columnar';
 import { ColumnarClickhouse } from '@leyyo/columnar-clickhouse';
 import { ColumnarDuckdb } from '@leyyo/columnar-duckdb';
-import { MigrateLeaseLostError, MigrateLockTimeoutError } from '@leyyo/migrate';
+import { locks } from '@leyyo/lock';
+import { fakeLockClock, memoryLockStore } from '@leyyo/lock-testing';
+import { MigrateLeaseLostError } from '@leyyo/migrate';
 import {
   COLUMNAR_MIGRATE_HISTORY_KEY,
-  COLUMNAR_MIGRATE_LEASE_KEY,
   columnarMigrate,
   ColumnarMigrateHost,
   columnarMigrations,
@@ -38,21 +40,9 @@ function salesMigration(ran: string[], version = 1): void {
   });
 }
 
-/**
- * Moves the fake clock on in small steps, letting DuckDB's calls finish between them: they end as
- * real I/O, not as timers, so one long jump would pass a lease's time while a renewal still runs.
- */
-async function advance(ms: number): Promise<void> {
-  for (let passed = 0; passed < ms; passed += 500) {
-    await vi.advanceTimersByTimeAsync(500);
-    for (let turn = 0; turn < 3; turn++) {
-      await new Promise<void>((resolve) => setImmediate(resolve));
-    }
-  }
-}
-
 beforeEach(() => {
   config.load({ sources: [testTool.source({ DEPLOY_ENV: 'test' }, 'env')] });
+  locks.use(memoryLockStore());
 });
 
 afterEach(async () => {
@@ -63,6 +53,7 @@ afterEach(async () => {
   columnarMigrations.$testReset();
   columnarSeeds.$testReset();
   config.$testReset();
+  locks.$testReset();
 });
 
 describe('migrations of a columnar connection', () => {
@@ -82,35 +73,25 @@ describe('migrations of a columnar connection', () => {
     ) as Record<string, { name: string }>;
     testMatch.same(Object.keys(history).sort(), ['migration:1', 'migration:2']);
     assert.equal(history['migration:1']?.name, 'sales-1');
-    assert.equal(await db.getRecord(COLUMNAR_MIGRATE_LEASE_KEY), undefined);
+    // The lock is freed after the run.
+    assert.notEqual(await locks.tryAcquire('migrate:duckdb/main'), undefined);
   });
 
-  test('[columnar-t153] the lease of a process that died is taken once its time is up; a long wait fails', async () => {
-    // setImmediate stays real, so `advance` can let DuckDB's I/O through.
-    vi.useFakeTimers({
-      toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
-    });
-    const db = await warehouse();
-    await db.setRecordIf(
-      COLUMNAR_MIGRATE_LEASE_KEY,
-      undefined,
-      `dead-pod|${String(Date.now() + 90_000)}`,
-    );
+  test('[columnar-t232] the run holds migrate:<tech>/<name> of the lock store: it waits for another pod, and takes the lock of a dead one once its lease ends', async () => {
+    locks.$testReset();
+    const clock = fakeLockClock(1_000_000);
+    locks.use(memoryLockStore({ clock }));
+    await warehouse();
+    // A pod that died while it held the lock: its lease is never renewed.
+    assert.notEqual(await locks.tryAcquire('migrate:duckdb/main', { leaseMs: 90_000 }), undefined);
     const ran: string[] = [];
     salesMigration(ran);
     const run = columnarMigrate.migrate();
-    await advance(91_000);
+    await sleep(100);
+    testMatch.same(ran, []);
+    clock.advance(90_001);
     await run;
     testMatch.same(ran, ['1']);
-    await db.setRecordIf(
-      COLUMNAR_MIGRATE_LEASE_KEY,
-      undefined,
-      `busy-pod|${String(Date.now() + 600_000)}`,
-    );
-    salesMigration(ran, 2);
-    const waiting = testTool.rejectionOf(columnarMigrate.migrate());
-    await advance(301_000);
-    assert.ok((await waiting) instanceof MigrateLockTimeoutError);
   });
 
   test('[columnar-t154] seeds of DEPLOY_ENV on the connections named, and the tasks of the area', async () => {
@@ -191,7 +172,7 @@ describe('SQL files', () => {
 const clickhouse = testTool.envOf('COLUMNAR_CLICKHOUSE');
 
 describe.skipIf(clickhouse['url'] === undefined)('ClickHouse', () => {
-  test('[columnar-t156] a SQL file and a step in code run once under the lease record; the history is a record', async () => {
+  test('[columnar-t156] a SQL file and a step in code run once under the lock; the history is a record', async () => {
     const appDir = mkdtempSync(join(tmpdir(), 'leyyo-columnar-migrate-'));
     packageAssets.useAppDir(appDir);
     const suffix = `${String(process.pid)}_${String(Date.now())}`;
@@ -226,14 +207,11 @@ describe.skipIf(clickhouse['url'] === undefined)('ClickHouse', () => {
       ]);
       const { rows } = await db.execute<{ n: string }>(`SELECT count() AS n FROM ${table}`);
       assert.equal(Number(rows[0]?.n), 2);
-      assert.equal(await db.getRecord(COLUMNAR_MIGRATE_LEASE_KEY), undefined);
     } finally {
       await db.execute(`DROP TABLE IF EXISTS ${table}`).catch(() => undefined);
-      for (const key of [COLUMNAR_MIGRATE_HISTORY_KEY, COLUMNAR_MIGRATE_LEASE_KEY]) {
-        const value = await db.getRecord(key).catch(() => undefined);
-        if (value !== undefined) {
-          await db.setRecordIf(key, value, undefined).catch(() => false);
-        }
+      const history = await db.getRecord(COLUMNAR_MIGRATE_HISTORY_KEY).catch(() => undefined);
+      if (history !== undefined) {
+        await db.setRecordIf(COLUMNAR_MIGRATE_HISTORY_KEY, history, undefined).catch(() => false);
       }
       rmSync(appDir, { recursive: true, force: true });
     }

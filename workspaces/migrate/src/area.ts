@@ -38,8 +38,8 @@ export const columnarSeeds = books.seeds;
 
 /**
  * The columnar area of `@leyyo/migrate`: the attached connections of `@leyyo/columnar`, their
- * steps in code and their SQL files (`migrations/clickhouse/{connection}/V001__x.sql`), under a
- * lease per connection.
+ * steps in code and their SQL files (`migrations/clickhouse/{connection}/V001__x.sql`), under the
+ * lock of `migrateLock` per connection.
  */
 export const columnarArea: MigrateArea<ColumnarBase, ColumnarBase> = {
   area: 'columnar',
@@ -47,7 +47,7 @@ export const columnarArea: MigrateArea<ColumnarBase, ColumnarBase> = {
   seeds: columnarSeeds,
   /** The attached columnar connections. */
   connections: () => columnars.list(),
-  /** The target of a connection: its lease, its history and how a step runs. */
+  /** The target of a connection: its lock, its history and how a step runs. */
   target: (db) => new ColumnarMigrateTarget(db),
   /** The SQL files of a connection; none on Druid and Pinot. */
   files: (kind, db, environment) =>
@@ -67,8 +67,9 @@ export interface ColumnarMigrate {
    * Applies the pending migrations: of the connections `args` names (`--<tech> [name]`, repeated;
    * the name `main` when it is left out), or of every attached connection that has migrations.
    * @throws {DeveloperError} the developer errors of `migrateRunner.run` of `@leyyo/migrate`,
-   * `leyyo.columnar.no-compare-and-set` for a database that cannot hold a lease (Druid, Pinot).
-   * @throws {MigrateLockTimeoutError} when another process held a connection's lease too long.
+   * `leyyo.columnar.no-compare-and-set` for a database that cannot write its history atomically
+   * (Druid, Pinot).
+   * @throws {MigrateLockTimeoutError} when another process held a connection's lock too long.
    * @throws {BaseError} the error of a failing step; the steps before it stay applied.
    */
   migrate(args?: readonly string[]): Promise<readonly MigrateReport[]>;

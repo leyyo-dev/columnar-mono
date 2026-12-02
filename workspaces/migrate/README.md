@@ -74,13 +74,18 @@ columnarMigrations.define({
   `$$` bodies (`sqlSplitter` of `@leyyo/migrate`); on ClickHouse, BigQuery and Databricks a quote
   after a backslash belongs to the string. Every file has a SHA-256 checksum: a file changed after
   it ran stops the run.
-- **History and lease.** Two records of `@leyyo/columnar` (`getRecord`, `setRecordIf`): the
-  history (`leyyo-migrate:history`, a field per step) and the lease (`leyyo-migrate:lease`, its
-  holder and time), written atomically in each database's own way (see the README of each driver).
-  Another pod waits up to 5 minutes (`MigrateLockTimeoutError`); the lease of a pod that died is
-  taken over once its time is up.
+- **History.** A record of `@leyyo/columnar` (`getRecord`, `setRecordIf`), `leyyo-migrate:history`
+  with a field per step, written atomically in each database's own way (see the README of each
+  driver).
+- **Lock.** `migrateLock` of `@leyyo/migrate`: the lock `migrate:<tech>/<name>` in the lock store
+  the application attaches, `locks.use(recordsLockStore({ store: 'main' }))` of
+  `@leyyo/lock-records` or `locks.use(cacheLockStore('main'))` of `@leyyo/lock-cache` on Redis
+  (2026-12-02; a lease record of the database before, judged by the clocks of the pods). It is
+  judged by the clock of the lock store and fenced. A run without a lock store stops with a
+  developer error that names what to attach. Another pod waits up to 5 minutes
+  (`MigrateLockTimeoutError`); the lock of a pod that died is taken once its lease ends.
   A history whose compare-and-set fails (another runner wrote it since this one read it: the
-  lease no longer guards the run) stops the run with `MigrateLeaseLostError` (2026-11-26); the
+  lock no longer guards the run) stops the run with `MigrateLeaseLostError` (2026-11-26); the
   step it just ran stays unrecorded and runs again on the next run, so steps are written to
   run again. Before, the failed write was ignored and the next steps ran as if it was recorded.
 - **Druid and Pinot.** They have no DML or DDL over their query API, so they hold no records: their
@@ -111,4 +116,5 @@ start; a task opens a connection on its first statement on it.
 ## Testing
 
 DuckDB in memory (`@leyyo/columnar-duckdb`, `file: ':memory:'`) runs the migrations of a test
-with no server: the history and the lease are records there too.
+with no server: the history is a record there too. The lock takes the memory store of
+`@leyyo/lock-testing`: `locks.use(memoryLockStore())`, and `locks.$testReset()` after each test.

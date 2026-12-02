@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/columnar-testing",
-  "version": "2.0.2",
+  "version": "2.0.3",
   "description": "The shared tests of the columnar packages of the Leyyo platform, on Vitest (columnarSuite): a dev dependency of their tests, never of production code",
   "keywords": [
     "leyyo",
@@ -56,12 +56,12 @@
   },
   "peerDependencies": {
     "@leyyo/columnar": "^2.0.25",
-    "@leyyo/core": "^2.0.141",
+    "@leyyo/core": "^2.0.144",
     "vitest": "^5.0.0"
   },
   "devDependencies": {
     "@leyyo/columnar": "*",
-    "@leyyo/core": "^2.0.141",
+    "@leyyo/core": "^2.0.144",
     "@leyyo/test": "^2.0.27"
   }
 }

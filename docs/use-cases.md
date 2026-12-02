@@ -263,9 +263,10 @@ ClickHouse) with its own lock and its own history table.
 
 **What Leyyo offers.** `@leyyo/columnar-migrate`, on the same engine as the SQL, document, wide
 column and graph areas: SQL files per connection (`migrations/clickhouse/main/V002__region.sql`)
-and steps in code, run by version, once each, with a checksum per file. The history and the lease
-are two records of `@leyyo/columnar` (`setRecordIf`), written atomically by each driver in its own
-way (insert deduplication on ClickHouse, `MERGE` and counted `UPDATE`s elsewhere), so one pod
+and steps in code, run by version, once each, with a checksum per file. The history is a
+record of `@leyyo/columnar` (`setRecordIf`), written atomically by each driver in its own way
+(insert deduplication on ClickHouse, `MERGE` and counted `UPDATE`s elsewhere); the lock is
+`migrateLock` of `@leyyo/migrate` in the lock store of `@leyyo/lock` (2026-12-02), so one pod
 migrates and the others wait.
 
 ```ts

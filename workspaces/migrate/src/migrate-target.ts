@@ -1,7 +1,6 @@
 import {
-  migrateLease,
+  migrateLock,
   sqlSplitter,
-  type LeaseStore,
   type MigrateHistoryRow,
   type MigrateKind,
   type MigrateSession,
@@ -11,8 +10,6 @@ import {
 } from '@leyyo/migrate';
 import type { ColumnarBase } from '@leyyo/columnar';
 
-/** The record of the lease: `{owner}|{until}`. */
-export const COLUMNAR_MIGRATE_LEASE_KEY = 'leyyo-migrate:lease';
 /** The record of the history: a JSON object, a field per step (`migration:3`). */
 export const COLUMNAR_MIGRATE_HISTORY_KEY = 'leyyo-migrate:history';
 /** The kinds of steps, as the fields of the history start. */
@@ -27,47 +24,10 @@ interface HistoryEntry {
 }
 
 /**
- * The lease of a connection's migrations: a record of the database (`setRecordIf` of `@leyyo/columnar`,
- * written atomically in each database's own way), taken while it is missing or its holder's time is
- * up, moved on only from the value read. Its time is the clock of the process that wrote it.
- */
-class ColumnarLeaseStore implements LeaseStore {
-  constructor(private readonly _db: ColumnarBase) {}
-
-  async take(owner: string, until: number): Promise<boolean> {
-    const state = `${owner}|${String(until)}`;
-    if (await this._db.setRecordIf(COLUMNAR_MIGRATE_LEASE_KEY, undefined, state)) {
-      return true;
-    }
-    const now = await this._db.getRecord(COLUMNAR_MIGRATE_LEASE_KEY);
-    if (now === undefined || Number(now.slice(now.lastIndexOf('|') + 1)) > Date.now()) {
-      // Given up just now (the next poll takes it), or still held.
-      return false;
-    }
-    return this._db.setRecordIf(COLUMNAR_MIGRATE_LEASE_KEY, now, state);
-  }
-
-  async renew(owner: string, until: number): Promise<boolean> {
-    const now = await this._db.getRecord(COLUMNAR_MIGRATE_LEASE_KEY);
-    if (now?.startsWith(`${owner}|`) !== true) {
-      return false;
-    }
-    return this._db.setRecordIf(COLUMNAR_MIGRATE_LEASE_KEY, now, `${owner}|${String(until)}`);
-  }
-
-  async release(owner: string): Promise<void> {
-    const now = await this._db.getRecord(COLUMNAR_MIGRATE_LEASE_KEY);
-    if (now?.startsWith(`${owner}|`) === true) {
-      await this._db.setRecordIf(COLUMNAR_MIGRATE_LEASE_KEY, now, undefined);
-    }
-  }
-}
-
-/**
  * The migrations of one columnar connection: the history in a record (a JSON object, a field per
- * step), the lock a lease record (`migrateLease` of `@leyyo/migrate` over `setRecordIf`), and the
- * steps run on the connection: code, or a SQL file statement by statement (`sqlSplitter` of
- * `@leyyo/migrate`). Columnar databases have no transaction across DDL (or none at all), so a
+ * step), the lock `migrateLock` of `@leyyo/migrate` (on `@leyyo/lock`, in the lock store the
+ * application attaches), and the steps run on the connection: code, or a SQL file statement by
+ * statement (`sqlSplitter` of `@leyyo/migrate`). Columnar databases have no transaction across DDL (or none at all), so a
  * failing step may leave part of its work done (and not recorded): steps are written to run again
  * (`CREATE TABLE IF NOT EXISTS`, `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`).
  */
@@ -81,16 +41,18 @@ export class ColumnarMigrateTarget implements MigrateTarget<ColumnarBase> {
     this.name = _db.name;
   }
 
-  /** Holds the lease of the connection while `work` runs, the history read from its record. */
+  /**
+   * Holds the lock of the connection while `work` runs, the history read from its record.
+   * @throws {DeveloperError} when the application attached no lock store (`locks.use(...)`).
+   */
   locked<T>(work: (session: MigrateSession<ColumnarBase>) => Promise<T>): Promise<T> {
-    return migrateLease.hold(
-      new ColumnarLeaseStore(this._db),
+    return migrateLock.hold(
       (held) =>
         work({
           applied: async () => this._rowsOf((await this._history()).entries),
           apply: async (step: MigrateStep<ColumnarBase>): Promise<number> => {
-            // Another process may hold the lease by now: no step runs without it.
-            held.check();
+            // Another process may hold the lock by now: no step runs without it.
+            await held.check();
             const startedAt = Date.now();
             await (step.text === undefined ? step.run?.(this._db) : this._runFile(step.text));
             const durationMs = Date.now() - startedAt;
@@ -104,13 +66,13 @@ export class ColumnarMigrateTarget implements MigrateTarget<ColumnarBase> {
                 durationMs,
               },
             };
-            // Only the holder of the lease writes the history; the check guards against another
+            // Only the holder of the lock writes the history; the compare guards against another
             // writer all the same.
-            held.check();
+            await held.check();
             if (
               !(await this._db.setRecordIf(COLUMNAR_MIGRATE_HISTORY_KEY, raw, JSON.stringify(next)))
             ) {
-              // Another runner wrote the history since it was read: the lease no longer guards this
+              // Another runner wrote the history since it was read: the lock no longer guards this
               // run, so it stops; the step stays unrecorded and runs again on the next run.
               throw new MigrateLeaseLostError({ connection: `${this.tech}/${this.name}` });
             }

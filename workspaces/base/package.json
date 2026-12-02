@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/columnar",
-  "version": "2.0.28",
+  "version": "2.0.29",
   "description": "The columnar base of the Leyyo platform for Node.js: named connections, one execute, one insert, one set of errors and the shared driver tests",
   "keywords": [
     "leyyo",
@@ -56,10 +56,10 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^2.0.141"
+    "@leyyo/core": "^2.0.144"
   },
   "devDependencies": {
-    "@leyyo/core": "^2.0.141",
+    "@leyyo/core": "^2.0.144",
     "@leyyo/test": "^2.0.27",
     "@leyyo/http": "^2.0.0",
     "@leyyo/server": "^2.0.0"
