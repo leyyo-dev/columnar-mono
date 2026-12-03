@@ -273,6 +273,45 @@ describe('hooks', () => {
     testMatch.same(opened[0]?.fields['password'], sourceHookTool.digest('Foobar123!!', key));
     assert.ok(!JSON.stringify(opened).includes('Foobar123'));
   });
+
+  test('[columnar-t245] a config is told by its section and the origin of each key, never a value; .native(...) only by hasNative', async () => {
+    const proto = ColumnarClickhouse.prototype as unknown as {
+      open(): Promise<unknown>;
+      shut(): Promise<void>;
+    };
+    vi.spyOn(proto, 'open').mockResolvedValue({});
+    vi.spyOn(proto, 'shut').mockResolvedValue(undefined);
+    const opened: SourceOpened[] = [];
+    columnars.hook({ opened: (e) => void opened.push(e) });
+    const db = ColumnarClickhouse.create()
+      .configure(COLUMNAR_CLICKHOUSE_CONFIG)
+      .native({ application: 'native-marker' })
+      .attach();
+    config.load({
+      sources: [
+        testTool.source({
+          COLUMNAR_CLICKHOUSE_URL: 'https://config-host:8443',
+          COLUMNAR_CLICKHOUSE_USER: 'config-user',
+          COLUMNAR_CLICKHOUSE_PASSWORD: 'Foobar123!!',
+        }),
+      ],
+    });
+    try {
+      await db.connect();
+      await db.close();
+      await testTool.settle(0);
+    } finally {
+      config.$testReset();
+    }
+    testMatch.like(opened[0], { given: 'config', hasNative: true });
+    const info = JSON.stringify(opened[0]?.config);
+    assert.ok((opened[0]?.config?.keys.length ?? 0) > 0);
+    for (const value of ['config-host', 'config-user', 'Foobar123']) {
+      assert.ok(!info.includes(value), value);
+    }
+    assert.ok(!JSON.stringify(opened).includes('native-marker'));
+    assert.ok(!JSON.stringify(opened).includes('Foobar123'));
+  });
 });
 
 describe('sealed fields', () => {

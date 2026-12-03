@@ -39,7 +39,7 @@ The Databricks SQL driver of `@leyyo/columnar`, on `@databricks/sql`. Applicatio
 library from `@leyyo/columnar-databricks/sdk` (`databricks`) and never install it themselves.
 
 The library is loaded when a connection opens, never when the driver is imported: importing
-`@leyyo/columnar-databricks` loads no `@databricks/sql`. It is re-exported from the `/sdk` entry
+`@leyyo/columnar-databricks` loads no `@databricks/sql` (columnar-t248). It is re-exported from the `/sdk` entry
 only; an application that imported `databricks` from `@leyyo/columnar-databricks` changes the import
 (breaking):
 

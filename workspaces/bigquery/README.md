@@ -41,7 +41,7 @@ The BigQuery driver of `@leyyo/columnar`, on `@google-cloud/bigquery`. Applicati
 client from `@leyyo/columnar-bigquery/sdk` (`bigquery`) and never install it themselves.
 
 The library is loaded when a connection opens, never when the driver is imported: importing
-`@leyyo/columnar-bigquery` loads no `@google-cloud/bigquery`. It is re-exported from the `/sdk`
+`@leyyo/columnar-bigquery` loads no `@google-cloud/bigquery` (columnar-t246). It is re-exported from the `/sdk`
 entry only; an application that imported `bigquery` from `@leyyo/columnar-bigquery` changes the
 import (breaking):
 
@@ -113,7 +113,7 @@ primary key, so every write is one DML statement whose count of changed rows tel
 
 - a change or a removal is an `UPDATE` / `DELETE` with `key = @key AND value = @expected`;
 - a create is a `MERGE` that inserts when the key is not matched and has a `WHEN MATCHED` clause
-  that never fires. That clause makes it a mutating statement: a plain `INSERT` (or a `MERGE` with
+  that never fires (columnar-t83). That clause makes it a mutating statement: a plain `INSERT` (or a `MERGE` with
   only an `INSERT` clause) never conflicts, so two takers could both insert. Mutating statements on
   one table are queued; of two that ran at once, the later fails with "Could not serialize access
   ... due to concurrent update" (`ColumnarConflictError`, so `false`) or is run again by BigQuery and

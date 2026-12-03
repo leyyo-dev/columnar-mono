@@ -67,4 +67,19 @@ describe('hooks (docs/hooks.md)', () => {
     await testTool.settle();
     assert.ok(reads > 1);
   });
+
+  test('[columnar-t243] a hook that never settles holds neither connect nor close', async () => {
+    let calls = 0;
+    const pending = (): Promise<void> => {
+      calls += 1;
+      return new Promise<void>(() => undefined);
+    };
+    columnars.hook({ opened: pending, closed: pending });
+    const db = FakeDatabase.create('slow').configure({}).attach();
+    await db.connect();
+    assert.equal(db.isConnected, true);
+    await db.close();
+    await testTool.settle();
+    assert.equal(calls, 2);
+  });
 });

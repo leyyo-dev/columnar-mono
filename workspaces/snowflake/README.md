@@ -39,7 +39,7 @@ The Snowflake driver of `@leyyo/columnar`, on `snowflake-sdk`. Applications impo
 `@leyyo/columnar-snowflake/sdk` (`snowflake`) and never install it themselves.
 
 The library is loaded when a connection opens, never when the driver is imported: importing
-`@leyyo/columnar-snowflake` loads no snowflake-sdk. It is re-exported from the `/sdk` entry only; an
+`@leyyo/columnar-snowflake` loads no snowflake-sdk (columnar-t250). It is re-exported from the `/sdk` entry only; an
 application that imported `snowflake` from `@leyyo/columnar-snowflake` changes the import
 (breaking):
 
@@ -74,7 +74,7 @@ other connection options of snowflake-sdk go to `.native(...)`; where they set w
 the options win and a warning is logged.
 
 The connection opens on its first call (`execute`, `insert`, `ping`, a record), and the driver loads
-snowflake-sdk (once per process) then; its config is still checked at start. `eager: true`
+snowflake-sdk (once per process) then; its config is still checked at start (columnar-t250). `eager: true`
 (`COLUMNAR_SNOWFLAKE_EAGER`, or `COLUMNAR_EAGER` for every connection) opens it at bootstrap (see
 "When a connection opens" of `@leyyo/columnar`).
 
@@ -84,7 +84,7 @@ column binds NULL. `queryTimeoutMs` is `STATEMENT_TIMEOUT_IN_SECONDS` of every s
 server's own with `0`).
 Integers are read exactly (`jsTreatIntegerAsBigInt`, always on): a column `NUMBER(p, 0)` of more
 than 15 digits (`INTEGER` and `BIGINT` are `NUMBER(38, 0)`) comes as a string, a narrower one as a
-number, so no digit is lost.
+number, so no digit is lost (columnar-t212).
 `native` is the SDK's `Connection`. Its session is kept alive with the SDK's heartbeat
 (`clientSessionKeepAlive`, on unless `.native(...)` turns it off); a session that is lost anyway is
 opened again and a read runs again on it (a write fails once). The SDK writes no log file of its

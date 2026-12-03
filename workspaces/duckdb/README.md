@@ -40,7 +40,7 @@ a file or in memory. Applications import the library from `@leyyo/columnar-duckd
 and never install it themselves.
 
 The library is loaded when a connection opens, never when the driver is imported: importing
-`@leyyo/columnar-duckdb` loads no `@duckdb/node-api` (nor its native binding). It is re-exported
+`@leyyo/columnar-duckdb` loads no `@duckdb/node-api` (nor its native binding; columnar-t225). It is re-exported
 from the `/sdk` entry only; an application that imported `duckdb` from `@leyyo/columnar-duckdb`
 changes the import (breaking):
 
@@ -84,7 +84,7 @@ inserts run one after another (DuckDB runs one at a time on a connection anyway)
 transaction, a temporary table, `SET` and `USE` carry from one statement to the next. With
 `queryTimeoutMs` (5 minutes when missing, no limit with `0`) the time of a statement starts when it runs, and
 when it runs longer the connection's `interrupt()` stops it, never one waiting behind it; it fails
-with `ColumnarTimeoutError`. A statement interrupted inside a transaction aborts the transaction:
+with `ColumnarTimeoutError` (columnar-t144, columnar-t139). A statement interrupted inside a transaction aborts the transaction:
 run `ROLLBACK` before the next one.
 
 <!-- lists:start -->

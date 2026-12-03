@@ -39,7 +39,7 @@ The ClickHouse driver of `@leyyo/columnar`, on `@clickhouse/client` over HTTP. A
 the client from `@leyyo/columnar-clickhouse/sdk` (`clickhouse`) and never install it themselves.
 
 The library is loaded when a connection opens, never when the driver is imported: importing
-`@leyyo/columnar-clickhouse` loads no `@clickhouse/client`. It is re-exported from the `/sdk` entry
+`@leyyo/columnar-clickhouse` loads no `@clickhouse/client` (columnar-t247). It is re-exported from the `/sdk` entry
 only; an application that imported `clickhouse` from `@leyyo/columnar-clickhouse` changes the import
 (breaking):
 
@@ -87,7 +87,7 @@ come back as `JSONEachRow`; 64-bit integers come as strings unless
 `queryTimeoutMs` sets the client's `request_timeout` and the server's `max_execution_time`, over
 those of `.native(...)`; 5 minutes when missing (unless `.native(...)` sets one of them), none with
 `0`; a statement over it fails with `ColumnarTimeoutError` (504), which never
-marks the connection down. Every statement and insert is sent with a `query_id` of its own. When
+marks the connection down (columnar-t95, columnar-t73). Every statement and insert is sent with a `query_id` of its own. When
 the client gives up on one (its `request_timeout`, also the client's own 30 s with
 `queryTimeoutMs: 0`), closing the request does not stop it: ClickHouse goes on with a write, and
 with a read unless `cancel_http_readonly_queries_on_client_close` is on, until

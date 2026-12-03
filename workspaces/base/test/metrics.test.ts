@@ -33,8 +33,9 @@ describe('metrics', () => {
     assert.equal(total('ping', 'ok'), 1);
     const duration = 'columnar_operation_duration_seconds';
     assert.equal(recordedCount(infra, duration, { connection: 'main', op: 'execute' }), 2);
-    // Never the statement or its values (nam.10.6).
-    assert.ok(!recordedLabelValues(infra).some((v) => v.includes('SELECT')));
+    // Never the statement, its values or a table (nam.10.6).
+    const labels = recordedLabelValues(infra);
+    assert.ok(!labels.some((v) => v.includes('SELECT') || v.includes('events') || v === '7'));
     await db.close();
   });
 });
