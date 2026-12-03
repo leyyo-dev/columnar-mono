@@ -168,8 +168,10 @@ columnars.list();
 
 @Injectable()
 class ReportService {
-  @InjectColumnar('events') accessor events!: ColumnarBase;
-  @InjectColumnar(ColumnarBigquery, 'dwh') accessor dwh!: ColumnarBigquery;
+  @InjectColumnar('events')
+  accessor events!: ColumnarBase;
+  @InjectColumnar(ColumnarBigquery, 'dwh')
+  accessor dwh!: ColumnarBigquery;
 }
 ```
 

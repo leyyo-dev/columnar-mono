@@ -235,8 +235,10 @@ the lifecycle: it opens on its first call (at bootstrap when eager) and closes a
 
 ```ts
 class ReportService {
-  @InjectColumnar('events') accessor events!: ColumnarBase;
-  @InjectColumnar(ColumnarBigquery, 'dwh') accessor dwh!: ColumnarBigquery;
+  @InjectColumnar('events')
+  accessor events!: ColumnarBase;
+  @InjectColumnar(ColumnarBigquery, 'dwh')
+  accessor dwh!: ColumnarBigquery;
 }
 ```
 
