@@ -44,28 +44,42 @@ export interface ColumnarClickhouseOptions extends ColumnarOptions {
 })
 export class ColumnarClickhouseConfig implements ColumnarClickhouseOptions {
   /** `COLUMNAR_CLICKHOUSE_URL`: the URL of the HTTP interface. */
-  @Field('leyyo.core.PlainText') @Sealed() url!: string;
+  @Field('leyyo.core.PlainText')
+  @Sealed()
+  url!: string;
   /** `COLUMNAR_CLICKHOUSE_USER`: the user; the server's `default` when missing. */
-  @Field('leyyo.core.PlainText | undefined') @Sealed() user: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Sealed()
+  user: string | undefined;
   /** `COLUMNAR_CLICKHOUSE_PASSWORD`: the password of the user. */
-  @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() password: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Secret()
+  @Sealed()
+  password: string | undefined;
   /** `COLUMNAR_CLICKHOUSE_DATABASE`: the database of the statements; the user's default when missing. */
-  @Field('leyyo.core.PlainText | undefined') @Sealed() database: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Sealed()
+  database: string | undefined;
   /** `COLUMNAR_CLICKHOUSE_INSECURE_REASON`: the exception from the transport policy, with its reason. */
-  @Field(TransportInsecureConfig) @Sealed() insecure!: TransportInsecureConfig;
+  @Field(TransportInsecureConfig)
+  @Sealed()
+  insecure!: TransportInsecureConfig;
   /**
    * `COLUMNAR_CLICKHOUSE_QUERY_TIMEOUT_MS`: how long a statement may run; 5 minutes when missing, no
    * limit with `0`.
    */
-  @Field('leyyo.core.Integer | undefined') queryTimeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  queryTimeoutMs: number | undefined;
   /**
    * `COLUMNAR_CLICKHOUSE_CANCEL_TIMEOUT_MS`: how long the `KILL QUERY` of a statement the client gave
    * up on may take; 5 s when missing, no limit with `0`.
    */
-  @Field('leyyo.core.Integer | undefined') cancelTimeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  cancelTimeoutMs: number | undefined;
   /**
    * `COLUMNAR_CLICKHOUSE_EAGER`: the connection opens at start; off when missing (it opens on its
    * first call). `COLUMNAR_EAGER` wins over it.
    */
-  @Field('boolean | undefined') eager: boolean | undefined;
+  @Field('boolean | undefined')
+  eager: boolean | undefined;
 }

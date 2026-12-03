@@ -39,29 +39,48 @@ export interface ColumnarSnowflakeOptions extends ColumnarOptions {
 })
 export class ColumnarSnowflakeConfig implements ColumnarSnowflakeOptions {
   /** `COLUMNAR_SNOWFLAKE_ACCOUNT`: the account identifier. */
-  @Field('leyyo.core.PlainText') @Sealed() account!: string;
+  @Field('leyyo.core.PlainText')
+  @Sealed()
+  account!: string;
   /** `COLUMNAR_SNOWFLAKE_USER`: the user. */
-  @Field('leyyo.core.PlainText | undefined') @Sealed() user: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Sealed()
+  user: string | undefined;
   /** `COLUMNAR_SNOWFLAKE_PASSWORD`: the password of the user. */
-  @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() password: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Secret()
+  @Sealed()
+  password: string | undefined;
   /** `COLUMNAR_SNOWFLAKE_WAREHOUSE`: the warehouse; the user's default when missing. */
-  @Field('leyyo.core.PlainText | undefined') @Sealed() warehouse: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Sealed()
+  warehouse: string | undefined;
   /** `COLUMNAR_SNOWFLAKE_DATABASE`: the database; the user's default when missing. */
-  @Field('leyyo.core.PlainText | undefined') @Sealed() database: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Sealed()
+  database: string | undefined;
   /** `COLUMNAR_SNOWFLAKE_SCHEMA`: the schema; the database's default when missing. */
-  @Field('leyyo.core.PlainText | undefined') @Sealed() schema: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Sealed()
+  schema: string | undefined;
   /** `COLUMNAR_SNOWFLAKE_ROLE`: the role; the user's default when missing. */
-  @Field('leyyo.core.PlainText | undefined') @Sealed() role: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Sealed()
+  role: string | undefined;
   /** `COLUMNAR_SNOWFLAKE_AUTHENTICATOR`: how to log in; a password when missing. */
-  @Field('leyyo.core.PlainText | undefined') @Sealed() authenticator: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Sealed()
+  authenticator: string | undefined;
   /**
    * `COLUMNAR_SNOWFLAKE_QUERY_TIMEOUT_MS`: how long a statement may run; 5 minutes when missing, no
    * limit with `0`.
    */
-  @Field('leyyo.core.Integer | undefined') queryTimeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  queryTimeoutMs: number | undefined;
   /**
    * `COLUMNAR_SNOWFLAKE_EAGER`: the connection opens at start; off when missing (it opens on its
    * first call). `COLUMNAR_EAGER` wins over it.
    */
-  @Field('boolean | undefined') eager: boolean | undefined;
+  @Field('boolean | undefined')
+  eager: boolean | undefined;
 }

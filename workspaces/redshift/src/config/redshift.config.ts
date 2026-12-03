@@ -86,58 +86,87 @@ export class ColumnarRedshiftConfig
   implements ColumnarRedshiftOptions
 {
   /** `COLUMNAR_REDSHIFT_MODE`: `cluster` or `data-api`; `cluster` when missing. */
-  @Field('leyyo.columnar.redshift.ColumnarRedshiftMode | undefined') @Sealed() mode:
-    ColumnarRedshiftMode | undefined;
+  @Field('leyyo.columnar.redshift.ColumnarRedshiftMode | undefined')
+  @Sealed()
+  mode: ColumnarRedshiftMode | undefined;
   /** `COLUMNAR_REDSHIFT_DATABASE`: the database. */
-  @Field('leyyo.core.PlainText') @Sealed() database!: string;
+  @Field('leyyo.core.PlainText')
+  @Sealed()
+  database!: string;
   /** `COLUMNAR_REDSHIFT_HOST`: the host of the cluster or the workgroup. */
-  @Field('leyyo.core.PlainText | undefined') @Sealed() host: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Sealed()
+  host: string | undefined;
   /** `COLUMNAR_REDSHIFT_PORT`: the port; 5439 when missing. */
-  @Field('leyyo.core.Integer | undefined') @Sealed() port: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  @Sealed()
+  port: number | undefined;
   /** `COLUMNAR_REDSHIFT_USER`: the user. */
-  @Field('leyyo.core.PlainText | undefined') @Sealed() user: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Sealed()
+  user: string | undefined;
   /** `COLUMNAR_REDSHIFT_PASSWORD`: the password of the user. */
-  @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() password: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Secret()
+  @Sealed()
+  password: string | undefined;
   /**
    * `COLUMNAR_REDSHIFT_SSL`: whether to connect with TLS; when missing, on with the certificate
    * verified off loopback.
    */
-  @Field('boolean | undefined') @Sealed() ssl: boolean | undefined;
+  @Field('boolean | undefined')
+  @Sealed()
+  ssl: boolean | undefined;
   /** `COLUMNAR_REDSHIFT_INSECURE_REASON`: the exception from the transport policy, with its reason. */
-  @Field(TransportInsecureConfig) @Sealed() insecure!: TransportInsecureConfig;
+  @Field(TransportInsecureConfig)
+  @Sealed()
+  insecure!: TransportInsecureConfig;
   /** `COLUMNAR_REDSHIFT_WORKGROUP_NAME`: the workgroup of Redshift Serverless. */
-  @Field('leyyo.core.PlainText | undefined') @Sealed() workgroupName: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Sealed()
+  workgroupName: string | undefined;
   /** `COLUMNAR_REDSHIFT_CLUSTER_IDENTIFIER`: the provisioned cluster. */
-  @Field('leyyo.core.PlainText | undefined') @Sealed() clusterIdentifier: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Sealed()
+  clusterIdentifier: string | undefined;
   /** `COLUMNAR_REDSHIFT_SECRET_ARN`: the secret with the user and password. */
-  @Field('leyyo.core.PlainText | undefined') @Sealed() secretArn: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Sealed()
+  secretArn: string | undefined;
   /** `COLUMNAR_REDSHIFT_DB_USER`: the user of a provisioned cluster, through IAM. */
-  @Field('leyyo.core.PlainText | undefined') @Sealed() dbUser: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Sealed()
+  dbUser: string | undefined;
   /** `COLUMNAR_REDSHIFT_ENDPOINT`, or `AWS_ENDPOINT_URL_REDSHIFT_DATA`, `AWS_ENDPOINT_URL`. */
   @Field('leyyo.core.PlainText | undefined')
   @Alias('AWS_ENDPOINT_URL_REDSHIFT_DATA', 'AWS_ENDPOINT_URL')
   @Sealed()
   endpoint: string | undefined;
   /** `COLUMNAR_REDSHIFT_POLL_INTERVAL_MS`: how often a running statement is asked for its status. */
-  @Field('leyyo.core.Integer | undefined') pollIntervalMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  pollIntervalMs: number | undefined;
   /**
    * `COLUMNAR_REDSHIFT_QUERY_TIMEOUT_MS`: how long a statement may run; 5 minutes when missing,
    * `0` without a limit (cluster mode; the Data API always stops polling at 5 minutes).
    */
-  @Field('leyyo.core.Integer | undefined') queryTimeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  queryTimeoutMs: number | undefined;
   /**
    * `COLUMNAR_REDSHIFT_CONNECT_TIMEOUT_MS`: `cluster`, how long getting a connection may take;
    * 10 seconds when missing, `0` without a limit.
    */
-  @Field('leyyo.core.Integer | undefined') connectTimeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  connectTimeoutMs: number | undefined;
   /**
    * `COLUMNAR_REDSHIFT_CANCEL_TIMEOUT_MS`: `data-api`, how long the cancel of a statement the
    * polling gave up on may take; 5 s when missing, no limit with `0`.
    */
-  @Field('leyyo.core.Integer | undefined') cancelTimeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  cancelTimeoutMs: number | undefined;
   /**
    * `COLUMNAR_REDSHIFT_EAGER`: the connection opens at start; off when missing (it opens on its first
    * call). `COLUMNAR_EAGER` wins over it.
    */
-  @Field('boolean | undefined') eager: boolean | undefined;
+  @Field('boolean | undefined')
+  eager: boolean | undefined;
 }

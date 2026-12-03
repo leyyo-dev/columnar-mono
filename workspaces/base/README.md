@@ -43,8 +43,10 @@ ColumnarClickhouse.create('events') // `main` without a name
 
 @Injectable()
 class EventService {
-  @InjectColumnar('events') accessor db!: ColumnarBase;
-  @InjectColumnar(ColumnarClickhouse, 'events') accessor ch!: ColumnarClickhouse; // typed `native`
+  @InjectColumnar('events')
+  accessor db!: ColumnarBase;
+  @InjectColumnar(ColumnarClickhouse, 'events')
+  accessor ch!: ColumnarClickhouse; // typed `native`
 
   async daily(day: string): Promise<unknown[]> {
     const { rows } = await this.db.execute(

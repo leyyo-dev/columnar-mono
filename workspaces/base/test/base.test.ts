@@ -267,10 +267,14 @@ describe('injection', () => {
   test('[columnar-t60] injects a connection by its name and by its class', () => {
     @Injectable()
     class ReportService {
-      @InjectColumnar() accessor main!: ColumnarBase;
-      @InjectColumnar('events') accessor events!: ColumnarBase;
-      @InjectColumnar(FakeDatabase, 'events') accessor typed!: FakeDatabase;
-      @InjectColumnar(OtherDatabase, 'events') accessor wrong!: OtherDatabase;
+      @InjectColumnar()
+      accessor main!: ColumnarBase;
+      @InjectColumnar('events')
+      accessor events!: ColumnarBase;
+      @InjectColumnar(FakeDatabase, 'events')
+      accessor typed!: FakeDatabase;
+      @InjectColumnar(OtherDatabase, 'events')
+      accessor wrong!: OtherDatabase;
     }
     const service = new ReportService();
     const main = FakeDatabase.create().configure({}).attach();

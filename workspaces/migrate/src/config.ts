@@ -14,7 +14,8 @@ export class ColumnarMigrateConfig {
    * attached columnar connection at bootstrap, before anything serves; a connection with steps
    * opens for it, also one that would open on its first call.
    */
-  @Field('boolean') onStart = false;
+  @Field('boolean')
+  onStart = false;
 }
 
 /** Whether the seeds of the columnar databases run at start, `COLUMNAR_SEED_*`. */
@@ -25,5 +26,6 @@ export class ColumnarSeedConfig {
    * every attached columnar connection at the end of bootstrap, after the migrations, before anything
    * serves; a connection with steps opens for it, also one that would open on its first call.
    */
-  @Field('boolean') onStart = false;
+  @Field('boolean')
+  onStart = false;
 }

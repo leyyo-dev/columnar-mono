@@ -64,28 +64,41 @@ export interface ColumnarPinotOptions extends ColumnarPinotConf {
 })
 export class ColumnarPinotConfig implements ColumnarPinotConf {
   /** `COLUMNAR_PINOT_URL`: the address of a broker. */
-  @Field('leyyo.core.PlainText') @Sealed() url!: string;
+  @Field('leyyo.core.PlainText')
+  @Sealed()
+  url!: string;
   /** `COLUMNAR_PINOT_USER`: the user of Basic auth; none when missing. */
-  @Field('leyyo.core.PlainText | undefined') @Sealed() user: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Sealed()
+  user: string | undefined;
   /** `COLUMNAR_PINOT_PASSWORD`: the password of Basic auth. */
-  @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() password: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Secret()
+  @Sealed()
+  password: string | undefined;
   /** `COLUMNAR_PINOT_TIMEOUT_MS`: how long one call may take, its answer too; 5 minutes when missing. */
-  @Field('leyyo.core.Integer | undefined') timeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  timeoutMs: number | undefined;
   /** `COLUMNAR_PINOT_INSECURE_REASON`: the exception from the transport policy, with its reason. */
-  @Field(TransportInsecureConfig) @Sealed() insecure!: TransportInsecureConfig;
+  @Field(TransportInsecureConfig)
+  @Sealed()
+  insecure!: TransportInsecureConfig;
   /**
    * `COLUMNAR_PINOT_QUERY_TIMEOUT_MS`: the `timeoutMs` query option, never longer than `timeoutMs`;
    * the broker's own when missing.
    */
-  @Field('leyyo.core.Integer | undefined') queryTimeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  queryTimeoutMs: number | undefined;
   /**
    * `COLUMNAR_PINOT_MAX_RESPONSE_BYTES`: the most bytes of an answer read whole; a larger one fails
    * with `ColumnarQueryError`; 64 MiB when missing, no limit with `0`.
    */
-  @Field('leyyo.core.Integer | undefined') maxResponseBytes: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  maxResponseBytes: number | undefined;
   /**
    * `COLUMNAR_PINOT_EAGER`: the connection opens at start; off when missing (it opens on its first
    * call). `COLUMNAR_EAGER` wins over it.
    */
-  @Field('boolean | undefined') eager: boolean | undefined;
+  @Field('boolean | undefined')
+  eager: boolean | undefined;
 }

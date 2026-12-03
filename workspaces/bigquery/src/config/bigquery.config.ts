@@ -51,21 +51,31 @@ export class ColumnarBigqueryConfig
   implements ColumnarBigqueryOptions
 {
   /** `COLUMNAR_BIGQUERY_LOCATION`: where the jobs run; BigQuery's default when missing. */
-  @Field('leyyo.core.PlainText | undefined') @Sealed() location: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Sealed()
+  location: string | undefined;
   /** `COLUMNAR_BIGQUERY_DATASET`: the dataset of tables named without one. */
-  @Field('leyyo.core.PlainText | undefined') @Sealed() dataset: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Sealed()
+  dataset: string | undefined;
   /** `COLUMNAR_BIGQUERY_API_ENDPOINT`: another endpoint, e.g. the emulator's; Google's when missing. */
-  @Field('leyyo.core.PlainText | undefined') @Sealed() apiEndpoint: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Sealed()
+  apiEndpoint: string | undefined;
   /** `COLUMNAR_BIGQUERY_INSECURE_REASON`: the exception from the transport policy, with its reason. */
-  @Field(TransportInsecureConfig) @Sealed() insecure!: TransportInsecureConfig;
+  @Field(TransportInsecureConfig)
+  @Sealed()
+  insecure!: TransportInsecureConfig;
   /**
    * `COLUMNAR_BIGQUERY_QUERY_TIMEOUT_MS`: how long a statement may run; 5 minutes when missing, no
    * limit with `0`.
    */
-  @Field('leyyo.core.Integer | undefined') queryTimeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  queryTimeoutMs: number | undefined;
   /**
    * `COLUMNAR_BIGQUERY_EAGER`: the connection opens at start; off when missing (it opens on its
    * first call). `COLUMNAR_EAGER` wins over it.
    */
-  @Field('boolean | undefined') eager: boolean | undefined;
+  @Field('boolean | undefined')
+  eager: boolean | undefined;
 }

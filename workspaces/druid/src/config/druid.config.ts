@@ -64,33 +64,47 @@ export interface ColumnarDruidOptions extends ColumnarDruidConf {
 })
 export class ColumnarDruidConfig implements ColumnarDruidConf {
   /** `COLUMNAR_DRUID_URL`: the address of the router or a broker. */
-  @Field('leyyo.core.PlainText') @Sealed() url!: string;
+  @Field('leyyo.core.PlainText')
+  @Sealed()
+  url!: string;
   /** `COLUMNAR_DRUID_USER`: the user of Basic auth; none when missing. */
-  @Field('leyyo.core.PlainText | undefined') @Sealed() user: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Sealed()
+  user: string | undefined;
   /** `COLUMNAR_DRUID_PASSWORD`: the password of Basic auth. */
-  @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() password: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Secret()
+  @Sealed()
+  password: string | undefined;
   /** `COLUMNAR_DRUID_TIMEOUT_MS`: how long one call may take, its answer too; 5 minutes when missing. */
-  @Field('leyyo.core.Integer | undefined') timeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  timeoutMs: number | undefined;
   /** `COLUMNAR_DRUID_INSECURE_REASON`: the exception from the transport policy, with its reason. */
-  @Field(TransportInsecureConfig) @Sealed() insecure!: TransportInsecureConfig;
+  @Field(TransportInsecureConfig)
+  @Sealed()
+  insecure!: TransportInsecureConfig;
   /**
    * `COLUMNAR_DRUID_QUERY_TIMEOUT_MS`: the `timeout` of the query context, never longer than
    * `timeoutMs`; the server's own when missing.
    */
-  @Field('leyyo.core.Integer | undefined') queryTimeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  queryTimeoutMs: number | undefined;
   /**
    * `COLUMNAR_DRUID_MAX_RESPONSE_BYTES`: the most bytes of an answer read whole; a larger one fails
    * with `ColumnarQueryError`; 64 MiB when missing, no limit with `0`.
    */
-  @Field('leyyo.core.Integer | undefined') maxResponseBytes: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  maxResponseBytes: number | undefined;
   /**
    * `COLUMNAR_DRUID_CANCEL_TIMEOUT_MS`: how long the cancel of a statement the client gave up on
    * may take; 5 s when missing, no limit with `0`.
    */
-  @Field('leyyo.core.Integer | undefined') cancelTimeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  cancelTimeoutMs: number | undefined;
   /**
    * `COLUMNAR_DRUID_EAGER`: the connection opens at start; off when missing (it opens on its first
    * call). `COLUMNAR_EAGER` wins over it.
    */
-  @Field('boolean | undefined') eager: boolean | undefined;
+  @Field('boolean | undefined')
+  eager: boolean | undefined;
 }

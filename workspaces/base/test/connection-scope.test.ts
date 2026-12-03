@@ -24,7 +24,8 @@ afterEach(async () => {
 
 @Config('columnar.test.ScopedFakeConfig', { prefix: 'COLUMNAR_SCOPED_FAKE', onDemand: true })
 class ScopedFakeConfig implements ColumnarOptions {
-  @Field('leyyo.core.Integer') queryTimeoutMs!: number;
+  @Field('leyyo.core.Integer')
+  queryTimeoutMs!: number;
 }
 
 /**

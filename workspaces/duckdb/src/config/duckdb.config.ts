@@ -27,17 +27,23 @@ export interface ColumnarDuckdbOptions extends ColumnarOptions {
 })
 export class ColumnarDuckdbConfig implements ColumnarDuckdbOptions {
   /** `COLUMNAR_DUCKDB_FILE`: the path of the database file; `:memory:` for one in memory. */
-  @Field('leyyo.core.PlainText') @Sealed() file!: string;
+  @Field('leyyo.core.PlainText')
+  @Sealed()
+  file!: string;
   /** `COLUMNAR_DUCKDB_IS_READ_ONLY`: opens the file for reading only. */
-  @Field('boolean | undefined') @Sealed() isReadOnly: boolean | undefined;
+  @Field('boolean | undefined')
+  @Sealed()
+  isReadOnly: boolean | undefined;
   /**
    * `COLUMNAR_DUCKDB_QUERY_TIMEOUT_MS`: how long a statement may run; 5 minutes when missing, no
    * limit with `0`.
    */
-  @Field('leyyo.core.Integer | undefined') queryTimeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  queryTimeoutMs: number | undefined;
   /**
    * `COLUMNAR_DUCKDB_EAGER`: the connection opens at start; when missing, on for a database in
    * memory (`:memory:`), else off (it opens on its first call). `COLUMNAR_EAGER` wins over it.
    */
-  @Field('boolean | undefined') eager: boolean | undefined;
+  @Field('boolean | undefined')
+  eager: boolean | undefined;
 }

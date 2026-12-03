@@ -15,5 +15,6 @@ export class ColumnarConfig {
    * (`false`); when unset each connection's own `eager` decides (off by default, on for DuckDB in
    * memory).
    */
-  @Field('boolean | undefined') eager: boolean | undefined;
+  @Field('boolean | undefined')
+  eager: boolean | undefined;
 }
