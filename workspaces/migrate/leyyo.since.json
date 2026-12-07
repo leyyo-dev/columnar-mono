@@ -1,0 +1,6 @@
+{
+  "leyyo.columnar.migrate.ColumnarMigrateConfig": "2.0.0",
+  "leyyo.columnar.migrate.ColumnarMigrateConfig.onStart": "2.0.0",
+  "leyyo.columnar.migrate.ColumnarSeedConfig": "2.0.0",
+  "leyyo.columnar.migrate.ColumnarSeedConfig.onStart": "2.0.0"
+}
