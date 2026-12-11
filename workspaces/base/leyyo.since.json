@@ -1,0 +1,14 @@
+{
+  "leyyo.columnar.ColumnarAuthenticationError": "2.0.0",
+  "leyyo.columnar.ColumnarConfig": "2.0.0",
+  "leyyo.columnar.ColumnarConfig.eager": "2.0.0",
+  "leyyo.columnar.ColumnarConflictError": "2.0.0",
+  "leyyo.columnar.ColumnarConnectionScope": "2.0.0",
+  "leyyo.columnar.ColumnarConnectionScope#process": "2.0.0",
+  "leyyo.columnar.ColumnarConnectionScope#request": "2.0.0",
+  "leyyo.columnar.ColumnarDatabaseError": "2.0.0",
+  "leyyo.columnar.ColumnarQueryError": "2.0.0",
+  "leyyo.columnar.ColumnarQuotaError": "2.0.0",
+  "leyyo.columnar.ColumnarTimeoutError": "2.0.0",
+  "leyyo.columnar.ColumnarUnavailableError": "2.0.0"
+}

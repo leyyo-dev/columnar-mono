@@ -220,8 +220,9 @@ and `usedBy` lists the classes that inject it (`@InjectColumnar`).
 ## Health and metrics
 
 `ColumnarHost` registers a non-critical health check per connection, `columnar-<name>` (`ping()`,
-`SELECT 1`), in `healthChecks` of `@leyyo/core`; a connection that has not opened yet is `UP`
-(`connection: idle`) without a ping, which never opens it (columnar-t223), and `columnarMetrics` measures the operations
+`SELECT 1`), in `healthChecks` of `@leyyo/core`; an optional connection that has not opened yet is
+`UP` (`connection: idle`) without a ping, which never opens it, while a required one is opened by
+its check, so a server that is down reads `DOWN` before the first call (columnar-t223), and `columnarMetrics` measures the operations
 through `metricFactory` of `@leyyo/core`, creating its metrics at their first use:
 
 | Metric                                | Labels                       |
