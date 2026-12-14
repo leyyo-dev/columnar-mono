@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/columnar-duckdb",
-  "version": "2.0.23",
+  "version": "2.0.24",
   "description": "The DuckDB driver of the Leyyo columnar base, on @duckdb/node-api",
   "keywords": [
     "leyyo",
@@ -8,6 +8,7 @@
     "database",
     "duckdb",
     "experimental",
+    "node-only",
     "typescript",
     "x-be-component",
     "x-mr-child"
