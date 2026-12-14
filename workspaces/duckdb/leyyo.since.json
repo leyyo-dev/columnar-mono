@@ -1,0 +1,7 @@
+{
+  "leyyo.columnar.duckdb.ColumnarDuckdbConfig": "2.0.0",
+  "leyyo.columnar.duckdb.ColumnarDuckdbConfig.eager": "2.0.0",
+  "leyyo.columnar.duckdb.ColumnarDuckdbConfig.file": "2.0.0",
+  "leyyo.columnar.duckdb.ColumnarDuckdbConfig.isReadOnly": "2.0.0",
+  "leyyo.columnar.duckdb.ColumnarDuckdbConfig.queryTimeoutMs": "2.0.0"
+}

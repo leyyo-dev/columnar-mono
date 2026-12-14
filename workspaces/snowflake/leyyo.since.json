@@ -1,0 +1,13 @@
+{
+  "leyyo.columnar.snowflake.ColumnarSnowflakeConfig": "2.0.0",
+  "leyyo.columnar.snowflake.ColumnarSnowflakeConfig.account": "2.0.0",
+  "leyyo.columnar.snowflake.ColumnarSnowflakeConfig.authenticator": "2.0.0",
+  "leyyo.columnar.snowflake.ColumnarSnowflakeConfig.database": "2.0.0",
+  "leyyo.columnar.snowflake.ColumnarSnowflakeConfig.eager": "2.0.0",
+  "leyyo.columnar.snowflake.ColumnarSnowflakeConfig.password": "2.0.0",
+  "leyyo.columnar.snowflake.ColumnarSnowflakeConfig.queryTimeoutMs": "2.0.0",
+  "leyyo.columnar.snowflake.ColumnarSnowflakeConfig.role": "2.0.0",
+  "leyyo.columnar.snowflake.ColumnarSnowflakeConfig.schema": "2.0.0",
+  "leyyo.columnar.snowflake.ColumnarSnowflakeConfig.user": "2.0.0",
+  "leyyo.columnar.snowflake.ColumnarSnowflakeConfig.warehouse": "2.0.0"
+}

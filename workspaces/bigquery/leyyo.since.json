@@ -1,0 +1,9 @@
+{
+  "leyyo.columnar.bigquery.ColumnarBigqueryConfig": "2.0.0",
+  "leyyo.columnar.bigquery.ColumnarBigqueryConfig.apiEndpoint": "2.0.0",
+  "leyyo.columnar.bigquery.ColumnarBigqueryConfig.dataset": "2.0.0",
+  "leyyo.columnar.bigquery.ColumnarBigqueryConfig.eager": "2.0.0",
+  "leyyo.columnar.bigquery.ColumnarBigqueryConfig.insecure": "2.0.0",
+  "leyyo.columnar.bigquery.ColumnarBigqueryConfig.location": "2.0.0",
+  "leyyo.columnar.bigquery.ColumnarBigqueryConfig.queryTimeoutMs": "2.0.0"
+}

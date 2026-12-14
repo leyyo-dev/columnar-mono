@@ -1,0 +1,12 @@
+{
+  "leyyo.columnar.druid.ColumnarDruidConfig": "2.0.0",
+  "leyyo.columnar.druid.ColumnarDruidConfig.cancelTimeoutMs": "2.0.0",
+  "leyyo.columnar.druid.ColumnarDruidConfig.eager": "2.0.0",
+  "leyyo.columnar.druid.ColumnarDruidConfig.insecure": "2.0.0",
+  "leyyo.columnar.druid.ColumnarDruidConfig.maxResponseBytes": "2.0.0",
+  "leyyo.columnar.druid.ColumnarDruidConfig.password": "2.0.0",
+  "leyyo.columnar.druid.ColumnarDruidConfig.queryTimeoutMs": "2.0.0",
+  "leyyo.columnar.druid.ColumnarDruidConfig.timeoutMs": "2.0.0",
+  "leyyo.columnar.druid.ColumnarDruidConfig.url": "2.0.0",
+  "leyyo.columnar.druid.ColumnarDruidConfig.user": "2.0.0"
+}

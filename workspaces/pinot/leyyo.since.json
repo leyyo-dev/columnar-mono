@@ -1,0 +1,11 @@
+{
+  "leyyo.columnar.pinot.ColumnarPinotConfig": "2.0.0",
+  "leyyo.columnar.pinot.ColumnarPinotConfig.eager": "2.0.0",
+  "leyyo.columnar.pinot.ColumnarPinotConfig.insecure": "2.0.0",
+  "leyyo.columnar.pinot.ColumnarPinotConfig.maxResponseBytes": "2.0.0",
+  "leyyo.columnar.pinot.ColumnarPinotConfig.password": "2.0.0",
+  "leyyo.columnar.pinot.ColumnarPinotConfig.queryTimeoutMs": "2.0.0",
+  "leyyo.columnar.pinot.ColumnarPinotConfig.timeoutMs": "2.0.0",
+  "leyyo.columnar.pinot.ColumnarPinotConfig.url": "2.0.0",
+  "leyyo.columnar.pinot.ColumnarPinotConfig.user": "2.0.0"
+}

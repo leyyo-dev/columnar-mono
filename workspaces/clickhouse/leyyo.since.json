@@ -1,0 +1,11 @@
+{
+  "leyyo.columnar.clickhouse.ColumnarClickhouseConfig": "2.0.0",
+  "leyyo.columnar.clickhouse.ColumnarClickhouseConfig.cancelTimeoutMs": "2.0.0",
+  "leyyo.columnar.clickhouse.ColumnarClickhouseConfig.database": "2.0.0",
+  "leyyo.columnar.clickhouse.ColumnarClickhouseConfig.eager": "2.0.0",
+  "leyyo.columnar.clickhouse.ColumnarClickhouseConfig.insecure": "2.0.0",
+  "leyyo.columnar.clickhouse.ColumnarClickhouseConfig.password": "2.0.0",
+  "leyyo.columnar.clickhouse.ColumnarClickhouseConfig.queryTimeoutMs": "2.0.0",
+  "leyyo.columnar.clickhouse.ColumnarClickhouseConfig.url": "2.0.0",
+  "leyyo.columnar.clickhouse.ColumnarClickhouseConfig.user": "2.0.0"
+}

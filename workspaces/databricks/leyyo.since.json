@@ -1,0 +1,10 @@
+{
+  "leyyo.columnar.databricks.ColumnarDatabricksConfig": "2.0.0",
+  "leyyo.columnar.databricks.ColumnarDatabricksConfig.catalog": "2.0.0",
+  "leyyo.columnar.databricks.ColumnarDatabricksConfig.eager": "2.0.0",
+  "leyyo.columnar.databricks.ColumnarDatabricksConfig.host": "2.0.0",
+  "leyyo.columnar.databricks.ColumnarDatabricksConfig.path": "2.0.0",
+  "leyyo.columnar.databricks.ColumnarDatabricksConfig.queryTimeoutMs": "2.0.0",
+  "leyyo.columnar.databricks.ColumnarDatabricksConfig.schema": "2.0.0",
+  "leyyo.columnar.databricks.ColumnarDatabricksConfig.token": "2.0.0"
+}

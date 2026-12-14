@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/columnar-databricks",
-  "version": "2.0.23",
+  "version": "2.0.24",
   "description": "The Databricks SQL driver of the Leyyo columnar base, on @databricks/sql",
   "keywords": [
     "leyyo",
@@ -39,7 +39,8 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "CHANGELOG.md"
   ],
   "engines": {
     "node": ">=24"
