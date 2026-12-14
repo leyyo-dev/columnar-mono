@@ -80,7 +80,9 @@ opens a file at bootstrap), and `COLUMNAR_EAGER` wins over both (see "When a con
 
 Parameters are `?` or `$1` (an array) or `$name` (an object). `insert` goes through DuckDB's
 appender: the columns come from the table, a missing one gets its default, and a key that is no
-column of the table is `ColumnarQueryError` (nothing is loaded). `BIGINT`, `HUGEINT` and the other
+column of the table is `ColumnarQueryError` (nothing is loaded). A `DATE` or `TIMESTAMP` column
+(`_S`, `_MS`, `_NS`, `TIMESTAMPTZ`) takes an ISO 8601 text or a `Date`, as plain JSON gives it;
+a time without an offset is UTC, and milliseconds are kept (columnar-t253). `BIGINT`, `HUGEINT` and the other
 integers wider than 53 bits come back as strings, so a result is plain JSON and no digit is lost.
 `native` is the `DuckDBConnection`, the one connection of the database. Its statements and
 inserts run one after another (DuckDB runs one at a time on a connection anyway), so a

@@ -5,6 +5,7 @@ import type {
   DuckDBAppender,
   DuckDBConnection,
   DuckDBInstance,
+  DuckDBType,
   DuckDBValue,
 } from '@duckdb/node-api';
 import {
@@ -64,6 +65,9 @@ const TYPES: Readonly<Record<string, ColumnarErrorClass>> = {
 const TYPE = /^([A-Za-z ]+?) Error: /;
 
 /** Messages of the JavaScript side of the library, for values it cannot convert. */
+/** A date and time with no offset (`2026-12-14T10:00:00`, `2026-12-14 10:00`): read as UTC. */
+const TIME_WITHOUT_OFFSET = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/;
+
 const VALUE_MESSAGES = [/^input is not /i, /could not be found/i];
 
 /**
@@ -80,6 +84,8 @@ export class ColumnarDuckdb extends ColumnarBase<DuckDBConnection, ColumnarDuckd
   private _instance: DuckDBInstance | undefined;
   /** `@duckdb/node-api`, loaded by `open`; the code that runs on an open connection reads it. */
   private _api: typeof DuckdbApi | undefined;
+  /** The type ids of the columns `_timeValueOf` fills, made once the library is loaded. */
+  private _timeIds: ReadonlySet<number> | undefined;
   /** The calls of the connection, one after another (`_serial`). */
   private _queue: Promise<unknown> = Promise.resolve();
 
@@ -274,18 +280,64 @@ export class ColumnarDuckdb extends ColumnarBase<DuckDBConnection, ColumnarDuckd
     return VALUE_MESSAGES.some((i) => i.test(e.message)) ? ColumnarQueryError : undefined;
   }
 
-  /** Appends one row, its values in the order of the columns; a missing column gets its default. */
+  /**
+   * Appends one row, its values in the order of the columns; a missing column gets its default. A
+   * `DATE` or `TIMESTAMP` column takes a plain JSON value, an ISO 8601 text, or a `Date`, as the
+   * other drivers do (columnar-12): the appender takes only its own values.
+   */
   private _appendRow(appender: DuckDBAppender, columns: readonly string[], row: ColumnarRow): void {
     columns.forEach((column, index) => {
-      if (!Object.hasOwn(row, column) || row[column] === undefined) {
+      const value = row[column];
+      if (!Object.hasOwn(row, column) || value === undefined) {
         appender.appendDefault();
-      } else if (row[column] === null) {
+      } else if (value === null) {
         appender.appendNull();
       } else {
-        appender.appendValue(row[column] as DuckDBValue, appender.columnType(index));
+        const type = appender.columnType(index);
+        appender.appendValue(this._timeValueOf(value, type) ?? (value as DuckDBValue), type);
       }
     });
     appender.endRow();
+  }
+
+  /**
+   * The value of a `DATE` or `TIMESTAMP` column (`_S`, `_MS`, `_NS`, `TZ`) from an ISO 8601 text or a
+   * `Date`; a time without an offset is UTC, a date alone its midnight UTC. `undefined` for another
+   * column or a value that is no time, which goes to the appender as it is (and fails there with
+   * the library's error). Milliseconds are kept, as a `Date` holds no finer time.
+   * @see ISO 8601
+   */
+  private _timeValueOf(value: unknown, type: DuckDBType): DuckDBValue | undefined {
+    const api = this._api;
+    if (api === undefined) {
+      return undefined;
+    }
+    this._timeIds ??= this._timeTypes(api);
+    if (!this._timeIds.has(type.typeId)) {
+      return undefined;
+    }
+    const date =
+      value instanceof Date
+        ? value
+        : typeof value === 'string'
+          ? new Date(TIME_WITHOUT_OFFSET.test(value) ? `${value.replace(' ', 'T')}Z` : value)
+          : undefined;
+    return date === undefined || Number.isNaN(date.getTime())
+      ? undefined
+      : api.jsToDuckDBValue(date, type);
+  }
+
+  /** The type ids of the columns `_timeValueOf` fills. */
+  private _timeTypes(api: typeof DuckdbApi): ReadonlySet<number> {
+    const id = api.DuckDBTypeId;
+    return new Set<number>([
+      id.DATE,
+      id.TIMESTAMP,
+      id.TIMESTAMP_S,
+      id.TIMESTAMP_MS,
+      id.TIMESTAMP_NS,
+      id.TIMESTAMP_TZ,
+    ]);
   }
 
   /**

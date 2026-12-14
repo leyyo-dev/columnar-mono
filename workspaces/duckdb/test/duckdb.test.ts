@@ -64,6 +64,39 @@ describe('DuckDB', () => {
     await db.close();
   });
 
+  test('[columnar-t253] insert fills DATE and TIMESTAMP columns from ISO texts and Dates; a text that is no time fails', async () => {
+    const db = ColumnarDuckdb.create('times').configure({ file: ':memory:' }).attach();
+    await db.connect();
+    await db.execute(
+      'CREATE TABLE t (id INTEGER, d DATE, ts TIMESTAMP, tz TIMESTAMPTZ, ms TIMESTAMP_MS)',
+    );
+    await db.insert('t', [
+      {
+        id: 1,
+        d: '2026-12-14',
+        ts: '2026-12-14T10:20:30.123Z',
+        tz: '2026-12-14T13:20:30+03:00',
+        ms: '2026-12-14 10:20:30',
+      },
+      { id: 2, d: new Date('2026-01-02T00:00:00Z'), ts: new Date(Date.UTC(2026, 0, 2, 3, 4, 5)) },
+    ]);
+    const { rows } = await db.execute(
+      'SELECT id, CAST(d AS VARCHAR) AS d, CAST(ts AS VARCHAR) AS ts, epoch_ms(tz) AS tz, CAST(ms AS VARCHAR) AS ms FROM t ORDER BY id',
+    );
+    testMatch.same(rows, [
+      {
+        id: 1,
+        d: '2026-12-14',
+        ts: '2026-12-14 10:20:30.123',
+        tz: String(Date.UTC(2026, 11, 14, 10, 20, 30)),
+        ms: '2026-12-14 10:20:30',
+      },
+      { id: 2, d: '2026-01-02', ts: '2026-01-02 03:04:05', tz: null, ms: null },
+    ]);
+    await assert.rejects(db.insert('t', [{ id: 3, d: 'not a date' }]), ColumnarQueryError);
+    await db.close();
+  });
+
   test('[columnar-t139] a statement longer than queryTimeoutMs is stopped', async () => {
     const db = ColumnarDuckdb.create('slow')
       .configure({ file: ':memory:', queryTimeoutMs: 50 })
