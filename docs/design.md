@@ -25,7 +25,10 @@ Out of scope, for good or for now:
   `setRecordIf`).
 - **Streams, async jobs as objects, result pages, cost reports.** The application uses `native`
   (see `todo.md`).
-- **Metrics, health endpoints, ping loops.**
+
+Metrics and health checks came later: `columnar_operations_total` and
+`columnar_operation_duration_seconds` (decision 21), and a health check per connection,
+`columnar-<name>`, through `healthChecks` of `@leyyo/core` (`ping`). There is still no ping loop.
 
 Relational databases are in leyyo/sql-mono, wide-column stores (Cassandra, Bigtable, HBase,
 Azure Table Storage) in leyyo/widecolumn-mono, document stores (DynamoDB, ...) in
