@@ -49,6 +49,7 @@ export interface ColumnarResult<R = Record<string, unknown>> {
    * The rows as the library gives them; empty for a statement that returns none. Every driver
    * gives 64-bit and wider integers (`BIGINT`, `INT64`, `HUGEINT`, `Int64`) as strings, never as
    * `bigint` or as a number that loses digits, so a row is plain JSON; narrower ones are numbers.
+   * @see IEEE 754
    */
   readonly rows: R[];
   /** The rows inserted, updated or deleted, only where the database tells it. */
@@ -420,6 +421,7 @@ export abstract class ColumnarBase<
    * it. For the drivers over HTTP whose database writes 64-bit integers as plain JSON numbers; they
    * turn the values of the 64-bit columns into strings (`ColumnarResult`). `undefined` when empty.
    * The body is read up to `maxResponseBytes` (64 MiB by default); a larger one fails.
+   * @see IEEE 754
    * @throws {ColumnarQueryError} when the body is larger than `maxResponseBytes`.
    */
   protected async readJson(body: AsyncIterable<Uint8Array>, op = 'execute'): Promise<unknown> {
