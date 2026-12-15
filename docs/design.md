@@ -320,8 +320,10 @@ Taken on 2026-11-07:
 6. **`insert` in the base.** Every driver implements it (section 7), except the two that load
    rows only through their own ingestion (decision 15).
 7. **Druid and Pinot.** Two packages.
-8. **The driver's method is required.** `.columnar(...)` is optional; exactly one of the driver's
-   own methods is required (`leyyo.columnar.missing-options`, `leyyo.columnar.conflicting-options`).
+8. **`.configure(...)` is required** (since decision 22). A setup is built from the options or the
+   driver's config given to `.configure(...)`; one attached without it is a developer error
+   (`leyyo.columnar.missing-options`). The earlier `.columnar(...)` and the driver's own methods
+   are gone.
 9. **No constraint class.** A broken key (DuckDB) is a `ColumnarQueryError`.
 10. **ClickHouse errors by code.** The client takes the type from the message, which is not always
     the name of the code (`SELEC` for a syntax error), so the driver maps the numeric codes.
