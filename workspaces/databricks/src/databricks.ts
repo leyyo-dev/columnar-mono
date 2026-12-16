@@ -106,7 +106,10 @@ const MAX_PARAMS = 1000;
 /** The columns of the one row a DML statement answers on Delta tables. */
 const AFFECTED_COLUMN = 'num_affected_rows';
 
-/** A logger that writes nothing: the driver's errors reach the caller, mapped. */
+/**
+ * A logger that writes nothing: the driver's errors reach the caller, mapped, and those of the
+ * connection the `error` listener of `open`.
+ */
 const silent = { log: (): void => undefined };
 
 /** `TTypeId.DECIMAL_TYPE` of the Thrift protocol of Databricks. */
@@ -184,6 +187,12 @@ export class ColumnarDatabricks extends ColumnarBase<
     const timeoutMs = this.queryLimitMs;
     const { DBSQLClient } = await import('@databricks/sql');
     const client = new DBSQLClient({ logger: silent });
+    // An error of the connection between calls goes to the library's logger (silent here) and is
+    // emitted; without a listener it would be lost (columnar-10). The calls' own errors reach the
+    // caller, mapped.
+    client.on('error', (e: unknown) => {
+      log.warn('the Databricks client reported an error', e, { database: this.name });
+    });
     try {
       await client.connect(this._connectionOptions());
       const timeout =

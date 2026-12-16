@@ -1,6 +1,6 @@
 import { afterEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { config, ConfigLoadError, envSource, registry, Sealed } from '@leyyo/core';
+import { config, ConfigLoadError, envSource, logger, registry, Sealed } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   ColumnarAuthenticationError,
@@ -269,6 +269,23 @@ describe('Databricks without a server', () => {
         response: { sqlState: '2D521' },
       },
     );
+
+  test('[columnar-t255] an error the client emits between calls is logged, not lost (columnar-10)', async () => {
+    const native = new FakeSession();
+    const db = await openOn(native);
+    try {
+      const lines = logger.$testCapture();
+      const client = (db as unknown as { _client: DBSQLClient })._client;
+      client.emit('error', new Error('socket hang up'));
+      testMatch.like(
+        lines.find((l) => l.message === 'the Databricks client reported an error'),
+        { level: 'warn' },
+      );
+    } finally {
+      logger.$testReset();
+      vi.restoreAllMocks();
+    }
+  });
 
   test('[columnar-t114] records: a Serializable Delta table; a missing record is taken with MERGE, changed and removed by the value read', async () => {
     const native = new FakeSession();
