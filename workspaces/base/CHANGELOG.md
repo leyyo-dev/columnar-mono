@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.34 (2026-12-16)
+
+Host starts its connections with connections.startAll (llm-12)
+
 ## 2.0.33 (2026-12-14)
 
 Name the external standards the code follows with @see tags (common-155)
