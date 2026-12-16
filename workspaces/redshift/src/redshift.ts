@@ -948,8 +948,13 @@ export class ColumnarRedshift extends ColumnarBase<RedshiftNative, ColumnarRedsh
         database: this.name,
       });
     }
+    // A connection string would win over every option in pg (its server and its sslmode), past
+    // the transport report: its type leaves it out, and one given anyway is dropped with the
+    // warning above (columnar-252).
+    const rest: Record<string, unknown> = { ...library };
+    delete rest['connectionString'];
     return {
-      ...library,
+      ...(rest as typeof library),
       host,
       port: port ?? DEFAULT_PORT,
       database,

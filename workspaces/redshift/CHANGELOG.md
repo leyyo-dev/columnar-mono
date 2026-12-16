@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.29 (2026-12-16)
+
+Redshift drops a connectionString of pool, so its sslmode never passes the transport report (columnar-252)
+
 ## 2.0.28 (2026-12-14)
 
 Add the since records of the config keys

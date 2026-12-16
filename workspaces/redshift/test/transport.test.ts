@@ -101,4 +101,18 @@ describe('transport policy (common-1660)', () => {
     assert.equal('ssl' in poolOf(plain), false);
     testMatch.same(transportPolicy.exceptions(), []);
   });
+
+  test('[columnar-t254] a connectionString given to pool of .native(...) anyway never reaches pg, so sslmode=disable cannot pass as verified TLS (columnar-252)', () => {
+    load('production');
+    const db = ColumnarRedshift.create()
+      .configure(OFF)
+      .native({
+        pool: { connectionString: 'postgres://app@rs.internal:5439/dev?sslmode=disable' },
+      } as never)
+      .attach();
+    const pool = poolOf(db);
+    assert.equal('connectionString' in pool, false);
+    assert.equal(pool.host, 'rs.internal');
+    assert.equal(pool.ssl, true);
+  });
 });
