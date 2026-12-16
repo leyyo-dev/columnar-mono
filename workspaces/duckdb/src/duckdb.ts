@@ -249,7 +249,13 @@ export class ColumnarDuckdb extends ColumnarBase<DuckDBConnection, ColumnarDuckd
     const known = new Set(columns);
     const unknown = [...new Set(rows.flatMap((r) => Object.keys(r)))].filter((k) => !known.has(k));
     if (unknown.length > 0) {
-      throw new ColumnarQueryError({ database: this.name, op: 'insert', table, columns: unknown });
+      throw new ColumnarQueryError({
+        connection: this.name,
+        driver: this.tech,
+        op: 'insert',
+        table,
+        columns: unknown,
+      });
     }
     const appender = await native.createAppender(
       parts.at(-1) ?? table,

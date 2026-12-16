@@ -293,15 +293,15 @@ the same key of a driver's config (`COLUMNAR_{DRIVER}_EAGER`) and over `.configu
 
 The error classes the package defines.
 
-| Error                         | Extends                   | Message                                                                            |
-| ----------------------------- | ------------------------- | ---------------------------------------------------------------------------------- |
-| `ColumnarAuthenticationError` | `BaseError`               | Columnar database {{database}} refused the credentials or a right ({{op}})         |
-| `ColumnarConflictError`       | `ConflictError`           | Columnar database {{database}} stopped the statement for a conflict ({{op}})       |
-| `ColumnarDatabaseError`       | `BaseError`               | Columnar database {{database}} failed ({{op}})                                     |
-| `ColumnarQueryError`          | `BaseError`               | Columnar database {{database}} could not run the statement ({{op}})                |
-| `ColumnarQuotaError`          | `TooManyRequestsError`    | Columnar database {{database}} refused the statement: a limit was reached ({{op}}) |
-| `ColumnarTimeoutError`        | `GatewayTimeoutError`     | Columnar database {{database}} did not finish the statement in time ({{op}})       |
-| `ColumnarUnavailableError`    | `ServiceUnavailableError` | Columnar database {{database}} is unavailable ({{op}})                             |
+| Error                         | Extends                   | Message                                                                              |
+| ----------------------------- | ------------------------- | ------------------------------------------------------------------------------------ |
+| `ColumnarAuthenticationError` | `BaseError`               | Columnar database {{connection}} refused the credentials or a right ({{op}})         |
+| `ColumnarConflictError`       | `ConflictError`           | Columnar database {{connection}} stopped the statement for a conflict ({{op}})       |
+| `ColumnarDatabaseError`       | `BaseError`               | Columnar database {{connection}} failed ({{op}})                                     |
+| `ColumnarQueryError`          | `BaseError`               | Columnar database {{connection}} could not run the statement ({{op}})                |
+| `ColumnarQuotaError`          | `TooManyRequestsError`    | Columnar database {{connection}} refused the statement: a limit was reached ({{op}}) |
+| `ColumnarTimeoutError`        | `GatewayTimeoutError`     | Columnar database {{connection}} did not finish the statement in time ({{op}})       |
+| `ColumnarUnavailableError`    | `ServiceUnavailableError` | Columnar database {{connection}} is unavailable ({{op}})                             |
 
 ## Developer error codes
 

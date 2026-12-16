@@ -8,6 +8,6 @@ import { FQN } from '../namespace.ts';
  * connection stays up.
  */
 @ErrorDef(FQN, {
-  message: 'Columnar database {{database}} refused the statement: a limit was reached ({{op}})',
+  message: 'Columnar database {{connection}} refused the statement: a limit was reached ({{op}})',
 })
 export class ColumnarQuotaError extends TooManyRequestsError {}

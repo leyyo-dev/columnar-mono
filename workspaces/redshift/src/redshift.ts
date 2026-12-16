@@ -332,7 +332,8 @@ export class ColumnarRedshift extends ColumnarBase<RedshiftNative, ColumnarRedsh
         'leyyo.columnar.not-open',
         'The Redshift Data API client is loaded when a data-api connection opens',
         {
-          database: this.name,
+          connection: this.name,
+          driver: this.tech,
           hint: 'The driver loads @aws-sdk/client-redshift-data when a connection in the data-api mode opens; nothing runs on the library before that.',
           fix: `Await connect() of the "${this.name}" connection, or make a call on it, before the code that needs the library.`,
         },
@@ -418,7 +419,8 @@ export class ColumnarRedshift extends ColumnarBase<RedshiftNative, ColumnarRedsh
           'leyyo.columnar.redshift.positional-params',
           'The Redshift Data API takes named parameters (:name) as an object',
           {
-            database: this.name,
+            connection: this.name,
+            driver: this.tech,
             hint: 'In data-api mode the Redshift Data API binds parameters by name (:name); it has no positional placeholders.',
             fix: "Write the placeholders as :name and pass an object: execute('SELECT * FROM events WHERE kind = :kind', { kind }).\nOr use the cluster mode (mode: 'cluster'), which takes $1, $2 with an array.",
           },
@@ -431,7 +433,8 @@ export class ColumnarRedshift extends ColumnarBase<RedshiftNative, ColumnarRedsh
         'leyyo.columnar.redshift.named-params',
         'Redshift over the PostgreSQL protocol takes positional parameters ($1, $2, ...) as an array',
         {
-          database: this.name,
+          connection: this.name,
+          driver: this.tech,
           hint: 'In cluster mode Redshift speaks the PostgreSQL protocol, which binds parameters by position ($1, $2, ...).',
           fix: "Write the placeholders as $1, $2 and pass an array in their order: execute('SELECT * FROM events WHERE kind = $1', [kind]).\nOr use the Data API (mode: 'data-api'), which takes :name with an object.",
         },
@@ -870,7 +873,8 @@ export class ColumnarRedshift extends ColumnarBase<RedshiftNative, ColumnarRedsh
           'leyyo.columnar.redshift.null-param',
           'The Redshift Data API takes no null parameter; write NULL into the statement',
           {
-            database: this.name,
+            connection: this.name,
+            driver: this.tech,
             param: name,
             hint: 'The Redshift Data API sends every parameter as text and has no null value for one.',
             fix: `Leave the ${name} parameter out and write NULL into the statement where it stands.`,
@@ -913,7 +917,7 @@ export class ColumnarRedshift extends ColumnarBase<RedshiftNative, ColumnarRedsh
       failure.status === 'TIMEOUT'
         ? ColumnarTimeoutError
         : (STATEMENT_MESSAGES.find(([i]) => i.test(failure.message))?.[1] ?? ColumnarDatabaseError);
-    return cls.from(failure, { database: this.name, op });
+    return cls.from(failure, { connection: this.name, driver: this.tech, op });
   }
 
   /** pg's pool options: `pool` of `.native(...)`, then the options over it. */
@@ -925,7 +929,8 @@ export class ColumnarRedshift extends ColumnarBase<RedshiftNative, ColumnarRedsh
         'leyyo.columnar.redshift.missing-host',
         'A Redshift connection in cluster mode needs the host of its cluster',
         {
-          database: this.name,
+          connection: this.name,
+          driver: this.tech,
           hint: 'In cluster mode (the default) the driver connects over the PostgreSQL protocol and gives pg every value itself, the host included.',
           fix: `Give the "${this.name}" connection its host: .configure({ host, database, user, password }) or COLUMNAR_REDSHIFT_HOST (COLUMNAR_REDSHIFT_<NAME>_HOST for a named connection).\nOr use the Data API: mode: 'data-api' with workgroupName or clusterIdentifier.`,
         },
@@ -986,7 +991,8 @@ export class ColumnarRedshift extends ColumnarBase<RedshiftNative, ColumnarRedsh
         'leyyo.columnar.redshift.data-target',
         'The Redshift Data API needs exactly one of workgroupName and clusterIdentifier',
         {
-          database: this.name,
+          connection: this.name,
+          driver: this.tech,
           hint: 'A statement of the Data API goes to one target: a Redshift Serverless workgroup or a provisioned cluster, never both or none.',
           fix: `Give the "${this.name}" connection one of them: .configure({ mode: 'data-api', workgroupName: 'analytics', database, region }) for Serverless, or clusterIdentifier for a provisioned cluster.\nIn the config: COLUMNAR_REDSHIFT_WORKGROUP_NAME or COLUMNAR_REDSHIFT_CLUSTER_IDENTIFIER (with _<NAME>_ for a named connection).`,
         },

@@ -360,8 +360,8 @@ export abstract class ColumnarBase<
       'leyyo.columnar.unsupported-scope',
       `${driver} (${this.name}) does not run with the connection scope ${scope}`,
       {
-        database: this.name,
-        driver,
+        connection: this.name,
+        driver: this.tech,
         scope,
         scopes: [...this.connectionScopes],
         hint: 'A client per request is for runtimes that forbid reusing a socket across requests (Cloudflare Workers); the drivers of Node.js open one client for the process.',
@@ -401,8 +401,8 @@ export abstract class ColumnarBase<
       'leyyo.columnar.eager-request',
       `${driver} (${this.name}) opens a client per request and cannot open at start (${given})`,
       {
-        database: this.name,
-        driver,
+        connection: this.name,
+        driver: this.tech,
         given,
         hint: 'With connectionScope request the client opens for each request and closes after it; at start there is no request, so the connection cannot be eager.',
         fix: `Leave eager out of the options of the "${this.name}" connection (or set it false) and unset COLUMNAR_EAGER and COLUMNAR_<DRIVER>_EAGER, or use connectionScope process.`,
@@ -433,7 +433,12 @@ export abstract class ColumnarBase<
       size += chunk.byteLength;
       if (size > max) {
         // Leaving the loop ends the body, so the rest is never read.
-        throw new ColumnarQueryError({ database: this.name, op, maxResponseBytes: max });
+        throw new ColumnarQueryError({
+          connection: this.name,
+          driver: this.tech,
+          op,
+          maxResponseBytes: max,
+        });
       }
       chunks.push(chunk);
     }
@@ -534,7 +539,8 @@ export abstract class ColumnarBase<
         'leyyo.columnar.not-open',
         'The native client exists once the connection is open',
         {
-          database: this.name,
+          connection: this.name,
+          driver: this.tech,
           hint: 'The library client is created when the connection opens: on its first call, or at bootstrap (ColumnarHost) for an eager one; before that there is none.',
           fix: `Await connect() of the "${this.name}" connection before reading .native, read it after a call on it, or open it at start with .configure({ eager: true }) (COLUMNAR_<DRIVER>_EAGER=true, COLUMNAR_EAGER=true).\nCheck .isConnected first when it may run earlier.`,
         },
@@ -757,8 +763,8 @@ export abstract class ColumnarBase<
         'leyyo.columnar.no-compare-and-set',
         `${this.tech} (${this.name}) cannot write a record atomically`,
         {
-          database: this.name,
-          tech: this.tech,
+          connection: this.name,
+          driver: this.tech,
           hint: `${this.tech} has no update or conditional write over its query API, so two processes could both take the same lease.`,
           fix: 'Keep leases and migrations of this database elsewhere: its tables come from its own ingestion specs and table configs, deployed with the application.',
         },
@@ -783,7 +789,8 @@ export abstract class ColumnarBase<
   private _checkRecordKey(key: string): void {
     if (!/^[A-Za-z0-9:._-]{1,200}$/.test(key)) {
       throw new DeveloperError('leyyo.columnar.invalid-record-key', `Invalid record key: ${key}`, {
-        database: this.name,
+        connection: this.name,
+        driver: this.tech,
         key,
         hint: 'A record key is a value of a key column in every database, kept plain so it reads the same in every dialect: letters, digits and :._- only.',
         fix: "Give a key such as 'lease:migrate' or 'history'.",
@@ -798,8 +805,8 @@ export abstract class ColumnarBase<
         'leyyo.columnar.no-insert',
         'This columnar database loads rows only through its own ingestion',
         {
-          database: this.name,
-          tech: this.tech,
+          connection: this.name,
+          driver: this.tech,
           hint: `${this.tech} has no insert statement over its query API; it loads rows through its own ingestion (hasInsert is false).`,
           fix: `Load the rows of the "${this.name}" connection through the database's ingestion (a batch or streaming ingestion task), and use execute(...) only to query them.\nCheck .hasInsert in code that runs on several databases.`,
         },
@@ -810,8 +817,8 @@ export abstract class ColumnarBase<
         'leyyo.columnar.invalid-table',
         'A table name of insert is not a plain, optionally dotted, identifier',
         {
-          database: this.name,
-          tech: this.tech,
+          connection: this.name,
+          driver: this.tech,
           table,
           hint: 'insert(...) puts the table name into a statement of the database; a name with other characters (quotes, spaces, semicolons) could change that statement.',
           fix: `Pass the table as table, schema.table or catalog.schema.table, each part [A-Za-z_][A-Za-z0-9_$]*, without quotes: insert('analytics.events', rows) on the "${this.name}" connection.\nNever build the table name from user input.`,
@@ -844,8 +851,8 @@ export abstract class ColumnarBase<
         'leyyo.columnar.no-params',
         'This columnar database takes no parameters; write the values into the statement',
         {
-          database: this.name,
-          tech: this.tech,
+          connection: this.name,
+          driver: this.tech,
           hint: `${this.tech} has no bound parameters in its query API (hasParams is false), so a statement cannot carry them.`,
           fix: `Call execute(sql) without params on the "${this.name}" connection and write the values into the statement, quoted and escaped by your code.\nCheck .hasParams in code that runs on several databases.`,
         },
@@ -973,9 +980,11 @@ export abstract class ColumnarBase<
     }
     const cls = this.errorClassOf(e);
     if (cls !== undefined) {
-      return cls.from(e, { database: this.name, op });
+      return cls.from(e, { connection: this.name, driver: this.tech, op });
     }
-    return e instanceof BaseError ? e : ColumnarDatabaseError.from(e, { database: this.name, op });
+    return e instanceof BaseError
+      ? e
+      : ColumnarDatabaseError.from(e, { connection: this.name, driver: this.tech, op });
   }
 
   /**
@@ -1033,7 +1042,7 @@ export abstract class ColumnarBase<
    */
   private _openNative(op: string): N {
     if (this._native === undefined) {
-      throw new ColumnarUnavailableError({ database: this.name, op });
+      throw new ColumnarUnavailableError({ connection: this.name, driver: this.tech, op });
     }
     return this._native;
   }

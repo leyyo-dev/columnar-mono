@@ -6,6 +6,6 @@ import { FQN } from '../namespace.ts';
  * update of a table or a Delta conflict; retrying may help. The connection stays up.
  */
 @ErrorDef(FQN, {
-  message: 'Columnar database {{database}} stopped the statement for a conflict ({{op}})',
+  message: 'Columnar database {{connection}} stopped the statement for a conflict ({{op}})',
 })
 export class ColumnarConflictError extends ConflictError {}

@@ -134,7 +134,8 @@ export function columnarSuite(_file: number, target: ColumnarSuiteTarget): void 
       );
       assert.ok(error instanceof ColumnarQueryError);
       testMatch.like(error.params, {
-        database: db.name,
+        connection: db.name,
+        driver: db.tech,
         op: 'execute',
       });
     });

@@ -4,12 +4,12 @@
     "request": "One client per request"
   },
   "leyyo.columnar.error": {
-    "ColumnarUnavailableError": "Columnar database {{database}} is unavailable ({{op}})",
-    "ColumnarAuthenticationError": "Columnar database {{database}} refused the credentials or a right ({{op}})",
-    "ColumnarTimeoutError": "Columnar database {{database}} did not finish the statement in time ({{op}})",
-    "ColumnarQuotaError": "Columnar database {{database}} refused the statement: a limit was reached ({{op}})",
-    "ColumnarConflictError": "Columnar database {{database}} stopped the statement for a conflict ({{op}})",
-    "ColumnarQueryError": "Columnar database {{database}} could not run the statement ({{op}})",
-    "ColumnarDatabaseError": "Columnar database {{database}} failed ({{op}})"
+    "ColumnarUnavailableError": "Columnar database {{connection}} is unavailable ({{op}})",
+    "ColumnarAuthenticationError": "Columnar database {{connection}} refused the credentials or a right ({{op}})",
+    "ColumnarTimeoutError": "Columnar database {{connection}} did not finish the statement in time ({{op}})",
+    "ColumnarQuotaError": "Columnar database {{connection}} refused the statement: a limit was reached ({{op}})",
+    "ColumnarConflictError": "Columnar database {{connection}} stopped the statement for a conflict ({{op}})",
+    "ColumnarQueryError": "Columnar database {{connection}} could not run the statement ({{op}})",
+    "ColumnarDatabaseError": "Columnar database {{connection}} failed ({{op}})"
   }
 }

@@ -83,7 +83,7 @@ describe('host', () => {
     const error = await testTool.rejectionOf(new ColumnarHost().connect());
     assert.ok(error instanceof ColumnarDatabaseError);
     testMatch.like(error.params, {
-      database: 'broken',
+      connection: 'broken',
       op: 'connect',
     });
   });
@@ -135,7 +135,7 @@ describe('execute and errors', () => {
     const error = await testTool.rejectionOf(db.execute('SELECT 1'));
     assert.ok(error instanceof ColumnarQuotaError);
     testMatch.like(error.params, {
-      database: 'main',
+      connection: 'main',
       op: 'execute',
     });
     assert.ok(error.$causes.includes(original));
@@ -144,7 +144,7 @@ describe('execute and errors', () => {
   test('[columnar-t49] an unknown error is ColumnarDatabaseError; an error of the platform stays', () => {
     const db = FakeDatabase.create().configure({}).attach();
     assert.ok(db.mapError(fakeLibraryError('other')) instanceof ColumnarDatabaseError);
-    const own = new ColumnarUnavailableError({ database: 'x', op: 'y' });
+    const own = new ColumnarUnavailableError({ connection: 'x', op: 'y' });
     assert.equal(db.mapError(own), own);
   });
 
@@ -167,7 +167,7 @@ describe('execute and errors', () => {
 
   test('[columnar-t52] every error class of the package comes back from mapError as it is', () => {
     const db = FakeDatabase.create().configure({}).attach();
-    const params = { database: 'x', op: 'y' };
+    const params = { connection: 'x', op: 'y' };
     const own = [
       new ColumnarUnavailableError(params),
       new ColumnarAuthenticationError(params),
@@ -182,7 +182,7 @@ describe('execute and errors', () => {
   });
 
   test('[columnar-t53] a limit of the database is a 429, never a 504 or a 503 (2026-11-15)', () => {
-    const error = new ColumnarQuotaError({ database: 'x', op: 'y' });
+    const error = new ColumnarQuotaError({ connection: 'x', op: 'y' });
     assert.ok(error instanceof TooManyRequestsError);
     assert.equal(error.params['$status'], 429);
     assert.ok(!(error instanceof GatewayTimeoutError));
@@ -400,7 +400,7 @@ describe('default limits', () => {
     const small = FakeDatabase.create('small').configure({ maxResponseBytes: 25 }).attach();
     const error = await testTool.rejectionOf(readJson(small, chunks()));
     assert.ok(error instanceof ColumnarQueryError);
-    testMatch.like(error.params, { database: 'small', op: 'query', maxResponseBytes: 25 });
+    testMatch.like(error.params, { connection: 'small', op: 'query', maxResponseBytes: 25 });
     assert.equal(pulled, 3);
     const off = FakeDatabase.create('off').configure({ maxResponseBytes: 0 }).attach();
     const big = '[' + Array.from({ length: 1000 }, () => '1').join(',') + ']';
@@ -423,7 +423,7 @@ describe('default limits', () => {
     vi.spyOn(Logger.prototype as unknown as Record<'warn', unknown>, 'warn', 'get').mockReturnValue(
       warn,
     );
-    const refused = new ColumnarDatabaseError({ database: 'plain', op: 'cancel' });
+    const refused = new ColumnarDatabaseError({ connection: 'plain', op: 'cancel' });
     try {
       plain.notStopped(refused, { queryId: 'q1' });
     } finally {
@@ -445,7 +445,7 @@ describe('host close', () => {
     const two = FakeDatabase.create('two').configure({}).attach();
     const host = new ColumnarHost();
     await host.connect();
-    const broken = new ColumnarDatabaseError({ database: 'one', op: 'close' });
+    const broken = new ColumnarDatabaseError({ connection: 'one', op: 'close' });
     vi.spyOn(one, 'close').mockRejectedValue(broken);
     const warn = vi.fn();
     vi.spyOn(Logger.prototype as unknown as Record<'warn', unknown>, 'warn', 'get').mockReturnValue(

@@ -194,7 +194,7 @@ export class ColumnarPinot extends ColumnarBase<
       const cls =
         (failure.errorCode === undefined ? undefined : CODES[failure.errorCode]) ??
         ColumnarDatabaseError;
-      throw cls.from(failure, { database: this.name, op });
+      throw cls.from(failure, { connection: this.name, driver: this.tech, op });
     }
     const names = answer.resultTable?.dataSchema?.columnNames ?? [];
     const types = answer.resultTable?.dataSchema?.columnDataTypes ?? [];

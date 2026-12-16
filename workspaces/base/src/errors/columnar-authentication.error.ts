@@ -6,6 +6,6 @@ import { FQN } from '../namespace.ts';
  * setup (500), not of the connection, so it never marks the connection down.
  */
 @ErrorDef(FQN, {
-  message: 'Columnar database {{database}} refused the credentials or a right ({{op}})',
+  message: 'Columnar database {{connection}} refused the credentials or a right ({{op}})',
 })
 export class ColumnarAuthenticationError extends BaseError {}

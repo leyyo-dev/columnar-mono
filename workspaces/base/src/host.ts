@@ -59,7 +59,12 @@ export class ColumnarHost {
       name: database.name,
       open: () => database.connect(),
       probe: () => connections.probe(database),
-      unavailable: () => new ColumnarUnavailableError({ database: database.name, op: 'down' }),
+      unavailable: () =>
+        new ColumnarUnavailableError({
+          connection: database.name,
+          driver: database.tech,
+          op: 'down',
+        }),
       direction: database.direction,
       isEager: database.$leyyo.isEager(),
     };

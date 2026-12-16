@@ -229,7 +229,7 @@ describe('DuckDB', () => {
     // A connection closed while its call runs: DuckDB refuses the interrupt then.
     const native = {
       interrupt: (): never => {
-        throw new ColumnarQueryError({ database: 'closing', op: 'interrupt' });
+        throw new ColumnarQueryError({ connection: 'closing', op: 'interrupt' });
       },
     };
     const lines = logger.$testCapture();

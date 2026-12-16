@@ -273,7 +273,7 @@ One class per kind (`err.1.2`), in `@leyyo/columnar`, extending the base classes
 | `ColumnarQueryError`          | `BaseError`               | the statement is wrong: syntax, unknown table or column, wrong types                                              |
 | `ColumnarDatabaseError`       | `BaseError`               | any other failure of the database or its library                                                                  |
 
-- Params: `database` (the connection name) and `op` (`execute`, `insert`, `connect`, `close` or
+- Params: `connection` (the connection name), `driver` (its `tech`) and `op` (`execute`, `insert`, `connect`, `close` or
   what the caller gives `mapError`). Never the values of the parameters or rows.
 - Mistakes in the setup are `DeveloperError`s with `leyyo.columnar.*` keys.
 - Texts in `src/assets/i18n/en.json` of the base (the leyyo `txt` rule).

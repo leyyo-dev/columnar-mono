@@ -244,7 +244,8 @@ export class ColumnarBigquery extends ColumnarBase<BigQuery, ColumnarBigqueryOpt
         'leyyo.columnar.bigquery.table-name',
         'A BigQuery table is `dataset.table` or `project.dataset.table`, or `table` with a default dataset',
         {
-          database: this.name,
+          connection: this.name,
+          driver: this.tech,
           table,
           hint: 'BigQuery loads rows into a table of a dataset; a table name without one needs the default dataset of the connection.',
           fix: `Name the table as dataset.table or project.dataset.table in insert(...) on the "${this.name}" connection.\nOr set the default dataset: .configure({ ..., dataset: 'analytics' }) or COLUMNAR_BIGQUERY_DATASET.`,
@@ -335,7 +336,8 @@ export class ColumnarBigquery extends ColumnarBase<BigQuery, ColumnarBigqueryOpt
         'leyyo.columnar.bigquery.records-dataset',
         'BigQuery keeps the records of a connection in its default dataset, and it has none',
         {
-          database: this.name,
+          connection: this.name,
+          driver: this.tech,
           hint: 'getRecord and setRecordIf keep their table, leyyo_columnar_records, in the default dataset of the connection.',
           fix: `Set the default dataset of the "${this.name}" connection: .configure({ ..., dataset: 'analytics' }) or COLUMNAR_BIGQUERY_DATASET.`,
         },

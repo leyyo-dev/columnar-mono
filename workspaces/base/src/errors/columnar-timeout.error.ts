@@ -6,6 +6,6 @@ import { FQN } from '../namespace.ts';
  * help (504). The connection stays up.
  */
 @ErrorDef(FQN, {
-  message: 'Columnar database {{database}} did not finish the statement in time ({{op}})',
+  message: 'Columnar database {{connection}} did not finish the statement in time ({{op}})',
 })
 export class ColumnarTimeoutError extends GatewayTimeoutError {}

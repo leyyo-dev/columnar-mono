@@ -6,6 +6,6 @@ import { FQN } from '../namespace.ts';
  * class that marks an optional connection down (503).
  */
 @ErrorDef(FQN, {
-  message: 'Columnar database {{database}} is unavailable ({{op}})',
+  message: 'Columnar database {{connection}} is unavailable ({{op}})',
 })
 export class ColumnarUnavailableError extends ServiceUnavailableError {}
