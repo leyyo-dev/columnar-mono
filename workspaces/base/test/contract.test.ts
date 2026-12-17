@@ -13,8 +13,8 @@ dataSourceContractSuite(8, {
   area: 'columnar',
   tech: 'fake',
   pool: columnars,
-  // The contract opens every connection at bootstrap: eager, as before connections opened on their
-  // first call (broker-308); the lazy open is covered by columnar-t223 and the tests after it.
+  // The contract opens every connection at bootstrap: eager; `lazy` tests the open on the first
+  // call (dsr.3.8), columnar-t224 what is the area's own.
   setup: (name) => FakeDatabase.create(name).configure({ eager: true }),
   bare: (name) => FakeDatabase.create(name),
   host: () => new ColumnarHost(),
@@ -31,6 +31,19 @@ dataSourceContractSuite(8, {
   },
   inject: (name) => InjectColumnar(name),
   infra: true,
+  lazy: {
+    setup: (name) => FakeDatabase.create(name).configure({}),
+    native: (db) => db.native,
+    hold: (db) => {
+      let release = (): void => undefined;
+      (db as FakeDatabase).openGate = new Promise((resolve) => {
+        release = resolve;
+      });
+      return () => {
+        release();
+      };
+    },
+  },
   reset: () => {
     connections.$testReset();
     // Forgets the metrics; they are created again at their first use.
