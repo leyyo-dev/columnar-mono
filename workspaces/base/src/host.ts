@@ -88,7 +88,8 @@ export class ColumnarHost {
             limit === undefined || !(limit.timeoutMs > 0) ? Infinity : limit.timeoutMs,
           );
     connections.stop('columnar');
-    const list = columnars.list();
+    // A close builds nothing: a setup left without .attach() was never started.
+    const list = columnars.$leyyo.attached();
     const results = await Promise.allSettled(list.map((d) => this._closeWithin(d, timeoutMs)));
     results.forEach((r, index) => {
       if (r.status === 'rejected') {
