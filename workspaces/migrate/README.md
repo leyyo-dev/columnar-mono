@@ -96,14 +96,15 @@ columnarMigrations.define({
 
 ## Running
 
-| How                          | What                                                                   |
-| ---------------------------- | ---------------------------------------------------------------------- |
-| `leyyo run columnar.migrate` | the migrations of every attached connection (`leyyo migrate columnar`) |
-| `leyyo run columnar.seed`    | the seeds of `DEPLOY_ENV`                                              |
-| `... --clickhouse`           | only the ClickHouse connection `main`; `--<tech> [name]` may repeat    |
-| `COLUMNAR_MIGRATE_ON_START`  | migrations at start (`leyyo start --migrate`), off by default          |
-| `COLUMNAR_SEED_ON_START`     | seeds at start (`leyyo start --seed`), off by default                  |
-| `columnarMigrate.migrate()`  | the same from code; `.seed(...)`                                       |
+| How                             | What                                                                                 |
+| ------------------------------- | ------------------------------------------------------------------------------------ |
+| `leyyo run columnar.migrate`    | the migrations of every attached connection (`leyyo migrate columnar`)               |
+| `leyyo run columnar.seed`       | the seeds of `DEPLOY_ENV`                                                            |
+| `... --clickhouse`              | only the ClickHouse connection `main`; `--<tech> [name]` may repeat                  |
+| `COLUMNAR_MIGRATE_ON_START`     | migrations at start (`leyyo start --migrate`), off by default                        |
+| `COLUMNAR_SEED_ON_START`        | seeds at start (`leyyo start --seed`), off by default                                |
+| `COLUMNAR_MIGRATE_SHOULD_CHECK` | with `COLUMNAR_MIGRATE_ON_START` off, a check of the history at start, on by default |
+| `columnarMigrate.migrate()`     | the same from code; `.seed(...)`                                                     |
 
 At start, the migrations run at bootstrap right after `ColumnarHost` has checked the config of the
 connections and opened the eager ones, and the seeds at the end of bootstrap, after the
@@ -112,6 +113,15 @@ connection left for its first call (`@leyyo/columnar`, "When a connection opens"
 migration or seed stays closed and opens on its first call later. A connection that cannot open
 for its steps stops the start. A process started for a task (`leyyo run`) skips the settings at
 start; a task opens a connection on its first statement on it.
+
+Where the migrations do not run at start (`COLUMNAR_MIGRATE_ON_START` off, and not a task),
+`ColumnarMigrateHost` checks them instead (`COLUMNAR_MIGRATE_SHOULD_CHECK`, on by default;
+`columnarMigrate.check()` from code): it reads the history of every connection that has migrations without
+the lock, its record, and logs the warning `The history has steps the code does not` (with `versions`
+and the code's `latest`) when the history holds a step the code lacks, so a pod of an older image
+says its schema is ahead of it (columnar-t256 on DuckDB, columnar-t156 on ClickHouse). It never creates the history: a missing one reads as
+empty. A history that cannot be read is logged at `debug`. The check opens such a connection at
+start, as the migrations would; turn it off where a connection must stay closed until its first call.
 
 ## Testing
 

@@ -286,12 +286,15 @@ columnarSeeds.define({
 
 - One command and one history for every data source of a service.
 - No pod runs a step twice, also on databases without locks.
+- A pod that does not run them reads the history at start without the lock and warns when it
+  holds a step the code lacks (a pod of an older image on a newer schema; 2026-12-18,
+  `COLUMNAR_MIGRATE_SHOULD_CHECK`).
 
 **Why it is shaped this way.** The records live in the base so a lease of the application's own
 (a nightly rollup that one pod runs) uses them too; Druid and Pinot, which have no DML, refuse them
 instead of pretending, since their tables come from ingestion specs deployed with the application.
 
-**columnar-u23**
+**columnar-u23** columnar-t256
 
 ## A columnar connection that opens on its first call (2026-11-27)
 

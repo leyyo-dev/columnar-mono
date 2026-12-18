@@ -3,6 +3,7 @@ import {
   migrateRunner,
   stepFiles,
   type MigrateArea,
+  type MigrateCheck,
   type MigrateReport,
 } from '@leyyo/migrate';
 import { columnars, type ColumnarBase } from '@leyyo/columnar';
@@ -79,6 +80,14 @@ export interface ColumnarMigrate {
    * @throws {BaseError} the error of a failing step; the steps before it stay applied.
    */
   seed(args?: readonly string[]): Promise<readonly MigrateReport[]>;
+  /**
+   * Checks the migrations of every attached connection that has some against its history, without
+   * the lock: a step the history has and the code does not is logged as a warning (`The history
+   * has steps the code does not`). `ColumnarMigrateHost` runs it at bootstrap where the migrations
+   * do not run. A history that cannot be read is logged at `debug` and skipped.
+   * @throws {DeveloperError} the developer errors of the steps (`leyyo.migrate.duplicate-version`).
+   */
+  check(): Promise<readonly MigrateCheck[]>;
 }
 
 class ColumnarMigrateImpl implements ColumnarMigrate {
@@ -88,6 +97,10 @@ class ColumnarMigrateImpl implements ColumnarMigrate {
 
   seed(args: readonly string[] = []): Promise<readonly MigrateReport[]> {
     return migrateRunner.run(columnarArea, 'seed', args);
+  }
+
+  check(): Promise<readonly MigrateCheck[]> {
+    return migrateRunner.check(columnarArea, 'migration');
   }
 }
 

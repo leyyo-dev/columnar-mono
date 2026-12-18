@@ -4,7 +4,14 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { strict as assert } from 'node:assert';
-import { config, connections, packageAssets, tasks, type DeveloperError } from '@leyyo/core';
+import {
+  config,
+  connections,
+  Logger,
+  packageAssets,
+  tasks,
+  type DeveloperError,
+} from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { ColumnarHost, columnars, type ColumnarBase } from '@leyyo/columnar';
 import { ColumnarClickhouse } from '@leyyo/columnar-clickhouse';
@@ -16,6 +23,7 @@ import {
   COLUMNAR_MIGRATE_HISTORY_KEY,
   columnarMigrate,
   ColumnarMigrateHost,
+  ColumnarMigrateTarget,
   columnarMigrations,
   columnarSeeds,
 } from '@leyyo/columnar-migrate';
@@ -197,6 +205,8 @@ describe.skipIf(clickhouse['url'] === undefined)('ClickHouse', () => {
           await d.execute(`INSERT INTO ${table} VALUES ('besiktas', '2026-11-01', 840.50)`);
         },
       });
+      // The check reads a missing history as empty, without the lock.
+      testMatch.same(await new ColumnarMigrateTarget(db).applied(), []);
       const runs = await Promise.all([
         columnarMigrate.migrate(['--clickhouse', name]),
         columnarMigrate.migrate(['--clickhouse', name]),
@@ -207,6 +217,10 @@ describe.skipIf(clickhouse['url'] === undefined)('ClickHouse', () => {
       ]);
       const { rows } = await db.execute<{ n: string }>(`SELECT count() AS n FROM ${table}`);
       assert.equal(Number(rows[0]?.n), 2);
+      testMatch.same((await new ColumnarMigrateTarget(db).applied()).map((r) => r.name).sort(), [
+        'daily-sales',
+        'second-shop',
+      ]);
     } finally {
       await db.execute(`DROP TABLE IF EXISTS ${table}`).catch(() => undefined);
       const history = await db.getRecord(COLUMNAR_MIGRATE_HISTORY_KEY).catch(() => undefined);
@@ -249,7 +263,57 @@ describe('a history written by another runner', () => {
 });
 
 describe('the migrations at start', () => {
-  test('[columnar-t226] COLUMNAR_MIGRATE_ON_START opens the connections with steps; one without steps, or a start without it, leaves them idle', async () => {
+  test('[columnar-t256] without COLUMNAR_MIGRATE_ON_START the host reads the history without the lock and warns of steps the code lacks; a missing history stays missing', async () => {
+    const db = await warehouse();
+    const ran: string[] = [];
+    salesMigration(ran);
+    const warn = vi.fn();
+    vi.spyOn(Logger.prototype as unknown as Record<'warn', unknown>, 'warn', 'get').mockReturnValue(
+      warn,
+    );
+    try {
+      // No history yet: nothing to warn about, nothing applied, nothing written.
+      await new ColumnarMigrateHost().migrate();
+      testMatch.same(ran, []);
+      assert.equal(warn.mock.calls.length, 0);
+      testMatch.same(await new ColumnarMigrateTarget(db).applied(), []);
+      assert.equal(await db.getRecord(COLUMNAR_MIGRATE_HISTORY_KEY), undefined);
+      salesMigration(ran, 2);
+      await columnarMigrate.migrate();
+      // A pod of an older image knows step 1 only; another pod holds the lock, which the check
+      // does not wait for.
+      columnarMigrations.$testReset();
+      salesMigration(ran);
+      await locks.tryAcquire('migrate:duckdb/main', { leaseMs: 90_000 });
+      await new ColumnarMigrateHost().migrate();
+      assert.equal(warn.mock.calls[0]?.[0], 'The history has steps the code does not');
+      testMatch.like(warn.mock.calls[0][1], {
+        area: 'columnar',
+        tech: 'duckdb',
+        connection: 'main',
+        versions: [2],
+        latest: 1,
+      });
+      testMatch.same(
+        (await columnarMigrate.check()).map((c) => [c.connection, c.unknown.map((r) => r.name)]),
+        [['main', ['sales-2']]],
+      );
+      // Turned off, nothing is read.
+      config.$testReset();
+      config.load({
+        sources: [
+          testTool.source({ DEPLOY_ENV: 'test', COLUMNAR_MIGRATE_SHOULD_CHECK: 'false' }, 'env'),
+        ],
+      });
+      warn.mockClear();
+      await new ColumnarMigrateHost().migrate();
+      assert.equal(warn.mock.calls.length, 0);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  test('[columnar-t226] COLUMNAR_MIGRATE_ON_START opens the connections with steps; one without steps, or a start without it and without the check, leaves them idle', async () => {
     const ran: string[] = [];
     salesMigration(ran);
     config.$testReset();
@@ -271,7 +335,13 @@ describe('the migrations at start', () => {
     connections.$testReset();
     columnars.$testReset();
     config.$testReset();
-    config.load({ sources: [testTool.source({ DEPLOY_ENV: 'test' }, 'env')] });
+    // Without it and without the check, which reads the history and so opens the connection,
+    // they stay idle.
+    config.load({
+      sources: [
+        testTool.source({ DEPLOY_ENV: 'test', COLUMNAR_MIGRATE_SHOULD_CHECK: 'false' }, 'env'),
+      ],
+    });
     const idle = ColumnarDuckdb.create().configure({ file: ':memory:', eager: false }).attach();
     await new ColumnarHost().connect();
     await new ColumnarMigrateHost().migrate();

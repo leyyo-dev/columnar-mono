@@ -11,20 +11,29 @@ const MAX_TIMER_MS = 2_147_483_647;
  * Applies the migrations at bootstrap when `COLUMNAR_MIGRATE_ON_START` is on: after `ColumnarHost`
  * registered the connections, before the ready stage. A connection with steps opens here, on the
  * first call of its run (a connection opens on its first call otherwise); one without steps stays
- * as it is. A run of `leyyo run` skips it. Joins the application when the package is imported.
+ * as it is. With it off, it checks them
+ * instead (`COLUMNAR_MIGRATE_SHOULD_CHECK`, on by default): a step the history has and the code
+ * does not is a warning, so a pod of an older image says its schema is ahead of it. A run of
+ * `leyyo run` skips both. Joins the application when the package is imported.
  */
 @Injectable()
 export class ColumnarMigrateHost {
   /**
    * Applies the pending migrations of every attached connection, when asked to; the connections
-   * with steps open for it.
+   * with steps open for it. Checks them against the history otherwise.
    * @throws {BaseError} the error of a connection that cannot open, or of a failing step, which
    * stops the start.
    */
   @OnBootstrap({ after: [ColumnarHost], timeoutMs: MAX_TIMER_MS })
   async migrate(): Promise<void> {
-    if (!tasks.isTask && config.get(ColumnarMigrateConfig).onStart) {
+    if (tasks.isTask) {
+      return;
+    }
+    const options = config.get(ColumnarMigrateConfig);
+    if (options.onStart) {
       await columnarMigrate.migrate();
+    } else if (options.shouldCheck) {
+      await columnarMigrate.check();
     }
   }
 }
