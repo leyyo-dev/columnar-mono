@@ -30,6 +30,7 @@ import {
   type RedshiftPoolConfig,
 } from '@leyyo/columnar-redshift';
 import { redshiftData } from '@leyyo/columnar-redshift/sdk';
+import { vitestKit } from '@leyyo/test/vitest';
 
 // The cluster suite runs when COLUMNAR_REDSHIFT_HOST is set, with _PORT, _DATABASE, _USER,
 // _PASSWORD and _SSL (locally the PostgreSQL container ly-postgres). The Data API suite runs when
@@ -67,6 +68,11 @@ const TABLE = {
 };
 
 describe.skipIf(host === undefined)('Redshift cluster', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/columnar-redshift',
+    target: 'PostgreSQL 16 standing in for Amazon Redshift (postgres:16-alpine)',
+    kind: 'emulator',
+  });
   columnarSuite(2, {
     attach: (name) => ColumnarRedshift.create(name).configure(cluster).attach(),
     dialect: {
@@ -79,6 +85,11 @@ describe.skipIf(host === undefined)('Redshift cluster', () => {
 });
 
 describe.skipIf(!hasData)('Redshift Data API', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/columnar-redshift',
+    target: 'Amazon Redshift Data API',
+    kind: 'account',
+  });
   columnarSuite(3, {
     attach: (name) => ColumnarRedshift.create(name).configure(data).attach(),
     dialect: {
@@ -840,6 +851,11 @@ describe('sealed fields', () => {
 });
 
 describe.skipIf(host === undefined)('broken connections', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/columnar-redshift',
+    target: 'PostgreSQL 16 standing in for Amazon Redshift (postgres:16-alpine)',
+    kind: 'emulator',
+  });
   afterEach(() => {
     columnars.$testReset();
   });

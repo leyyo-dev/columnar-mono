@@ -24,6 +24,7 @@ import {
   type ColumnarDatabricksOptions,
   type DatabricksConnectionOptions,
 } from '@leyyo/columnar-databricks';
+import { vitestKit } from '@leyyo/test/vitest';
 
 // Runs against a SQL warehouse when COLUMNAR_DATABRICKS_HOST is set, with _PATH (the HTTP path of
 // the warehouse), _TOKEN, _CATALOG and _SCHEMA; skipped otherwise.
@@ -38,6 +39,11 @@ const options: ColumnarDatabricksOptions = {
 };
 
 describe.skipIf(host === undefined)('Databricks', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/columnar-databricks',
+    target: 'Databricks SQL warehouse',
+    kind: 'account',
+  });
   columnarSuite(2, {
     attach: (name) => ColumnarDatabricks.create(name).configure(options).attach(),
     dialect: {

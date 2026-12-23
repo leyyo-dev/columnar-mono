@@ -14,6 +14,7 @@ import {
 import { HttpClientCanceledError } from '@leyyo/http';
 import { AxiosProvider } from '@leyyo/http-axios';
 import { COLUMNAR_PINOT_CONFIG, ColumnarPinot, ColumnarPinotConfig } from '@leyyo/columnar-pinot';
+import { vitestKit } from '@leyyo/test/vitest';
 import { FakeProvider } from '../../druid/test/fake-provider.ts';
 
 // The server tests run against a broker when COLUMNAR_PINOT_URL is set (http://host:8099), with _USER
@@ -30,6 +31,11 @@ afterEach(() => {
 });
 
 describe.skipIf(url === undefined)('Pinot server', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/columnar-pinot',
+    target: 'Apache Pinot (apachepinot/pinot:latest)',
+    kind: 'container',
+  });
   test('[columnar-t157] runs a select, refuses a wrong one, parameters and insert', async () => {
     AxiosProvider.create().client({ timeoutMs: 10_000 }).attach();
     const db = ColumnarPinot.create('server')

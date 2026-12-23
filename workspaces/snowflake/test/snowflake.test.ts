@@ -27,6 +27,7 @@ import snowflake, {
   type ConnectionOptions,
   type StatementOption,
 } from 'snowflake-sdk';
+import { vitestKit } from '@leyyo/test/vitest';
 
 // Runs against Snowflake when COLUMNAR_SNOWFLAKE_ACCOUNT is set, with _USER, _PASSWORD,
 // _WAREHOUSE, _DATABASE, _SCHEMA, _ROLE and _AUTHENTICATOR as the account needs; skipped
@@ -45,6 +46,11 @@ const options: ColumnarSnowflakeOptions = {
 };
 
 describe.skipIf(account === undefined)('Snowflake', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/columnar-snowflake',
+    target: 'Snowflake',
+    kind: 'account',
+  });
   columnarSuite(2, {
     attach: (name) => ColumnarSnowflake.create(name).configure(options).attach(),
     dialect: {

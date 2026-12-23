@@ -27,6 +27,7 @@ import {
   columnarMigrations,
   columnarSeeds,
 } from '@leyyo/columnar-migrate';
+import { vitestKit } from '@leyyo/test/vitest';
 
 /** An open DuckDB in memory: Velo's sales warehouse. */
 async function warehouse(name?: string): Promise<ColumnarBase> {
@@ -180,6 +181,11 @@ describe('SQL files', () => {
 const clickhouse = testTool.envOf('COLUMNAR_CLICKHOUSE');
 
 describe.skipIf(clickhouse['url'] === undefined)('ClickHouse', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/columnar-migrate',
+    target: 'ClickHouse 25.8 (clickhouse/clickhouse-server:25.8)',
+    kind: 'container',
+  });
   test('[columnar-t156] a SQL file and a step in code run once under the lock; the history is a record', async () => {
     const appDir = mkdtempSync(join(tmpdir(), 'leyyo-columnar-migrate-'));
     packageAssets.useAppDir(appDir);

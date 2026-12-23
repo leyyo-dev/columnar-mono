@@ -14,6 +14,7 @@ import {
 import { HttpClientCanceledError } from '@leyyo/http';
 import { AxiosProvider } from '@leyyo/http-axios';
 import { COLUMNAR_DRUID_CONFIG, ColumnarDruid, ColumnarDruidConfig } from '@leyyo/columnar-druid';
+import { vitestKit } from '@leyyo/test/vitest';
 import { FakeProvider } from './fake-provider.ts';
 
 // The server tests run against a router when COLUMNAR_DRUID_URL is set (http://host:8888), with _USER
@@ -30,6 +31,11 @@ afterEach(() => {
 });
 
 describe.skipIf(url === undefined)('Druid server', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/columnar-druid',
+    target: 'Apache Druid',
+    kind: 'server',
+  });
   test('[columnar-t119] runs a select, refuses a wrong one and refuses insert', async () => {
     AxiosProvider.create().client({ timeoutMs: 10_000 }).attach();
     const db = ColumnarDruid.create('server')

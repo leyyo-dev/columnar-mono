@@ -114,6 +114,11 @@ standard TC39 decorators, `@leyyo/core` imported first.
   | `COLUMNAR_SNOWFLAKE_ACCOUNT`, `_USER`, `_PASSWORD`, `_WAREHOUSE`, `_DATABASE`, `_SCHEMA`, `_ROLE`                              | none                          |
   | `COLUMNAR_DATABRICKS_HOST`, `_PATH`, `_TOKEN`, `_CATALOG`, `_SCHEMA`                                                           | none                          |
   | `COLUMNAR_PINOT_URL`; `COLUMNAR_DRUID_URL` (no shared suite: a few statements on the server's tables)                          | `ly-pinot`; Druid none        |
+- A run against the real servers is recorded in `docs/real-runs.json`: every suite gated on a
+  server's keys says what it runs against (`vitestKit.useRealRun(...)` of `@leyyo/test/vitest`,
+  first in its `describe`). Record with a full run, the server keys set and `LEYYO_REAL_RUNS=1`
+  (`LEYYO_REAL_RUNS=1 npm test`), never with a filter (`-t`, one file): the line counts the tests
+  that ran. Without the switch nothing is written.
 
 ## Before committing
 

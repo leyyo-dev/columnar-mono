@@ -29,6 +29,7 @@ import {
   ColumnarClickhouseConfig,
   type ColumnarClickhouseOptions,
 } from '@leyyo/columnar-clickhouse';
+import { vitestKit } from '@leyyo/test/vitest';
 
 // Runs against a real server when COLUMNAR_CLICKHOUSE_URL is set (ly-clickhouse:
 // http://localhost:38123), with _USER, _PASSWORD and _DATABASE as the server needs; skipped
@@ -43,6 +44,11 @@ const options: ColumnarClickhouseOptions = {
 };
 
 describe.skipIf(url === undefined)('ClickHouse server', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/columnar-clickhouse',
+    target: 'ClickHouse 25.8 (clickhouse/clickhouse-server:25.8)',
+    kind: 'container',
+  });
   columnarSuite(2, {
     attach: (name) => ColumnarClickhouse.create(name).configure(options).attach(),
     dialect: {
@@ -57,6 +63,11 @@ describe.skipIf(url === undefined)('ClickHouse server', () => {
 });
 
 describe.skipIf(url === undefined)('ClickHouse server, own behaviour', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/columnar-clickhouse',
+    target: 'ClickHouse 25.8 (clickhouse/clickhouse-server:25.8)',
+    kind: 'container',
+  });
   afterEach(() => {
     columnars.$testReset();
   });

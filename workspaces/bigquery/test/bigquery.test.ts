@@ -20,6 +20,7 @@ import {
 } from '@leyyo/columnar-bigquery';
 import { bigquery } from '@leyyo/columnar-bigquery/sdk';
 import { gcpCredentials } from '@leyyo/cloud-gcp';
+import { vitestKit } from '@leyyo/test/vitest';
 
 // Runs against the emulator when COLUMNAR_BIGQUERY_API_ENDPOINT is set
 // (ly-bigquery-emulator: http://localhost:39050), with _PROJECT_ID and _DATASET (`leyyo` and
@@ -37,7 +38,17 @@ const options: ColumnarBigqueryOptions | undefined =
       ? { projectId: project, dataset }
       : undefined;
 
+// What a run is recorded against: the emulator of the catalog, or BigQuery itself with an account.
+const REAL_RUN =
+  emulator !== undefined
+    ? ({
+        target: 'BigQuery emulator (ghcr.io/goccy/bigquery-emulator:latest)',
+        kind: 'emulator',
+      } as const)
+    : ({ target: 'Google BigQuery', kind: 'account' } as const);
+
 describe.skipIf(options === undefined)('BigQuery', () => {
+  vitestKit.useRealRun({ package: '@leyyo/columnar-bigquery', ...REAL_RUN });
   columnarSuite(2, {
     attach: (name) =>
       ColumnarBigquery.create(name)
