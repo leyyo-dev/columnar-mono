@@ -7,6 +7,7 @@ import { strict as assert } from 'node:assert';
 import {
   config,
   connections,
+  developerWarnings,
   Logger,
   packageAssets,
   tasks,
@@ -24,6 +25,7 @@ import {
   columnarMigrate,
   ColumnarMigrateHost,
   ColumnarMigrateTarget,
+  ColumnarSeedHost,
   columnarMigrations,
   columnarSeeds,
 } from '@leyyo/columnar-migrate';
@@ -353,5 +355,58 @@ describe('the migrations at start', () => {
     await new ColumnarMigrateHost().migrate();
     assert.equal(idle.isConnected, false);
     testMatch.same(ran, ['1']);
+  });
+
+  test('[columnar-t266] a connection attached while the application runs is warned of once (its steps did not run), opens on its first call and closes at shutdown', async () => {
+    config.$testReset();
+    config.load({
+      sources: [
+        testTool.source(
+          {
+            DEPLOY_ENV: 'test',
+            COLUMNAR_MIGRATE_ON_START: 'true',
+            COLUMNAR_SEED_ON_START: 'true',
+          },
+          'env',
+        ),
+      ],
+    });
+    ColumnarDuckdb.create().configure({ file: ':memory:', eager: false }).attach();
+    developerWarnings.$testReset();
+    const warn = vi.spyOn(developerWarnings, 'warn');
+    const lifecycle = testTool.lifecycle([ColumnarSeedHost, ColumnarMigrateHost, ColumnarHost]);
+    await lifecycle.start();
+    const runtime = ColumnarDuckdb.create('runtime')
+      .configure({ file: ':memory:', eager: false })
+      .attach();
+    try {
+      const late = warn.mock.calls.filter((c) => c[0] === 'leyyo.columnar.migrate.late-source');
+      assert.equal(late.length, 1);
+      testMatch.like(late[0]?.[2], {
+        connection: 'runtime',
+        driver: 'duckdb',
+        skipped: ['migrations', 'seeds'],
+      });
+      assert.match(
+        String(late[0]?.[2]?.['fix']),
+        /columnarMigrate\.migrate\(\['--duckdb', 'runtime'\]\)/,
+      );
+      // Nothing ran and nothing was opened for it; its first call opens it.
+      assert.equal(runtime.isConnected, false);
+      assert.equal(connections.find('columnar', 'runtime')?.isIdle, true);
+      await runtime.ping();
+      assert.equal(runtime.isConnected, true);
+    } finally {
+      await lifecycle.stop();
+    }
+    assert.equal(runtime.isConnected, false);
+    // Stopped: the host of the pool ended the watch, the observer with it.
+    ColumnarDuckdb.create('after-stop').configure({ file: ':memory:', eager: false }).attach();
+    assert.equal(
+      warn.mock.calls.filter((c) => c[0] === 'leyyo.columnar.migrate.late-source').length,
+      1,
+    );
+    warn.mockRestore();
+    developerWarnings.$testReset();
   });
 });

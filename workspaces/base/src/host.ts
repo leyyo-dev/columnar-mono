@@ -8,12 +8,16 @@ import {
   OnShutdown,
   type HookCall,
   healthChecks,
+  OnReady,
+  OnVerify,
 } from '@leyyo/core';
 import { ColumnarUnavailableError } from './errors/columnar-unavailable.error.ts';
 import { columnars } from './pool.ts';
 import type { ColumnarBase } from './base.ts';
 
 const log = logger.named('leyyo.columnar.ColumnarHost');
+/** The watch of the pool (`@leyyo/core`): tells of a late attach and keeps the work it began. */
+const watch = columnars.$leyyo.watch;
 
 /**
  * How long `ColumnarHost` waits at shutdown for one connection to close before it says so and
@@ -29,8 +33,10 @@ export const COLUMNAR_CLOSE_TIMEOUT_MS = 8_000;
  * `COLUMNAR_<DRIVER>_EAGER`, `COLUMNAR_EAGER`, DuckDB in memory by default) opens at bootstrap, any
  * other on its first call; all close at shutdown. Every connection gets a non-critical health
  * check, `columnar-<name>`, through `healthChecks` of `@leyyo/core` (`UP` and idle until the
- * connection opens); it runs once the application plugs a health package into the core. Joins the
- * application when the package is imported; never call it yourself.
+ * connection opens); it runs once the application plugs a health package into the core. A
+ * connection attached after `connect` ran (inside a bootstrap hook that runs after it, or while
+ * the application runs) joins the same way as it is attached. Joins the application when the
+ * package is imported; never call it yourself.
  */
 @Injectable()
 export class ColumnarHost {
@@ -44,6 +50,9 @@ export class ColumnarHost {
   async connect(): Promise<void> {
     columnars.$leyyo.verify();
     const list = columnars.list();
+    // From here on a connection joins as it is attached (record-39).
+    watch.begin();
+    watch.watch(this._startLate);
     // Read and checked at start, also for a connection that opens later.
     list.forEach((d) => d.$leyyo.options());
     const specs = list.map((d) => this._specOf(d));
@@ -52,8 +61,45 @@ export class ColumnarHost {
     this._registerChecks();
   }
 
+  /**
+   * Waits for the connections attached after `connect` (inside a bootstrap or a ready hook): the
+   * config of each was read as it was attached, and an eager one opens then. A wrong config or an
+   * eager required connection that cannot open stops the start here, as in `connect`. Runs at
+   * `ready` and again at `verify`, after every ready hook; one attached later still opens on its
+   * first call (an eager one at once, its failure logged as an error).
+   * @throws {ConfigLoadError} and the errors of an eager connection's open.
+   */
+  @OnReady()
+  @OnVerify()
+  async connectLate(call?: HookCall): Promise<void> {
+    // The start ends at `verify` (and on a direct call): a late one logs its failure from then on.
+    await watch.settle(call?.stage !== 'ready');
+  }
+
+  /**
+   * Brings a connection attached after `connect` into the lifecycle: known to `connections` at
+   * once, so its first call opens it; its config read and an eager one opened in the background,
+   * waited for by `connectLate` during the start and logged as an error after it. A field, so the
+   * same function is watched once however often `connect` runs.
+   */
+  private readonly _startLate = (database: ColumnarBase): void => {
+    const spec = this._specOf(database, false);
+    connections.register(spec);
+    this._registerChecks([database]);
+    const starting = Promise.resolve().then(() => {
+      database.$leyyo.options();
+      return connections.start(this._specOf(database));
+    });
+    watch.late(starting, (e) => {
+      log.error('A columnar connection attached after the start failed', e, {
+        database: database.name,
+        driver: database.tech,
+      });
+    });
+  };
+
   /** How `connections` opens a connection, and when (its direction, whether it is eager). */
-  private _specOf(database: ColumnarBase): ConnectionSpec {
+  private _specOf(database: ColumnarBase, isEager = database.$leyyo.isEager()): ConnectionSpec {
     return {
       area: 'columnar',
       name: database.name,
@@ -66,7 +112,7 @@ export class ColumnarHost {
           op: 'down',
         }),
       direction: database.direction,
-      isEager: database.$leyyo.isEager(),
+      isEager,
     };
   }
 
@@ -87,6 +133,7 @@ export class ColumnarHost {
             COLUMNAR_CLOSE_TIMEOUT_MS,
             limit === undefined || !(limit.timeoutMs > 0) ? Infinity : limit.timeoutMs,
           );
+    watch.unwatch();
     connections.stop('columnar');
     // A close builds nothing: a setup left without .attach() was never started.
     const list = columnars.$leyyo.attached();
@@ -143,8 +190,8 @@ export class ColumnarHost {
   }
 
   /** A non-critical check per connection, `columnar-<name>`, registered once per process. */
-  private _registerChecks(): void {
-    for (const connection of columnars.list()) {
+  private _registerChecks(list: readonly ColumnarBase[] = columnars.list()): void {
+    for (const connection of list) {
       const name = `columnar-${connection.name}`;
       if (!healthChecks.has(name)) {
         healthChecks.register({
