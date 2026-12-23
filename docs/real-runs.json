@@ -1,0 +1,44 @@
+{
+  "runs": [
+    {
+      "package": "@leyyo/columnar-redshift",
+      "target": "PostgreSQL 16 standing in for Amazon Redshift (postgres:16-alpine)",
+      "kind": "emulator",
+      "date": "2026-12-23",
+      "result": "pass",
+      "tests": 16
+    },
+    {
+      "package": "@leyyo/columnar-clickhouse",
+      "target": "ClickHouse 25.8 (clickhouse/clickhouse-server:25.8)",
+      "kind": "container",
+      "date": "2026-12-23",
+      "result": "fail",
+      "tests": 19
+    },
+    {
+      "package": "@leyyo/columnar-migrate",
+      "target": "ClickHouse 25.8 (clickhouse/clickhouse-server:25.8)",
+      "kind": "container",
+      "date": "2026-12-23",
+      "result": "pass",
+      "tests": 1
+    },
+    {
+      "package": "@leyyo/columnar-bigquery",
+      "target": "BigQuery emulator (ghcr.io/goccy/bigquery-emulator:latest)",
+      "kind": "emulator",
+      "date": "2026-12-23",
+      "result": "pass",
+      "tests": 8
+    },
+    {
+      "package": "@leyyo/columnar-pinot",
+      "target": "Apache Pinot (apachepinot/pinot:latest)",
+      "kind": "container",
+      "date": "2026-12-23",
+      "result": "pass",
+      "tests": 1
+    }
+  ]
+}
