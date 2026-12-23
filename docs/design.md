@@ -408,6 +408,21 @@ op, result}` and `columnar_operation_duration_seconds{connection, op}`, measured
     destroy that succeeded back with `null` as the error, not `undefined`; the driver treats only a
     present error as a failure. It connects with `connect(callback)`, not `connectAsync()`, which
     without a callback only logs a refused login and resolves.
+27. **ClickHouse: the driver keeps the client's limit itself** (2026-12-23, columnar-257; taken by
+    Claude). `request_timeout` of `@clickhouse/client` is a socket timeout: before the answer
+    starts it fails with `Timeout error.`, but once the server has sent its headers (ClickHouse
+    sends them with the first block of rows) the client only destroys the request, and reading the
+    answer fails with Node's `aborted` (`ECONNRESET`), the same error as a server that went away.
+    On ClickHouse 25.8 the first row of a slow select and a `request_timeout` of the same length
+    race, so the same timeout was `ColumnarTimeoutError` or `ColumnarUnavailableError` (503, a
+    mark-down, no `KILL QUERY`) by chance (`columnar-t93`). Every statement and insert now carries
+    an `abort_signal` of the limit in effect (`queryTimeoutMs`, else `request_timeout` of
+    `.native(...)`, else the client's 30 s; none when it is `0`): an error of the client, never one
+    the server sent, after the signal fired is the client giving up, `ColumnarTimeoutError`, and
+    the statement is killed. So the limit bounds the whole statement, reading its answer too; a
+    connection that breaks before the limit stays `ColumnarUnavailableError`. Druid and Pinot
+    already bound the whole call with a signal (decision 25); the other drivers send the limit to
+    the server or stop the engine themselves.
 
 ## Range checks of the settings (2026-11-16)
 

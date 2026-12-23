@@ -115,6 +115,9 @@ const CONNECTION_MESSAGES = [/socket hang up/i];
  */
 const TIMEOUT_MESSAGE = /^timeout error/i;
 
+/** The `request_timeout` of `@clickhouse/client` when its config sets none. */
+const CLIENT_REQUEST_TIMEOUT_MS = 30_000;
+
 /** Statements that return rows; everything else runs as a command. */
 const READ = /^(?:\(\s*)*(?:SELECT|WITH|SHOW|DESCRIBE|DESC|EXISTS|EXPLAIN)\b/i;
 
@@ -130,6 +133,8 @@ const LEADING_COMMENTS = /^(?:\s+|--[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)*/;
  */
 export class ColumnarClickhouse extends ColumnarBase<ClickHouseClient, ColumnarClickhouseOptions> {
   private readonly _library: ColumnarClickhouseNative;
+  /** The errors of the client for a statement it gave up on at its limit (`_stoppable`). */
+  private readonly _givenUp = new WeakSet<Error>();
 
   /** The setup of a ClickHouse database. */
   static create(name?: string): ColumnarClickhouseSetup {
@@ -238,12 +243,12 @@ export class ColumnarClickhouse extends ColumnarBase<ClickHouseClient, ColumnarC
       query_id: queryId,
       ...(queryParams === undefined ? {} : { query_params: queryParams }),
     };
-    return this._stoppable(native, queryId, async () => {
+    return this._stoppable(native, queryId, async (limit) => {
       if (READ.test(sql.replace(LEADING_COMMENTS, ''))) {
-        const result = await native.query({ ...statement, format: 'JSONEachRow' });
+        const result = await native.query({ ...statement, ...limit, format: 'JSONEachRow' });
         return { rows: await result.json<R>() };
       }
-      await native.command(statement);
+      await native.command({ ...statement, ...limit });
       return { rows: [] };
     });
   }
@@ -259,8 +264,14 @@ export class ColumnarClickhouse extends ColumnarBase<ClickHouseClient, ColumnarC
       .map((p) => `\`${p.replaceAll('\\', '\\\\').replaceAll('`', '\\`')}\``)
       .join('.');
     const queryId = randomUUID();
-    await this._stoppable(native, queryId, () =>
-      native.insert({ table: quoted, values: [...rows], format: 'JSONEachRow', query_id: queryId }),
+    await this._stoppable(native, queryId, (limit) =>
+      native.insert({
+        table: quoted,
+        values: [...rows],
+        format: 'JSONEachRow',
+        query_id: queryId,
+        ...limit,
+      }),
     );
   }
 
@@ -314,8 +325,9 @@ export class ColumnarClickhouse extends ColumnarBase<ClickHouseClient, ColumnarC
     const epoch = latest.epoch + 1n;
     const writer = randomUUID();
     const queryId = randomUUID();
-    await this._stoppable(native, queryId, () =>
+    await this._stoppable(native, queryId, (limit) =>
       native.insert({
+        ...limit,
         table: 'leyyo_columnar_records',
         values: [{ key, epoch: epoch.toString(), value: next ?? null, writer }],
         format: 'JSONEachRow',
@@ -362,22 +374,36 @@ export class ColumnarClickhouse extends ColumnarBase<ClickHouseClient, ColumnarC
   }
 
   /**
-   * Runs a call of the statement `queryId`. When the client gives up on it (its `request_timeout`,
-   * also the client's own 30 s with `queryTimeoutMs: 0`), it only closes the HTTP request: ClickHouse
-   * goes on with a statement that writes (and with a read, unless
-   * `cancel_http_readonly_queries_on_client_close` is on) until `max_execution_time`, or for good
-   * without one. The statement is then stopped on the server (`_kill`), without the caller
-   * waiting for it; the caller's error stays as it is.
+   * Runs a call of the statement `queryId` under the client's limit (`request_timeout`:
+   * `queryTimeoutMs`, else the one of `.native(...)`, else the client's own 30 s), which the driver
+   * also keeps itself, as an `abort_signal` of the call. The client's `request_timeout` is a socket
+   * timeout: before the answer starts it fails with `Timeout error.`, but once the server has sent
+   * its headers (ClickHouse sends them with the first block of rows) the client only destroys the
+   * request, and reading the answer fails as a dropped connection (`aborted`, `ECONNRESET`), which
+   * nothing tells from a server that went away. So an error of the client (never one the server
+   * sent) after the signal fired is the client giving up: `ColumnarTimeoutError` (`errorClassOf`).
+   *
+   * Giving up only closes the HTTP request: ClickHouse goes on with a statement that writes (and
+   * with a read, unless `cancel_http_readonly_queries_on_client_close` is on) until
+   * `max_execution_time`, or for good without one. The statement is then stopped on the server
+   * (`_kill`), without the caller waiting for it.
    */
   private async _stoppable<T>(
     native: ClickHouseClient,
     queryId: string,
-    call: () => Promise<T>,
+    call: (limit: { abort_signal?: AbortSignal }) => Promise<T>,
   ): Promise<T> {
+    const limitMs = this._requestLimitMs;
+    const signal = limitMs === undefined ? undefined : AbortSignal.timeout(limitMs);
     try {
-      return await call();
+      return await call(signal === undefined ? {} : { abort_signal: signal });
     } catch (e) {
-      if (e instanceof Error && !this._isClickhouseError(e) && TIMEOUT_MESSAGE.test(e.message)) {
+      if (
+        e instanceof Error &&
+        !this._isClickhouseError(e) &&
+        (signal?.aborted === true || TIMEOUT_MESSAGE.test(e.message))
+      ) {
+        this._givenUp.add(e);
         void this._kill(native, queryId);
       }
       throw e;
@@ -426,6 +452,9 @@ export class ColumnarClickhouse extends ColumnarBase<ClickHouseClient, ColumnarC
   protected errorClassOf(e: unknown): ColumnarErrorClass | undefined {
     if (this._isClickhouseError(e)) {
       return CODES[e.code];
+    }
+    if (e instanceof Error && this._givenUp.has(e)) {
+      return ColumnarTimeoutError;
     }
     const code = this._codeOf(e);
     if (this.isNetworkCode(code)) {
@@ -489,6 +518,23 @@ export class ColumnarClickhouse extends ColumnarBase<ClickHouseClient, ColumnarC
       request_timeout: queryTimeoutMs,
       clickhouse_settings: { ...settings, max_execution_time: Math.ceil(queryTimeoutMs / 1000) },
     };
+  }
+
+  /**
+   * The client's `request_timeout` in effect (`_clientConfig`): `queryTimeoutMs`, else the one of
+   * `.native(...)`, else the client's own 30 s; `undefined` when it is turned off (`0`).
+   */
+  private get _requestLimitMs(): number | undefined {
+    const own = this._library;
+    const isNativeLimited =
+      own.request_timeout !== undefined ||
+      own.clickhouse_settings?.max_execution_time !== undefined;
+    const queryTimeoutMs =
+      this.resolved().queryTimeoutMs === undefined && isNativeLimited
+        ? undefined
+        : this.queryLimitMs;
+    const limitMs = queryTimeoutMs ?? own.request_timeout ?? CLIENT_REQUEST_TIMEOUT_MS;
+    return limitMs > 0 ? limitMs : undefined;
   }
 
   /** The `code` of a socket error of Node.js. */

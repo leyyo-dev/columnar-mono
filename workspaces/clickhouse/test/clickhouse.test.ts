@@ -473,13 +473,97 @@ describe('stopping a timed-out statement', () => {
       await testTool.settle(10);
       signals.push(kills(sent)[0]?.abort_signal);
     }
+    // Each statement carries its own limit too (queryTimeoutMs, 5 minutes by default), then its kill.
     testMatch.same(
       limits.mock.calls.map(([ms]) => ms),
-      [1234, 5000],
+      [300_000, 1234, 300_000, 5000, 300_000],
     );
     assert.ok(signals[0] instanceof AbortSignal);
     assert.ok(signals[1] instanceof AbortSignal);
     assert.equal(signals[2], undefined);
+  });
+
+  test('[columnar-t258] an answer the client stopped reading at its limit is ColumnarTimeoutError and killed; the same break before the limit is ColumnarUnavailableError', async () => {
+    // What reading the answer fails with once the client destroyed the request (Node.js).
+    const dropped = (): Error => Object.assign(new Error('aborted'), { code: 'ECONNRESET' });
+    const sent: Sent[] = [];
+    const native = {
+      command: (params: Sent) => {
+        sent.push(params);
+        return Promise.resolve({ query_id: params.query_id });
+      },
+      query: (params: Sent) => {
+        sent.push(params);
+        const isSlow = params.query?.includes('slow') === true;
+        return Promise.resolve({
+          // The headers came in time; the rows stop at the limit, or the connection breaks at once.
+          json: () =>
+            new Promise((_resolve, reject) => {
+              if (!isSlow) {
+                reject(dropped());
+                return;
+              }
+              params.abort_signal?.addEventListener('abort', () => {
+                reject(dropped());
+              });
+            }),
+        });
+      },
+    };
+    const db = ColumnarClickhouse.create('reading')
+      .configure({ url: 'http://localhost:8123', queryTimeoutMs: 20 })
+      .attach();
+    const { run } = callsOf(db, native);
+    await assert.rejects(run('SELECT slow()'), (e: unknown) => {
+      assert.ok(e instanceof ColumnarTimeoutError);
+      assert.ok(!(e instanceof ColumnarUnavailableError));
+      return true;
+    });
+    await testTool.settle(10);
+    testMatch.same(
+      kills(sent).map((i) => i.query),
+      [`KILL QUERY WHERE query_id = '${String(sent[0]?.query_id)}' ASYNC`],
+    );
+    await assert.rejects(run('SELECT 1'), ColumnarUnavailableError);
+    await testTool.settle(10);
+    assert.equal(kills(sent).length, 1);
+  });
+
+  test('[columnar-t259] every statement carries the limit of the client: queryTimeoutMs, else request_timeout of .native(...), else its 30 s; none when turned off', async () => {
+    const limits = vi.spyOn(AbortSignal, 'timeout');
+    const setups = [
+      ColumnarClickhouse.create('own').configure({
+        url: 'http://localhost:8123',
+        queryTimeoutMs: 1500,
+      }),
+      ColumnarClickhouse.create('library')
+        .configure({ url: 'http://localhost:8123' })
+        .native({ request_timeout: 2500 }),
+      ColumnarClickhouse.create('client').configure({
+        url: 'http://localhost:8123',
+        queryTimeoutMs: 0,
+      }),
+      ColumnarClickhouse.create('off')
+        .configure({ url: 'http://localhost:8123', queryTimeoutMs: 0 })
+        .native({ request_timeout: 0 }),
+    ];
+    const signals: (AbortSignal | undefined)[] = [];
+    for (const setup of setups) {
+      const { native, sent } = fakeClient();
+      const { run, append } = callsOf(setup.attach(), native);
+      await run('SELECT 1');
+      await run('CREATE TABLE t (id UInt8) ENGINE = Memory');
+      await append('t');
+      signals.push(...sent.map((i) => i.abort_signal));
+    }
+    testMatch.same(
+      limits.mock.calls.map(([ms]) => ms),
+      [1500, 1500, 1500, 2500, 2500, 2500, 30_000, 30_000, 30_000],
+    );
+    testMatch.same(
+      signals.map((i) => i instanceof AbortSignal),
+      [true, true, true, true, true, true, true, true, true, false, false, false],
+    );
   });
 
   test('[columnar-t106] COLUMNAR_CLICKHOUSE_CANCEL_TIMEOUT_MS sets cancelTimeoutMs, a tuning field', () => {

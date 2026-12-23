@@ -119,7 +119,8 @@ own) is sent to the server where it can take it (Snowflake, Databricks, BigQuery
 Redshift `statement_timeout`); where the client gives up first, the driver cancels the statement
 in the background within `cancelTimeoutMs`: ClickHouse with `KILL QUERY ... ASYNC` on the
 statement's `query_id`, Druid by its `sqlQueryId`, the Redshift Data API with `CancelStatement`.
-A cancel that fails is logged as a warning.
+A cancel that fails is logged as a warning. On ClickHouse the limit also covers reading the answer: a
+select cut while its rows come is a timeout (504) and is killed, never a dropped connection (503).
 
 **What it brings.**
 
