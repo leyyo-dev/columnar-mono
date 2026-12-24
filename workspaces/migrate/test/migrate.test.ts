@@ -6,6 +6,9 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { strict as assert } from 'node:assert';
 import {
   config,
+  OnReady,
+  Injectable,
+  logger,
   connections,
   developerWarnings,
   Logger,
@@ -380,7 +383,7 @@ describe('the migrations at start', () => {
       .configure({ file: ':memory:', eager: false })
       .attach();
     try {
-      const late = warn.mock.calls.filter((c) => c[0] === 'leyyo.columnar.migrate.late-source');
+      const late = warn.mock.calls.filter((c) => c[0] === 'leyyo.columnar.migrate.late.source');
       assert.equal(late.length, 1);
       testMatch.like(late[0]?.[2], {
         connection: 'runtime',
@@ -403,10 +406,51 @@ describe('the migrations at start', () => {
     // Stopped: the host of the pool ended the watch, the observer with it.
     ColumnarDuckdb.create('after-stop').configure({ file: ':memory:', eager: false }).attach();
     assert.equal(
-      warn.mock.calls.filter((c) => c[0] === 'leyyo.columnar.migrate.late-source').length,
+      warn.mock.calls.filter((c) => c[0] === 'leyyo.columnar.migrate.late.source').length,
       1,
     );
     warn.mockRestore();
     developerWarnings.$testReset();
+  });
+
+  test('[columnar-t267] the warning of a columnar connection attached after the steps is really logged by the core, under a key it takes, and the start goes on', async () => {
+    @Injectable()
+    class LateSetup {
+      /** Attaches after the passes of the start, while it still goes on. */
+      @OnReady()
+      attach(): void {
+        ColumnarDuckdb.create('late').configure({ file: ':memory:', eager: false }).attach();
+      }
+    }
+    config.$testReset();
+    config.load({
+      sources: [testTool.source({ DEPLOY_ENV: 'test', COLUMNAR_MIGRATE_ON_START: 'true' }, 'env')],
+    });
+    ColumnarDuckdb.create().configure({ file: ':memory:', eager: false }).attach();
+    developerWarnings.$testReset();
+    const records = logger.$testCapture();
+    const lines = (): typeof records =>
+      records.filter((r) => r.message === 'developer warning' || r.level === 'error');
+    const lifecycle = testTool.lifecycle([
+      ColumnarSeedHost,
+      LateSetup,
+      ColumnarMigrateHost,
+      ColumnarHost,
+    ]);
+    await lifecycle.start();
+    try {
+      // No spy: the core checked the key and wrote the line (a key it refuses comes out as an error).
+      testMatch.like(lines(), [
+        {
+          level: 'warn',
+          message: 'developer warning',
+          error: { code: 'leyyo.columnar.migrate.late.source', params: { connection: 'late' } },
+        },
+      ]);
+    } finally {
+      await lifecycle.stop();
+      connections.$testReset();
+      developerWarnings.$testReset();
+    }
   });
 });

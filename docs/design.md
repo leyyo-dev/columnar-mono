@@ -496,7 +496,7 @@ at `.attach()`, a config section at its load (`validate`), with `leyyo.columnar.
   that it is no longer silent: `ColumnarMigrateHost.migrate` (not in a task) observes the pool's
   watch (`observe` of `AttachWatch`, `@leyyo/core` 2.0.270: told after the base host took the
   connection, cannot refuse or break the attach), and an attach after a pass logs the developer
-  warning `leyyo.columnar.migrate.late-source` (`skipped`: `migrations` once the migrate pass ran,
+  warning `leyyo.columnar.migrate.late.source` (`skipped`: `migrations` once the migrate pass ran,
   `seeds` once the seed pass ran; `hint`, `fix`), once per name. So one attached in a bootstrap hook
   between the two passes is warned of its migrations only: it still gets its seeds, unmigrated,
   which the late passes of sql, document and search fix and this host does not (left in record-39).
