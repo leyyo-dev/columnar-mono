@@ -38,8 +38,8 @@ export class ColumnarMigrateHost {
   /**
    * Applies the pending migrations of every attached connection, when asked to; checks them against
    * the history otherwise.
-   * @throws {BaseError} the error of a connection that cannot open, or of a failing step, which
-   * stops the start.
+   * @throws {BaseError} the error of a required connection that cannot open, or of a failing step,
+   * which stops the start.
    */
   @OnBootstrap({ after: [ColumnarHost], timeoutMs: MAX_TIMER_MS })
   async migrate(): Promise<void> {
@@ -71,8 +71,8 @@ export class ColumnarSeedHost {
    * Applies the pending migrations of the connections attached since `ColumnarMigrateHost` ran,
    * then the pending seeds of every attached connection, when asked to; the connections with steps
    * open for it.
-   * @throws {BaseError} the error of a connection that cannot open, or of a failing step, which
-   * stops the start.
+   * @throws {BaseError} the error of a required connection that cannot open, or of a failing step,
+   * which stops the start.
    */
   @OnBootstrap(migrateHooks.seedHook(() => ColumnarSeedHost, MAX_TIMER_MS))
   async seed(): Promise<void> {

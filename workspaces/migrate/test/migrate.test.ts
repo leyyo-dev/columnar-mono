@@ -16,11 +16,24 @@ import {
   packageAssets,
   tasks,
   type DeveloperError,
+  type HookSet,
 } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
-import { ColumnarHost, columnars, type ColumnarBase } from '@leyyo/columnar';
+import {
+  ColumnarHost,
+  columnars,
+  type ColumnarBase,
+  ColumnarUnavailableError,
+  type ColumnarSettings,
+  type ColumnarHook,
+} from '@leyyo/columnar';
 import { ColumnarClickhouse } from '@leyyo/columnar-clickhouse';
-import { ColumnarDuckdb } from '@leyyo/columnar-duckdb';
+import {
+  ColumnarDuckdb,
+  ColumnarDuckdbSetup,
+  type ColumnarDuckdbNative,
+  type ColumnarDuckdbOptions,
+} from '@leyyo/columnar-duckdb';
 import { locks } from '@leyyo/lock';
 import { fakeLockClock } from '@leyyo/lock-testing';
 import { MigrateLeaseLostError } from '@leyyo/migrate';
@@ -273,6 +286,36 @@ describe('a history written by another runner', () => {
     assert.equal(await db.getRecord(COLUMNAR_MIGRATE_HISTORY_KEY), other);
   });
 });
+
+/** A DuckDB in memory that cannot open while its name is in `FlakyDuckdb.down`: a server that is down. */
+class FlakyDuckdb extends ColumnarDuckdb {
+  static readonly down = new Set<string>();
+
+  static override create(name?: string): ColumnarDuckdbSetup {
+    return new ColumnarDuckdbSetup(
+      name,
+      (settings, n, library, hooks) => new FlakyDuckdb(n, settings, library, hooks),
+      undefined,
+    );
+  }
+
+  protected constructor(
+    name: string,
+    settings: ColumnarSettings<ColumnarDuckdbOptions, ColumnarDuckdbOptions>,
+    library: ColumnarDuckdbNative | undefined,
+    hooks: HookSet<ColumnarHook> | undefined,
+  ) {
+    super(name, settings, library, hooks);
+  }
+
+  protected override open(): ReturnType<ColumnarDuckdb['open']> {
+    return FlakyDuckdb.down.has(this.name)
+      ? Promise.reject(
+          new ColumnarUnavailableError({ connection: this.name, driver: this.tech, op: 'connect' }),
+        )
+      : super.open();
+  }
+}
 
 describe('the migrations at start', () => {
   test('[columnar-t256] without COLUMNAR_MIGRATE_ON_START the host reads the history without the lock and warns of steps the code lacks; a missing history stays missing', async () => {
@@ -596,6 +639,65 @@ describe('the migrations at start', () => {
       await lifecycle.stop();
       connections.$testReset();
       developerWarnings.$testReset();
+    }
+  });
+
+  test('[columnar-t270] an optional columnar connection that is down at start stops nothing: the others are migrated and seeded, its own steps run when it is back, migrations before seeds', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    const ran: string[] = [];
+    loadOnStart();
+    lateSteps('main', ran);
+    lateSteps('reports', ran);
+    FlakyDuckdb.down.add('reports');
+    FlakyDuckdb.create('reports').configure({ file: ':memory:' }).optional().attach();
+    ColumnarDuckdb.create().configure({ file: ':memory:' }).attach();
+    const lifecycle = testTool.lifecycle([ColumnarSeedHost, ColumnarMigrateHost, ColumnarHost]);
+    await lifecycle.start();
+    try {
+      testMatch.same(ran, ['main migrated', 'main seeded']);
+      const reports = connections.find('columnar', 'reports');
+      assert.equal(reports?.isUp, false);
+      FlakyDuckdb.down.clear();
+      for (let at = 0; at < 1000 && ran.length < 4; at++) {
+        await vi.advanceTimersByTimeAsync(100);
+        // DuckDB opens and runs on its own threads: they get their turn too.
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+      assert.equal(reports.isUp, true);
+      testMatch.same(ran.slice(2), ['reports migrated', 'reports seeded']);
+      // Done once: a later return runs nothing again.
+      reports.report(new ColumnarUnavailableError({ connection: 'reports', op: 'test' }));
+      reports.report();
+      await vi.advanceTimersByTimeAsync(1000);
+      assert.equal(ran.length, 4);
+    } finally {
+      FlakyDuckdb.down.clear();
+      vi.useRealTimers();
+      await lifecycle.stop();
+      connections.$testReset();
+    }
+  });
+
+  test('[columnar-t271] a required columnar connection that is down for its steps stops the start, also next to an optional one that is down', async () => {
+    const ran: string[] = [];
+    loadOnStart();
+    lateSteps('main', ran);
+    lateSteps('reports', ran);
+    ['main', 'reports'].forEach((name) => FlakyDuckdb.down.add(name));
+    FlakyDuckdb.create('reports').configure({ file: ':memory:', eager: false }).optional().attach();
+    FlakyDuckdb.create().configure({ file: ':memory:', eager: false }).attach();
+    const lifecycle = testTool.lifecycle([ColumnarSeedHost, ColumnarMigrateHost, ColumnarHost]);
+    try {
+      const error = (await testTool.rejectionOf(lifecycle.start())) as DeveloperError;
+      testMatch.like(error.params, { target: 'ColumnarMigrateHost', member: 'migrate' });
+      const [cause] = error.$causes;
+      assert.ok(cause instanceof ColumnarUnavailableError);
+      assert.equal(cause.params['connection'], 'main');
+      assert.equal(lifecycle.state, 'failed');
+      testMatch.same(ran, []);
+    } finally {
+      FlakyDuckdb.down.clear();
+      connections.$testReset();
     }
   });
 });

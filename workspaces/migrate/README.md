@@ -110,14 +110,19 @@ At start, the migrations run at bootstrap right after `ColumnarHost` has checked
 connections and opened the eager ones, and the seeds at the end of bootstrap, after the
 migrations; both before anything serves. They open only the connections they have steps for: a
 connection left for its first call (`@leyyo/columnar`, "When a connection opens") that has no
-migration or seed stays closed and opens on its first call later. A connection that cannot open
-for its steps stops the start. A process started for a task (`leyyo run`) skips the settings at
-start; a task opens a connection on its first statement on it.
+migration or seed stays closed and opens on its first call later. A required connection that
+cannot open for its steps stops the start. A process started for a task (`leyyo run`) skips the
+settings at start; a task opens a connection on its first statement on it.
 
 A connection attached after the migrations of the start ran gets its steps in the same start: one
 attached inside a bootstrap hook is migrated (or checked) and seeded at the end of bootstrap, before
 the ready stage; one attached inside a ready hook at `verify`, before the application counts as
 running; its migrations always before its seeds, and a failing step stops the start (columnar-t268).
+
+An optional connection (`.optional()`) that is down at start stops nothing: the other connections
+get their steps, a warning is logged, and its own run when it is back, the migrations before the
+seeds, retried until they succeed (columnar-t270). A required one that is down stops the start
+(columnar-t271).
 
 A connection attached while the application runs gets nothing by itself, since no start is left to
 fail, and a developer warning says so once per connection: `leyyo.columnar.migrate.late.source`,
