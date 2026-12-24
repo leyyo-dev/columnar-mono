@@ -301,36 +301,36 @@ the same key of a driver's config (`COLUMNAR_{DRIVER}_EAGER`) and over `.configu
 
 The error classes the package defines.
 
-| Error                         | Extends                   | Message                                                                              |
-| ----------------------------- | ------------------------- | ------------------------------------------------------------------------------------ |
-| `ColumnarAuthenticationError` | `BaseError`               | Columnar database {{connection}} refused the credentials or a right ({{op}})         |
-| `ColumnarConflictError`       | `ConflictError`           | Columnar database {{connection}} stopped the statement for a conflict ({{op}})       |
-| `ColumnarDatabaseError`       | `BaseError`               | Columnar database {{connection}} failed ({{op}})                                     |
-| `ColumnarQueryError`          | `BaseError`               | Columnar database {{connection}} could not run the statement ({{op}})                |
-| `ColumnarQuotaError`          | `TooManyRequestsError`    | Columnar database {{connection}} refused the statement: a limit was reached ({{op}}) |
-| `ColumnarTimeoutError`        | `GatewayTimeoutError`     | Columnar database {{connection}} did not finish the statement in time ({{op}})       |
-| `ColumnarUnavailableError`    | `ServiceUnavailableError` | Columnar database {{connection}} is unavailable ({{op}})                             |
+| Error                         | Status | Extends                   | Message                                                                              |
+| ----------------------------- | ------ | ------------------------- | ------------------------------------------------------------------------------------ |
+| `ColumnarAuthenticationError` | 500    | `BaseError`               | Columnar database {{connection}} refused the credentials or a right ({{op}})         |
+| `ColumnarConflictError`       | 409    | `ConflictError`           | Columnar database {{connection}} stopped the statement for a conflict ({{op}})       |
+| `ColumnarDatabaseError`       | 500    | `BaseError`               | Columnar database {{connection}} failed ({{op}})                                     |
+| `ColumnarQueryError`          | 500    | `BaseError`               | Columnar database {{connection}} could not run the statement ({{op}})                |
+| `ColumnarQuotaError`          | 429    | `TooManyRequestsError`    | Columnar database {{connection}} refused the statement: a limit was reached ({{op}}) |
+| `ColumnarTimeoutError`        | 504    | `GatewayTimeoutError`     | Columnar database {{connection}} did not finish the statement in time ({{op}})       |
+| `ColumnarUnavailableError`    | 503    | `ServiceUnavailableError` | Columnar database {{connection}} is unavailable ({{op}})                             |
 
 ## Developer error codes
 
 The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
 
-| Code                                | Message                                                                                 |
-| ----------------------------------- | --------------------------------------------------------------------------------------- |
-| `leyyo.core.setup.attached`         | This columnar setup is already attached; create a new one                               |
-| `leyyo.columnar.duplicate-name`     | A columnar connection of this name is already attached                                  |
-| `leyyo.columnar.eager-request`      | ${driver} (${this.name}) opens a client per request and cannot open at start (${given}) |
-| `leyyo.columnar.invalid-name`       | A columnar connection name is kebab-case                                                |
-| `leyyo.columnar.invalid-record-key` | Invalid record key: ${key}                                                              |
-| `leyyo.columnar.missing-options`    | A columnar setup needs .configure(...) before .attach()                                 |
-| `leyyo.columnar.no-compare-and-set` | ${tech} (${name}) cannot write a record atomically                                      |
-| `leyyo.columnar.no-insert`          | This columnar database loads rows only through its own ingestion                        |
-| `leyyo.columnar.no-params`          | This columnar database takes no parameters; write the values into the statement         |
-| `leyyo.columnar.not-found`          | No columnar connection of this name                                                     |
-| `leyyo.columnar.not-open`           | The native client exists once the connection is open                                    |
-| `leyyo.columnar.unsupported-scope`  | ${driver} (${this.name}) does not run with the connection scope ${scope}                |
-| `leyyo.core.setup.repeated-option`  | .${method}() can be called once on a columnar setup                                     |
-| `leyyo.columnar.wrong-class`        | The columnar connection of this name is of another class                                |
+| Code                                | Message                                                                            |
+| ----------------------------------- | ---------------------------------------------------------------------------------- |
+| `leyyo.columnar.duplicate-name`     | A columnar connection of this name is already attached                             |
+| `leyyo.columnar.eager-request`      | \<driver> (\<name>) opens a client per request and cannot open at start (\<given>) |
+| `leyyo.columnar.invalid-name`       | A columnar connection name is kebab-case                                           |
+| `leyyo.columnar.invalid-options`    | The columnar setting \<option> must be \<expected>                                 |
+| `leyyo.columnar.invalid-record-key` | Invalid record key: \<key>                                                         |
+| `leyyo.columnar.invalid-table`      | A table name of insert is not a plain, optionally dotted, identifier               |
+| `leyyo.columnar.missing-options`    | A columnar setup needs .configure(...) before .attach()                            |
+| `leyyo.columnar.no-compare-and-set` | \<tech> (\<name>) cannot write a record atomically                                 |
+| `leyyo.columnar.no-insert`          | This columnar database loads rows only through its own ingestion                   |
+| `leyyo.columnar.no-params`          | This columnar database takes no parameters; write the values into the statement    |
+| `leyyo.columnar.not-found`          | No columnar connection of this name                                                |
+| `leyyo.columnar.not-open`           | The native client exists once the connection is open                               |
+| `leyyo.columnar.unsupported-scope`  | \<driver> (\<name>) does not run with the connection scope \<scope>                |
+| `leyyo.columnar.wrong-class`        | The columnar connection of this name is of another class                           |
 
 ## Literals
 
