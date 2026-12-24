@@ -39,6 +39,8 @@ import { vitestKit } from '@leyyo/test/vitest';
 // Skipped otherwise.
 const env = testTool.envOf('COLUMNAR_REDSHIFT');
 const host = env['host'];
+/** Whether the keys name the catalog's server, not an account. */
+const IS_LOCAL = /localhost|127\.0\.0\.1/.test(host ?? '');
 const port = env['port'];
 const ssl = env['ssl'];
 const cluster: ColumnarRedshiftOptions = {
@@ -70,8 +72,10 @@ const TABLE = {
 describe.skipIf(host === undefined)('Redshift cluster', () => {
   vitestKit.useRealRun({
     package: '@leyyo/columnar-redshift',
-    target: 'PostgreSQL 16 standing in for Amazon Redshift (postgres:16-alpine)',
-    kind: 'emulator',
+    target: IS_LOCAL
+      ? 'PostgreSQL 16 standing in for Amazon Redshift (postgres:16-alpine)'
+      : 'Amazon Redshift',
+    kind: IS_LOCAL ? 'emulator' : 'account',
   });
   columnarSuite(2, {
     attach: (name) => ColumnarRedshift.create(name).configure(cluster).attach(),
@@ -853,8 +857,10 @@ describe('sealed fields', () => {
 describe.skipIf(host === undefined)('broken connections', () => {
   vitestKit.useRealRun({
     package: '@leyyo/columnar-redshift',
-    target: 'PostgreSQL 16 standing in for Amazon Redshift (postgres:16-alpine)',
-    kind: 'emulator',
+    target: IS_LOCAL
+      ? 'PostgreSQL 16 standing in for Amazon Redshift (postgres:16-alpine)'
+      : 'Amazon Redshift',
+    kind: IS_LOCAL ? 'emulator' : 'account',
   });
   afterEach(() => {
     columnars.$testReset();
