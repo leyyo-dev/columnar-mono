@@ -506,5 +506,20 @@ at `.attach()`, a config section at its load (`validate`), with `leyyo.columnar.
   base host's `unwatch()` at shutdown ends the observer. The fix is
   `columnarMigrate.migrate(['--<tech>', name])` after the attach. The floor of `@leyyo/core` in the
   migrate package is 2.0.270 for it (was 2.0.185) (columnar-t266).
+  Changed the next day (below): only one attached while the application runs is still warned of.
+- A connection attached after `ColumnarMigrateHost.migrate` ran gets its steps in the same start
+  (decided by proposal (2026-12-24); record-39 of leyyo/common-mono). Before, one attached in a
+  later bootstrap hook still got its seeds, on a schema that was never migrated. `createStartRuns`
+  of `@leyyo/migrate` remembers which connections had their steps, and the hosts only call it:
+  `ColumnarMigrateHost.migrate` runs the first pass, `ColumnarSeedHost.seed` (end of bootstrap)
+  first migrates (or checks) what was attached since, whether the seeds are on or not, and
+  `ColumnarMigrateHost.finish` (`@OnVerify`) does both for what a ready hook attached, before the
+  application counts as running. The lock, the history, `COLUMNAR_MIGRATE_SHOULD_CHECK` and a
+  failing step (it stops the start) are those of an early connection, since every pass goes through
+  `migrateRunner`. Without a late connection a later pass reads the list and nothing else. In a task
+  all three do nothing: the task runs after the bootstrap stage, over everything attached by then.
+  While the application runs nothing runs by itself, since no start is left to fail; the warning
+  `leyyo.columnar.migrate.late.source` stays for it. The logic is in `@leyyo/migrate` and not here,
+  one copy for the areas (columnar-t268, columnar-t269).
 - The contract suite and the tests that need a connection open at bootstrap configure
   `eager: true`.

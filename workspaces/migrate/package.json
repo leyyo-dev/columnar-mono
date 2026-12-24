@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/columnar-migrate",
-  "version": "2.0.20",
+  "version": "2.0.21",
   "description": "Migrations and seeds of the columnar databases of @leyyo/columnar: steps in code, SQL files, history in a record, the lock on @leyyo/lock",
   "keywords": [
     "leyyo",
@@ -62,7 +62,7 @@
     "@leyyo/columnar": "^2.0.21",
     "@leyyo/core": "^2.0.270",
     "@leyyo/lock": "^2.0.4",
-    "@leyyo/migrate": "^2.0.30"
+    "@leyyo/migrate": "^2.0.31"
   },
   "devDependencies": {
     "@leyyo/columnar": "*",
@@ -71,7 +71,7 @@
     "@leyyo/core": "^2.0.270",
     "@leyyo/lock": "^2.0.4",
     "@leyyo/lock-testing": "^2.0.1",
-    "@leyyo/migrate": "^2.0.30",
+    "@leyyo/migrate": "^2.0.31",
     "@leyyo/test": "^2.0.38"
   },
   "peerDependenciesMeta": {
