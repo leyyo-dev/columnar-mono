@@ -9,7 +9,7 @@ interface InjectColumnarOptions {
 }
 
 const injectColumnarDef = builtin('leyyo.columnar.InjectColumnar', () =>
-  registry.define<InjectColumnarOptions>({
+  registry.define<InjectColumnarOptions, 'accessor'>({
     fqn: 'leyyo.columnar.InjectColumnar',
     targets: ['accessor'],
     category: 'di',
