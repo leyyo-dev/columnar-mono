@@ -3,6 +3,7 @@ import { afterEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import {
   DeveloperError,
+  errorTexts,
   GatewayTimeoutError,
   Injectable,
   logger,
@@ -14,6 +15,7 @@ import {
   COLUMNAR_CLOSE_TIMEOUT_MS,
   COLUMNAR_LIMIT_DEFAULTS,
   ColumnarAuthenticationError,
+  ColumnarConflictError,
   ColumnarDatabaseError,
   ColumnarHost,
   ColumnarQueryError,
@@ -139,6 +141,46 @@ describe('execute and errors', () => {
       op: 'execute',
     });
     assert.ok(error.$causes.includes(original));
+  });
+
+  test('[columnar-t272] a refused statement answers a caller with its op and no connection or driver, while the service reads them', async () => {
+    const db = FakeDatabase.create().configure({}).attach();
+    await db.connect();
+    db.native.next = fakeLibraryError('quota', 'too many queries');
+    const error = await testTool.rejectionOf(db.execute('SELECT 1'));
+    assert.ok(error instanceof ColumnarQuotaError);
+    testMatch.like(error.params, { connection: 'main', driver: db.tech, op: 'execute' });
+    assert.ok(error.message.includes('main'));
+    const json = error.toPublicJSON();
+    assert.deepEqual(json.params, { op: 'execute' });
+    assert.equal(
+      json.message,
+      'Columnar database refused the statement: a limit was reached (execute)',
+    );
+    assert.equal(errorTexts.localize(error), json.message);
+  });
+
+  test('[columnar-t273] every error class of the package keeps the same params out of an answer', () => {
+    const params = {
+      connection: 'main',
+      driver: 'fake',
+      database: 'analytics',
+      table: 'events',
+      op: 'insert',
+    };
+    for (const cls of [
+      ColumnarAuthenticationError,
+      ColumnarConflictError,
+      ColumnarDatabaseError,
+      ColumnarQueryError,
+      ColumnarQuotaError,
+      ColumnarTimeoutError,
+      ColumnarUnavailableError,
+    ]) {
+      const error = new cls(params);
+      assert.deepEqual(error.toPublicJSON().params, { op: 'insert' }, cls.name);
+      assert.equal(error.params['table'], 'events', cls.name);
+    }
   });
 
   test('[columnar-t49] an unknown error is ColumnarDatabaseError; an error of the platform stays', () => {

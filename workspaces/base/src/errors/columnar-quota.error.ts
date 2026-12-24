@@ -1,5 +1,6 @@
 import { ErrorDef, TooManyRequestsError } from '@leyyo/core';
 import { FQN } from '../namespace.ts';
+import { COLUMNAR_INTERNAL_PARAMS } from './internal-params.ts';
 
 /**
  * A rate limit, a quota, a concurrency or slot limit, or a memory or bytes-scanned limit stopped
@@ -9,5 +10,6 @@ import { FQN } from '../namespace.ts';
  */
 @ErrorDef(FQN, {
   message: 'Columnar database {{connection}} refused the statement: a limit was reached ({{op}})',
+  internalParams: COLUMNAR_INTERNAL_PARAMS,
 })
 export class ColumnarQuotaError extends TooManyRequestsError {}

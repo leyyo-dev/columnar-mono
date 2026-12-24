@@ -1,5 +1,6 @@
 import { ConflictError, ErrorDef } from '@leyyo/core';
 import { FQN } from '../namespace.ts';
+import { COLUMNAR_INTERNAL_PARAMS } from './internal-params.ts';
 
 /**
  * Another statement changed the same data at the same time: a serialization failure, a concurrent
@@ -7,5 +8,6 @@ import { FQN } from '../namespace.ts';
  */
 @ErrorDef(FQN, {
   message: 'Columnar database {{connection}} stopped the statement for a conflict ({{op}})',
+  internalParams: COLUMNAR_INTERNAL_PARAMS,
 })
 export class ColumnarConflictError extends ConflictError {}

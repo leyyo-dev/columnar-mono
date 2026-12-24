@@ -1,5 +1,6 @@
 import { ErrorDef, GatewayTimeoutError } from '@leyyo/core';
 import { FQN } from '../namespace.ts';
+import { COLUMNAR_INTERNAL_PARAMS } from './internal-params.ts';
 
 /**
  * One statement did not finish in time: it timed out or was cancelled for it; retrying later may
@@ -7,5 +8,6 @@ import { FQN } from '../namespace.ts';
  */
 @ErrorDef(FQN, {
   message: 'Columnar database {{connection}} did not finish the statement in time ({{op}})',
+  internalParams: COLUMNAR_INTERNAL_PARAMS,
 })
 export class ColumnarTimeoutError extends GatewayTimeoutError {}
