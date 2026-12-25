@@ -201,13 +201,25 @@ describe('Snowflake without a server', () => {
       native.statements.map((i) => [i.sqlText, i.binds]),
       [
         [
-          'INSERT INTO "EVENTS" ("id", "kind") VALUES (?, ?)',
+          'INSERT INTO "EVENTS" ("ID", "KIND") VALUES (?, ?)',
           [
             [1, 'a'],
             [2, null],
           ],
         ],
       ],
+    );
+  });
+
+  test('[columnar-t283] insert names a column as Snowflake stores an unquoted one; a name in double quotes keeps its case and cannot leave them', async () => {
+    const db = ColumnarSnowflake.create().configure({ account: 'x' }).attach();
+    const native = new FakeConnection();
+    await internals(db).append(native, 'orders', [
+      { day: 1, '"day"': 2, '"a""b"': 3, '"x") VALUES (1) --"': 4 },
+    ]);
+    assert.equal(
+      native.statements[0]?.sqlText,
+      'INSERT INTO "ORDERS" ("DAY", "day", "a""b", "x"") VALUES (1) --") VALUES (?, ?, ?, ?)',
     );
   });
 
@@ -245,8 +257,8 @@ describe('Snowflake without a server', () => {
     testMatch.same(
       native.statements.map((i) => i.sqlText),
       [
-        'INSERT INTO "ANALYTICS"."EVENTS" ("id") VALUES (?)',
-        'INSERT INTO "X"" (ID) SELECT 1 --" ("id") VALUES (?)',
+        'INSERT INTO "ANALYTICS"."EVENTS" ("ID") VALUES (?)',
+        'INSERT INTO "X"" (ID) SELECT 1 --" ("ID") VALUES (?)',
       ],
     );
   });

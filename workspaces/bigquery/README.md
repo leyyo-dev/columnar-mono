@@ -91,6 +91,12 @@ an INT64 parameter.
 `dataset.table` or `project.dataset.table`. `insert` streams the rows (`insertAll`); a missing
 column is NULL. `queryTimeoutMs` is the job timeout (5 minutes when missing, none with `0`). `native` is the `BigQuery` client.
 
+**Behaviour change (2026-12-24):** the driver also waits for the answer of a statement or an
+`insert` at most `queryTimeoutMs` and 5 seconds, the time a job is queued included; then it fails
+with `ColumnarTimeoutError` and the job is cancelled, within `cancelTimeoutMs`. Until then an
+endpoint that stayed silent held the caller for good. An insert that timed out may still have been
+written. `queryTimeoutMs: 0` turns this limit off too (columnar-t274 to columnar-t276).
+
 ## Transport security
 
 **Behaviour change (2026-12-02, common-1660):** another endpoint (`apiEndpoint`) is checked by the transport policy of `@leyyo/core` (`transportPolicy`) at attach,

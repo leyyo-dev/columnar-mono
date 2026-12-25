@@ -579,3 +579,55 @@ describe('stopping a timed-out statement', () => {
     }
   });
 });
+
+describe('records on a cluster', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    columnars.$testReset();
+  });
+
+  /** A connection whose server has the records table with `engine` and knows `others` other nodes. */
+  const open = async (engine: string | null, others: number): Promise<ColumnarClickhouse> => {
+    const proto = ColumnarClickhouse.prototype as unknown as Record<string, () => unknown>;
+    vi.spyOn(proto, 'open').mockResolvedValue({
+      command: () => Promise.resolve({}),
+      query: ({ query }: { query: string }) =>
+        Promise.resolve({
+          json: () =>
+            Promise.resolve(query.includes('system.clusters') ? [{ engine, others }] : []),
+        }),
+    });
+    vi.spyOn(proto, 'shut').mockResolvedValue(undefined);
+    const db = ColumnarClickhouse.create('ops')
+      .configure({ url: 'http://localhost:8123' })
+      .attach();
+    await db.connect();
+    return db;
+  };
+
+  test('[columnar-t278] a records table that is local to its node is refused on a server of several nodes, and when the next request does not find it', async () => {
+    for (const [engine, others] of [
+      ['MergeTree', 2],
+      [null, 0],
+    ] as const) {
+      const db = await open(engine, others);
+      await assert.rejects(
+        db.setRecordIf('lease:migrate', undefined, 'pod-a'),
+        testMatch.error({ code: 'leyyo.columnar.clickhouse.records-node' }),
+      );
+      columnars.$testReset();
+    }
+  });
+
+  test('[columnar-t279] a single node, and a table every node shares (ReplicatedMergeTree, SharedMergeTree), keep records', async () => {
+    for (const [engine, others] of [
+      ['MergeTree', 0],
+      ['ReplicatedMergeTree', 2],
+      ['SharedMergeTree', 2],
+    ] as const) {
+      const db = await open(engine, others);
+      assert.equal(await db.getRecord('lease:migrate'), undefined);
+      columnars.$testReset();
+    }
+  });
+});

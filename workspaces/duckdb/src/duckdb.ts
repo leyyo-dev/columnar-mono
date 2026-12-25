@@ -1,4 +1,4 @@
-import { logger, type HookSet } from '@leyyo/core';
+import { logger, timeLimits, type HookSet } from '@leyyo/core';
 // Types only: the library is loaded when the connection opens (`open`).
 import type * as DuckdbApi from '@duckdb/node-api';
 import type {
@@ -64,11 +64,26 @@ const TYPES: Readonly<Record<string, ColumnarErrorClass>> = {
 
 const TYPE = /^([A-Za-z ]+?) Error: /;
 
+/** How long a close waits for the calls under way before it interrupts them. */
+const CLOSE_WAIT_MS = 2000;
+/** How often a close interrupts again: an interrupt between two statements of a call stops none. */
+const INTERRUPT_EVERY_MS = 50;
+
 /** Messages of the JavaScript side of the library, for values it cannot convert. */
 /** A date and time with no offset (`2026-12-14T10:00:00`, `2026-12-14 10:00`): read as UTC. */
 const TIME_WITHOUT_OFFSET = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/;
 
 const VALUE_MESSAGES = [/^input is not /i, /could not be found/i];
+
+/** What the driver keeps of one connection. */
+interface ConnectionState {
+  /** The database of the connection, closed with it. */
+  readonly instance: DuckDBInstance | undefined;
+  /** The calls of the connection, one after another (`_serial`). */
+  queue: Promise<unknown>;
+  /** Whether a close stopped it: its calls run no more. */
+  isStopped: boolean;
+}
 
 /**
  * A DuckDB database in a file or in memory, inside the process:
@@ -81,13 +96,15 @@ const VALUE_MESSAGES = [/^input is not /i, /could not be found/i];
  */
 export class ColumnarDuckdb extends ColumnarBase<DuckDBConnection, ColumnarDuckdbOptions> {
   private readonly _library: ColumnarDuckdbNative;
-  private _instance: DuckDBInstance | undefined;
   /** `@duckdb/node-api`, loaded by `open`; the code that runs on an open connection reads it. */
   private _api: typeof DuckdbApi | undefined;
   /** The type ids of the columns `_timeValueOf` fills, made once the library is loaded. */
   private _timeIds: ReadonlySet<number> | undefined;
-  /** The calls of the connection, one after another (`_serial`). */
-  private _queue: Promise<unknown> = Promise.resolve();
+  /**
+   * What belongs to each connection it opened: a connect during a close, or an open that ends after
+   * its caller gave up, has a database and a queue of its own.
+   */
+  private readonly _states = new WeakMap<DuckDBConnection, ConnectionState>();
 
   /** The setup of a DuckDB database. */
   static create(name?: string): ColumnarDuckdbSetup {
@@ -136,7 +153,7 @@ export class ColumnarDuckdb extends ColumnarBase<DuckDBConnection, ColumnarDuckd
     try {
       const connection = await instance.connect();
       await connection.run('SELECT 1');
-      this._instance = instance;
+      this._states.set(connection, { instance, queue: Promise.resolve(), isStopped: false });
       return connection;
     } catch (e) {
       instance.closeSync();
@@ -144,11 +161,22 @@ export class ColumnarDuckdb extends ColumnarBase<DuckDBConnection, ColumnarDuckd
     }
   }
 
-  protected shut(native: DuckDBConnection): Promise<void> {
+  /**
+   * Closes once nothing runs: the library ends the process (Windows) or never settles the statement
+   * (macOS) when it is closed under one. The calls under way have `CLOSE_WAIT_MS` to end; then the
+   * running one is interrupted and those behind it are refused.
+   */
+  protected async shut(native: DuckDBConnection): Promise<void> {
+    const state = this._stateOf(native);
+    if (await timeLimits.outlasts(state.queue, CLOSE_WAIT_MS)) {
+      state.isStopped = true;
+      do {
+        native.interrupt();
+      } while (await timeLimits.outlasts(state.queue, INTERRUPT_EVERY_MS));
+    }
+    state.isStopped = true;
     native.closeSync();
-    this._instance?.closeSync();
-    this._instance = undefined;
-    return Promise.resolve();
+    state.instance?.closeSync();
   }
 
   protected async run<R>(
@@ -377,8 +405,12 @@ export class ColumnarDuckdb extends ColumnarBase<DuckDBConnection, ColumnarDuckd
    * inside a transaction aborts it, which the caller rolls back.
    */
   private _serial<T>(native: DuckDBConnection, call: () => Promise<T>): Promise<T> {
+    const state = this._stateOf(native);
     const timeoutMs = this.queryLimitMs;
     const timed = async (): Promise<T> => {
+      if (state.isStopped) {
+        throw this._closedError();
+      }
       if (timeoutMs === undefined || timeoutMs <= 0) {
         return call();
       }
@@ -396,11 +428,39 @@ export class ColumnarDuckdb extends ColumnarBase<DuckDBConnection, ColumnarDuckd
         clearTimeout(timer);
       }
     };
-    const result = this._queue.then(timed, timed);
-    this._queue = result.then(
+    const guarded = async (): Promise<T> => {
+      try {
+        return await timed();
+      } catch (e) {
+        // Interrupted by a close, not by its own limit.
+        throw state.isStopped && this.errorClassOf(e) === ColumnarTimeoutError
+          ? this._closedError(e)
+          : e;
+      }
+    };
+    const result = state.queue.then(guarded, guarded);
+    state.queue = result.then(
       () => undefined,
       () => undefined,
     );
     return result;
+  }
+
+  /** The state of a connection; one it did not open itself has no database to close. */
+  private _stateOf(native: DuckDBConnection): ConnectionState {
+    let state = this._states.get(native);
+    if (state === undefined) {
+      state = { instance: undefined, queue: Promise.resolve(), isStopped: false };
+      this._states.set(native, state);
+    }
+    return state;
+  }
+
+  /** The error of a call the close of its connection stopped. */
+  private _closedError(cause?: unknown): ColumnarUnavailableError {
+    const params = { connection: this.name, driver: this.tech, op: 'close' };
+    return cause === undefined
+      ? new ColumnarUnavailableError(params)
+      : ColumnarUnavailableError.from(cause, params);
   }
 }

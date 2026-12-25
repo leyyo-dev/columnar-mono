@@ -157,7 +157,11 @@ export class ColumnarDatabricks extends ColumnarBase<
   ColumnarDatabricksConf
 > {
   private readonly _library: ColumnarDatabricksNative;
-  private _client: DBSQLClient | undefined;
+  /**
+   * The client of each session, so a session that opens late, after its caller gave up, closes its
+   * own client and never the live one.
+   */
+  private readonly _clients = new WeakMap<DatabricksSession, DBSQLClient>();
 
   /** The setup of a Databricks connection. */
   static create(name?: string): ColumnarDatabricksSetup {
@@ -203,7 +207,7 @@ export class ColumnarDatabricks extends ColumnarBase<
         configuration: { ...configuration, ...timeout },
       });
       await this._run(session, 'SELECT 1', undefined);
-      this._client = client;
+      this._clients.set(session, client);
       return session;
     } catch (e) {
       await closing.quietly(() => client.close(), {
@@ -216,8 +220,8 @@ export class ColumnarDatabricks extends ColumnarBase<
   }
 
   protected async shut(native: DatabricksSession): Promise<void> {
-    const client = this._client;
-    this._client = undefined;
+    const client = this._clients.get(native);
+    this._clients.delete(native);
     try {
       await native.close();
     } finally {

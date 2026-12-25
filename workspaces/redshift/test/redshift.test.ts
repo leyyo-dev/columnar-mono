@@ -1,3 +1,5 @@
+import { once } from 'node:events';
+import { connect, createServer, type AddressInfo, type Socket } from 'node:net';
 import { afterEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import {
@@ -131,6 +133,8 @@ interface FakeStatement {
 function fakeDataApi(
   statements: FakeStatement[],
   cancel?: () => Promise<unknown>,
+  /** Whether the `count`-th command of its name gets no answer, until its signal aborts. */
+  isSilent: (name: string, count: number) => boolean = () => false,
 ): { sent: { name: string; input: unknown; options?: { abortSignal?: AbortSignal } }[] } {
   const sent: { name: string; input: unknown; options?: { abortSignal?: AbortSignal } }[] = [];
   let current: FakeStatement | undefined;
@@ -147,6 +151,14 @@ function fakeDataApi(
       input: command.input,
       ...(options === undefined ? {} : { options }),
     });
+    const { name } = command.constructor;
+    if (isSilent(name, sent.filter((i) => i.name === name).length)) {
+      return new Promise((_resolve, reject) => {
+        options?.abortSignal?.addEventListener('abort', () => {
+          reject(Object.assign(new Error('Request aborted'), { name: 'AbortError' }));
+        });
+      });
+    }
     if (command instanceof CancelStatementCommand && cancel !== undefined) {
       return cancel();
     }
@@ -221,7 +233,7 @@ describe('Redshift Data API without a server', () => {
       ],
     });
     const execute = sent.filter((i) => i.name === 'ExecuteStatementCommand').at(-1);
-    testMatch.same(execute?.input, {
+    testMatch.like(execute?.input, {
       Sql: 'SELECT id, name FROM t WHERE kind = :kind',
       Database: 'dev',
       WorkgroupName: 'wg',
@@ -330,6 +342,80 @@ describe('Redshift Data API without a server', () => {
     const error = await testTool.rejectionOf(db.insert('events (id) SELECT 1; --', [{ id: 1 }]));
     assert.equal((error as DeveloperError).code, 'leyyo.columnar.invalid-table');
     assert.equal(sent.length, count);
+  });
+
+  test('[columnar-t291] an ExecuteStatement without an answer is sent again with the same ClientToken, a DescribeStatement asked again', async () => {
+    vi.useFakeTimers();
+    try {
+      const { sent } = fakeDataApi(
+        [
+          { statuses: ['FINISHED'], pages: [] },
+          { statuses: ['FINISHED'], resultRows: 1 },
+        ],
+        undefined,
+        // The second of each: the first statement is the check of connect.
+        (name, count) =>
+          count === 2 &&
+          (name === ExecuteStatementCommand.name || name === DescribeStatementCommand.name),
+      );
+      const db = ColumnarRedshift.create().configure(DATA).attach();
+      await db.connect();
+      const running = db.execute('DELETE FROM t');
+      await vi.advanceTimersByTimeAsync(60_000);
+      testMatch.same(await running, { rows: [], affected: 1 });
+      const tokens = sent
+        .filter((i) => i.name === ExecuteStatementCommand.name)
+        .map((i) => (i.input as { ClientToken?: string }).ClientToken);
+      assert.equal(tokens.length, 3);
+      assert.equal(typeof tokens[1], 'string');
+      assert.equal(tokens[2], tokens[1]);
+      assert.notEqual(tokens[1], tokens[0]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('[columnar-t292] a Data API that never answers ends the statement at queryTimeoutMs, whichever call it holds', async () => {
+    for (const silent of [ExecuteStatementCommand.name, DescribeStatementCommand.name]) {
+      const { sent } = fakeDataApi(
+        [{ statuses: ['FINISHED'], pages: [] }, { statuses: ['STARTED'] }],
+        undefined,
+        (name, count) => name === silent && count > 1,
+      );
+      const db = ColumnarRedshift.create()
+        .configure({ ...DATA, queryTimeoutMs: 50 })
+        .attach();
+      await db.connect();
+      await assert.rejects(db.execute('DELETE FROM t'), ColumnarTimeoutError);
+      // Without an answer to ExecuteStatement there is no id to cancel.
+      assert.equal(
+        sent.some((i) => i.name === CancelStatementCommand.name),
+        silent === DescribeStatementCommand.name,
+      );
+      columnars.$testReset();
+      vi.restoreAllMocks();
+    }
+  });
+
+  test('[columnar-t293] a page of a result without an answer is asked again, then the read fails', async () => {
+    vi.useFakeTimers();
+    try {
+      fakeDataApi(
+        [
+          { statuses: ['FINISHED'], pages: [] },
+          { statuses: ['FINISHED'], pages: [{ names: ['id'], records: [] }] },
+        ],
+        undefined,
+        (name, count) => name === GetStatementResultCommand.name && count > 1,
+      );
+      const db = ColumnarRedshift.create().configure(DATA).attach();
+      await db.connect();
+      const error = testTool.rejectionOf(db.execute('SELECT id FROM t'));
+      await vi.advanceTimersByTimeAsync(60_000);
+      assert.ok((await error) instanceof ColumnarTimeoutError);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test('[columnar-t178] without queryTimeoutMs the Data API still stops polling at a deadline', async () => {
@@ -544,7 +630,7 @@ describe('Redshift Data API without a server', () => {
       .filter((i) => i.name === 'ExecuteStatementCommand')
       .slice(2)
       .map((i) => i.input as { Sql: string; Parameters: unknown });
-    testMatch.same(statements[0], {
+    testMatch.like(statements[0], {
       Sql: 'UPDATE leyyo_columnar_records SET "value" = :next WHERE "key" = :key AND "value" = :expected',
       Database: 'dev',
       WorkgroupName: 'wg',
@@ -658,6 +744,8 @@ describe('Redshift native options', () => {
       password: 'secret',
       ssl: ca,
       statement_timeout: 2000,
+      query_timeout: 12_000,
+      keepAliveInitialDelayMillis: 10_000,
       connectionTimeoutMillis: 10_000,
       keepAlive: true,
     });
@@ -681,7 +769,9 @@ describe('Redshift native options', () => {
     testMatch.like(internals(defaults)._poolConfig(), {
       connectionTimeoutMillis: 10_000,
       statement_timeout: 300_000,
+      query_timeout: 310_000,
       keepAlive: true,
+      keepAliveInitialDelayMillis: 10_000,
     });
     const native = ColumnarRedshift.create('native')
       .configure(plain)
@@ -702,6 +792,7 @@ describe('Redshift native options', () => {
       connectionTimeoutMillis: 0,
       statement_timeout: 0,
     });
+    assert.equal(internals(off)._poolConfig().query_timeout, undefined);
   });
 
   test('[columnar-t191] the credentials of the options go to the AWS client over .native({ dataApi }); none without a source', async () => {
@@ -897,6 +988,59 @@ describe.skipIf(host === undefined)('broken connections', () => {
       assert.equal(Number(rows[0]?.total), 0);
     } finally {
       await db.close();
+    }
+  });
+});
+
+describe.skipIf(host === undefined)('a server that falls silent', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/columnar-redshift',
+    target: IS_LOCAL
+      ? 'PostgreSQL 16 standing in for Amazon Redshift (postgres:16-alpine)'
+      : 'Amazon Redshift',
+    kind: IS_LOCAL ? 'emulator' : 'account',
+  });
+  afterEach(() => {
+    columnars.$testReset();
+  });
+
+  test('[columnar-t280] costs the call its time limit and the pool its client, never a wait without end', async () => {
+    const pairs: { readonly client: Socket; readonly upstream: Socket }[] = [];
+    const proxy = createServer((client) => {
+      const upstream = connect(Number(port ?? 5439), host);
+      pairs.push({ client, upstream });
+      client.on('error', () => undefined).on('close', () => upstream.destroy());
+      upstream.on('error', () => undefined).on('close', () => client.destroy());
+      client.pipe(upstream);
+      upstream.pipe(client);
+    });
+    proxy.listen(0, '127.0.0.1');
+    await once(proxy, 'listening');
+    const db = ColumnarRedshift.create('silent')
+      .configure({
+        ...cluster,
+        host: '127.0.0.1',
+        port: (proxy.address() as AddressInfo).port,
+      })
+      .native({ pool: { max: 1, query_timeout: 300 } })
+      .attach();
+    try {
+      await db.connect();
+      for (const { client, upstream } of pairs) {
+        client.unpipe(upstream);
+        upstream.unpipe(client);
+        client.resume();
+        upstream.resume();
+      }
+      await assert.rejects(db.execute('SELECT 1'), ColumnarTimeoutError);
+      // The only place of the pool is free again: a new connection answers.
+      testMatch.same((await db.execute('SELECT 1 AS n')).rows, [{ n: 1 }]);
+    } finally {
+      await db.close();
+      proxy.close();
+      for (const { client } of pairs) {
+        client.destroy();
+      }
     }
   });
 });

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.31 (2026-12-25)
+
+columnar: time limits, unknown outcomes and connection loss told by every driver
+
 ## 2.0.30 (2026-12-23)
 
 real-server fixes: ClickHouse statement limit kept by the driver; Firebird schema statements retried on a metadata conflict; CockroachDB INT contract (columnar-257, sql-450, newsql-148)

@@ -1,5 +1,6 @@
 import { afterEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
+import { DuckDBInstance } from '@duckdb/node-api';
 import type { DeveloperError } from '@leyyo/core';
 import { config, envSource, logger, registry, Sealed } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
@@ -54,6 +55,32 @@ describe('DuckDB', () => {
     ]);
     await db.close();
   });
+
+  test('[columnar-t277] a close lets a short statement end, stops a long one and refuses those behind it, then closes', async () => {
+    const db = ColumnarDuckdb.create('closing').configure({ file: ':memory:' }).attach();
+    await db.connect();
+    const outcomeOf = (call: Promise<unknown>): Promise<unknown> =>
+      call.then(
+        () => 'done',
+        (e: unknown) => e,
+      );
+    const short = outcomeOf(db.execute('CREATE TABLE t AS SELECT * FROM range(1000)'));
+    await testTool.settle(0);
+    await db.close();
+    assert.equal(await short, 'done');
+    await db.connect();
+    const long = outcomeOf(
+      db.execute('SELECT count(*) FROM range(3000000000) a WHERE a.range % 7 = 3'),
+    );
+    const behind = outcomeOf(db.execute('SELECT 1'));
+    await testTool.settle(50);
+    await db.close();
+    assert.ok((await long) instanceof ColumnarUnavailableError);
+    assert.ok((await behind) instanceof ColumnarUnavailableError);
+    await db.connect();
+    testMatch.same((await db.execute('SELECT 1 AS n')).rows, [{ n: 1 }]);
+    await db.close();
+  }, 15_000);
 
   test('[columnar-t138] a value of the wrong type is ColumnarQueryError and loads no row', async () => {
     const db = ColumnarDuckdb.create('wrong').configure({ file: ':memory:' }).attach();
@@ -315,4 +342,31 @@ describe('settings out of range', () => {
     });
     assert.throws(() => config.get(ColumnarDuckdbConfig));
   });
+});
+
+describe('a DuckDB connection opened while the one before it closes', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    columnars.$testReset();
+  });
+
+  test('[columnar-t287] the close takes its own database only and does not wait for the new one', async () => {
+    const closed = vi.spyOn(DuckDBInstance.prototype, 'closeSync');
+    const db = ColumnarDuckdb.create('again').configure({ file: ':memory:' }).attach();
+    await db.connect();
+    const slow = 'SELECT count(*) FROM range(3000000000) a WHERE a.range % 7 = 3';
+    const long = db.execute(slow).catch((e: unknown) => e);
+    await testTool.settle(20);
+    const closing = db.close();
+    await db.connect();
+    // The new connection works at once, though the old one still runs its statement.
+    testMatch.same((await db.execute('SELECT 1 AS n')).rows, [{ n: 1 }]);
+    assert.equal(closed.mock.calls.length, 0);
+    await closing;
+    assert.ok((await long) instanceof ColumnarUnavailableError);
+    testMatch.same((await db.execute('SELECT 2 AS n')).rows, [{ n: 2 }]);
+    await db.close();
+    assert.equal(closed.mock.calls.length, 2);
+    assert.equal(new Set(closed.mock.contexts).size, 2);
+  }, 15_000);
 });

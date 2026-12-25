@@ -577,18 +577,21 @@ export abstract class ColumnarBase<
    * Opens the connection: `ColumnarHost` calls it at bootstrap for an eager connection, else its
    * first call does, after the config is loaded. Does nothing when it is open; a second call while
    * one is in flight shares it.
+   * @param signal aborts the open (the deadline of a shared first open, `CONNECTIONS_OPEN_TIMEOUT_MS`
+   * of `@leyyo/core`): it fails at once, so the next call opens again, and a client that opens
+   * anyway is closed.
    * @throws {ColumnarUnavailableError} and the other error classes, mapped from the library's error.
    */
-  async connect(): Promise<void> {
+  async connect(signal?: AbortSignal): Promise<void> {
     if (this._native !== undefined) {
       return;
     }
     if (this._connecting !== undefined) {
-      return this._connecting;
+      return this._joined(this._connecting, signal);
     }
     // A missing or wrong config is the config's error, never one of the database.
     this.resolved();
-    const connecting = this._open();
+    const connecting = this._open(signal);
     this._connecting = connecting;
     try {
       await connecting;
@@ -599,11 +602,85 @@ export abstract class ColumnarBase<
     }
   }
 
+  /**
+   * Waits for `work`, which others wait for too, no longer than `signal`: the caller gives up, the
+   * work goes on.
+   */
+  private async _joined(work: Promise<void>, signal: AbortSignal | undefined): Promise<void> {
+    if (signal === undefined) {
+      return work;
+    }
+    const aborted = Promise.withResolvers<never>();
+    const onAbort = (): void => {
+      aborted.reject(
+        new ColumnarUnavailableError({
+          connection: this.name,
+          driver: this.tech,
+          op: 'connect',
+          reason: 'aborted',
+        }),
+      );
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    if (signal.aborted) {
+      onAbort();
+    }
+    try {
+      await Promise.race([work, aborted.promise]);
+    } finally {
+      signal.removeEventListener('abort', onAbort);
+    }
+  }
+
+  /**
+   * Opens the client, or fails as soon as `signal` aborts; a client that still opens after that is
+   * closed when it arrives.
+   */
+  private async _openWithin(signal: AbortSignal | undefined): Promise<N> {
+    if (signal === undefined) {
+      return this.open();
+    }
+    const params = { connection: this.name, driver: this.tech, op: 'connect', reason: 'aborted' };
+    if (signal.aborted) {
+      throw new ColumnarUnavailableError(params);
+    }
+    const aborted = Promise.withResolvers<never>();
+    const state = { isAborted: false };
+    const onAbort = (): void => {
+      state.isAborted = true;
+      aborted.reject(new ColumnarUnavailableError(params));
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    const opening = (async () => this.open())();
+    try {
+      return await Promise.race([opening, aborted.promise]);
+    } catch (e) {
+      if (state.isAborted) {
+        // An open that fails late opened nothing; a client that fails to close is logged.
+        void opening.then(
+          (late) =>
+            Promise.resolve()
+              .then(() => this.shut(late))
+              .catch((f: unknown) => {
+                log.warn('a client that opened after its open was aborted failed to close', f, {
+                  connection: this.name,
+                  driver: this.tech,
+                });
+              }),
+          () => undefined,
+        );
+      }
+      throw e;
+    } finally {
+      signal.removeEventListener('abort', onAbort);
+    }
+  }
+
   /** Opens the client, then reports it to the hooks; `connect` keeps it in flight. */
-  private async _open(): Promise<void> {
+  private async _open(signal: AbortSignal | undefined): Promise<void> {
     await this._measureOperation('connect', async () => {
       try {
-        this._native = await this.open();
+        this._native = await this._openWithin(signal);
       } catch (e) {
         throw this.mapError(e, 'connect');
       }
@@ -636,6 +713,8 @@ export abstract class ColumnarBase<
       return;
     }
     this._native = undefined;
+    // Of this client: a connect during the close sets the time of its own.
+    const openedAt = this._columnarOpenedAt;
     try {
       await this.shut(native);
     } catch (e) {
@@ -645,7 +724,7 @@ export abstract class ColumnarBase<
         area: 'columnar',
         tech: this.tech,
         name: this.name,
-        openedAt: this._columnarOpenedAt,
+        openedAt,
         own: this._columnarHooks,
       });
     }

@@ -134,7 +134,8 @@ without end; `0` turns each off.
   Drivers read it through `queryLimitMs` of the base. ClickHouse keeps a `request_timeout` or
   `max_execution_time` of `.native(...)` when the options give none. Druid and Pinot keep the
   server's own when it is missing (and a 5-minute limit of the whole HTTP call); Redshift has its
-  own defaults (5 minutes per statement).
+  own defaults (5 minutes per statement). Each call of its Data API has 30 s to answer; one without an
+  answer is sent again, `ExecuteStatement` with the same `ClientToken` (2026-12-25).
 - `maxResponseBytes`: 64 MiB; `readJson` (Druid, Pinot) stops reading a larger answer and fails
   with `ColumnarQueryError`.
 - `cancelTimeoutMs`: 5 s (2026-11-16). A client-side timeout also stops the work on the server.

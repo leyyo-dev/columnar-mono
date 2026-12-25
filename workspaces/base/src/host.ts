@@ -103,7 +103,7 @@ export class ColumnarHost {
     return {
       area: 'columnar',
       name: database.name,
-      open: () => database.connect(),
+      open: (signal) => database.connect(signal),
       probe: () => connections.probe(database),
       unavailable: () =>
         new ColumnarUnavailableError({

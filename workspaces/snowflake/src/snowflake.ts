@@ -263,6 +263,17 @@ export class ColumnarSnowflake extends ColumnarBase<Connection, ColumnarSnowflak
       .join('.');
   }
 
+  /**
+   * A column name as `_tableOf` gives a table's: uppercased, as Snowflake stores an unquoted name. A
+   * name given in double quotes (`'"day"'`) keeps its case, for a column made with quotes.
+   */
+  private _columnOf(column: string): string {
+    const exact = /^"(.+)"$/s.exec(column)?.[1];
+    // Inside the quotes a doubled quote is one, as in SQL.
+    const name = exact === undefined ? column.toUpperCase() : exact.replaceAll('""', '"');
+    return `"${name.replaceAll('"', '""')}"`;
+  }
+
   protected async append(
     native: Connection,
     table: string,
@@ -270,7 +281,7 @@ export class ColumnarSnowflake extends ColumnarBase<Connection, ColumnarSnowflak
   ): Promise<void> {
     // One statement for every row: a missing column binds NULL.
     const columns = [...new Set(rows.flatMap((r) => Object.keys(r)))];
-    const names = columns.map((c) => `"${c.replaceAll('"', '""')}"`).join(', ');
+    const names = columns.map((c) => this._columnOf(c)).join(', ');
     const marks = columns.map(() => '?').join(', ');
     const binds = rows.map((r) => columns.map((c) => (r[c] ?? null) as Bind));
     await this._execute(

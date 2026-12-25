@@ -163,6 +163,12 @@ ColumnarBigquery.named('dwh').configure({ ...options, eager: true }); // opened 
   options are read at start and the reference names another driver's config. Both carry `area`
   (`columnar`) and `name` (the connection) in their params; `wrong-config` adds `expected` and
   `actual`, the two config classes.
+- **Behaviour change (2026-12-25):** an open that a caller gives up at `CONNECTIONS_OPEN_TIMEOUT_MS` is
+  aborted: it fails at once with `ColumnarUnavailableError` (reason `aborted`), the next call opens again instead
+  of waiting for the hung one, and a client that still opens later is closed (columnar-t281, columnar-t282). A caller that joins an open in flight
+  gives up at its own `signal`, while the open goes on (columnar-t288).
+  The late client closes only what it opened, never the client or the database of the live one
+  (Databricks columnar-t286, DuckDB columnar-t287).
 - A connection that opens on its first call loads its driver's library then (the driver imports it
   with `await import(...)`), so a process whose connection is never used never loads
   `@duckdb/node-api`, `@clickhouse/client`, `@google-cloud/bigquery`, `snowflake-sdk`,

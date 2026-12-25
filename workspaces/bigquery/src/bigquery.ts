@@ -1,6 +1,6 @@
-import { DeveloperError, logger, transportPolicy, type HookSet } from '@leyyo/core';
+import { DeveloperError, logger, timeLimits, transportPolicy, type HookSet } from '@leyyo/core';
 // Types only: the library is loaded when the connection opens (`open`).
-import type { BigQuery, BigQueryOptions, Query } from '@google-cloud/bigquery';
+import type { BigQuery, BigQueryOptions, Job, Query } from '@google-cloud/bigquery';
 import {
   ColumnarAuthenticationError,
   ColumnarBase,
@@ -45,6 +45,9 @@ const log = logger.named('leyyo.columnar.ColumnarBigquery');
 
 /** The keys of the client's options that the options of the connection set. */
 const OWN_KEYS = ['projectId', 'apiEndpoint', 'location'] as const;
+
+/** How much longer than `queryTimeoutMs`, the limit of the job on the server, an answer may take. */
+const ANSWER_MARGIN_MS = 5000;
 
 /** The reasons of BigQuery errors (`errors[].reason`) and their classes. */
 const REASONS: Readonly<Record<string, ColumnarErrorClass>> = {
@@ -254,7 +257,7 @@ export class ColumnarBigquery extends ColumnarBase<BigQuery, ColumnarBigqueryOpt
     }
     const [tableId = '', datasetId = '', projectId] = parts.reverse();
     const dataset = native.dataset(datasetId, projectId === undefined ? {} : { projectId });
-    await dataset.table(tableId).insert([...rows]);
+    await this._within('insert', dataset.table(tableId).insert([...rows]));
   }
 
   /** Creates `leyyo_columnar_records` in the default dataset when it is missing. */
@@ -376,11 +379,41 @@ export class ColumnarBigquery extends ColumnarBase<BigQuery, ColumnarBigqueryOpt
     return undefined;
   }
 
-  /** Runs a query job and waits for its rows. */
+  /**
+   * Waits for a request at most `queryTimeoutMs` and `ANSWER_MARGIN_MS`: the library has no limit of
+   * its own, so an endpoint that stays silent would hold the caller for good. The margin lets the
+   * server's own timeout of the job (`jobTimeoutMs`) answer first.
+   * @throws {ColumnarTimeoutError} When no answer came; an insert may still have been written.
+   */
+  private async _within<T>(op: string, request: Promise<T>): Promise<T> {
+    const limitMs = this.queryLimitMs;
+    if (limitMs !== undefined && (await timeLimits.outlasts(request, limitMs + ANSWER_MARGIN_MS))) {
+      request.catch(() => undefined);
+      throw new ColumnarTimeoutError({ connection: this.name, driver: this.tech, op });
+    }
+    return request;
+  }
+
+  /** Cancels a job its caller gave up on, within `cancelTimeoutMs`; never rejects. */
+  private async _cancel(job: Job): Promise<void> {
+    const limitMs = this.cancelLimitMs;
+    try {
+      const cancelling = job.cancel();
+      if (limitMs !== undefined && (await timeLimits.outlasts(cancelling, limitMs))) {
+        cancelling.catch(() => undefined);
+        throw new ColumnarTimeoutError({ connection: this.name, driver: this.tech, op: 'cancel' });
+      }
+      await cancelling;
+    } catch (e) {
+      this.warnNotStopped(e, { jobId: job.id });
+    }
+  }
+
+  /** Runs a query job and waits for its rows, within one limit; a job given up is cancelled. */
   private async _query<R>(native: BigQuery, query: Query): Promise<ColumnarResult<R>> {
     const { location, dataset } = this.resolved();
     const queryTimeoutMs = this.queryLimitMs;
-    const [job] = await native.createQueryJob({
+    const creating = native.createQueryJob({
       ...query,
       ...(location === undefined ? {} : { location }),
       ...(dataset === undefined
@@ -388,9 +421,21 @@ export class ColumnarBigquery extends ColumnarBase<BigQuery, ColumnarBigqueryOpt
         : { defaultDataset: { projectId: native.projectId, datasetId: dataset } }),
       ...(queryTimeoutMs === undefined ? {} : { jobTimeoutMs: queryTimeoutMs }),
     });
-    // INT64 comes back as a string, as in every driver: a number above 2^53 would lose digits.
-    const [rows, , response] = await job.getQueryResults({
-      wrapIntegers: { integerTypeCastFunction: (value: string): string => value },
+    const reading = creating.then(([job]) =>
+      // INT64 comes back as a string, as in every driver: a number above 2^53 would lose digits.
+      job.getQueryResults({
+        wrapIntegers: { integerTypeCastFunction: (value: string): string => value },
+      }),
+    );
+    const [rows, , response] = await this._within('execute', reading).catch((e: unknown) => {
+      if (e instanceof ColumnarTimeoutError) {
+        // Also a job that is made only later.
+        void creating.then(
+          ([job]) => this._cancel(job),
+          () => undefined,
+        );
+      }
+      throw e;
     });
     const affected = response?.numDmlAffectedRows;
     return affected === undefined

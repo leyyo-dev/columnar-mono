@@ -8,6 +8,7 @@ import {
   ColumnarDatabaseError,
   ColumnarQueryError,
   ColumnarQuotaError,
+  ColumnarTimeoutError,
   ColumnarUnavailableError,
   columnars,
 } from '@leyyo/columnar';
@@ -243,6 +244,80 @@ describe('BigQuery without a server', () => {
       vi.restoreAllMocks();
       await db.close();
     }
+  });
+});
+
+describe('an endpoint that never answers', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    columnars.$testReset();
+  });
+
+  const never = (): Promise<never> => new Promise<never>(() => undefined);
+
+  /** An open connection whose next jobs are `job` (none: the call that makes the job hangs). */
+  const open = async (
+    queryTimeoutMs: number,
+  ): Promise<{ db: ColumnarBigquery; create: ReturnType<typeof vi.fn> }> => {
+    const create = vi
+      .fn()
+      .mockResolvedValue([{ getQueryResults: () => Promise.resolve([[], null, {}]) }]);
+    vi.spyOn(bigquery.BigQuery.prototype, 'createQueryJob').mockImplementation(create as never);
+    const db = ColumnarBigquery.create()
+      .configure({
+        projectId: 'p',
+        apiEndpoint: 'http://localhost:1',
+        dataset: 'ops',
+        queryTimeoutMs,
+      })
+      .attach();
+    await db.connect();
+    vi.useFakeTimers();
+    return { db, create };
+  };
+
+  /** What a call came to within ten seconds. */
+  const outcomeOf = async (call: Promise<unknown>): Promise<unknown> => {
+    let outcome: unknown = 'waiting';
+    void call.then(
+      () => {
+        outcome = 'answered';
+      },
+      (e: unknown) => {
+        outcome = e;
+      },
+    );
+    await vi.advanceTimersByTimeAsync(10_000);
+    return outcome;
+  };
+
+  test('[columnar-t274] a statement whose rows never come fails with ColumnarTimeoutError after queryTimeoutMs and its margin, and its job is cancelled', async () => {
+    const { db, create } = await open(2000);
+    const cancel = vi.fn().mockResolvedValue([{}]);
+    create.mockResolvedValue([{ getQueryResults: never, cancel }]);
+    assert.ok((await outcomeOf(db.execute('SELECT 1'))) instanceof ColumnarTimeoutError);
+    assert.equal(cancel.mock.calls.length, 1);
+  });
+
+  test('[columnar-t275] a job made after its caller gave up is cancelled; an insert that gets no answer fails too', async () => {
+    const { db, create } = await open(2000);
+    const cancel = vi.fn().mockResolvedValue([{}]);
+    const made = Promise.withResolvers<unknown>();
+    create.mockReturnValue(made.promise);
+    assert.ok((await outcomeOf(db.execute('SELECT 1'))) instanceof ColumnarTimeoutError);
+    assert.equal(cancel.mock.calls.length, 0);
+    made.resolve([{ getQueryResults: never, cancel }]);
+    await vi.advanceTimersByTimeAsync(0);
+    assert.equal(cancel.mock.calls.length, 1);
+    vi.spyOn(bigquery.Table.prototype, 'insert').mockImplementation(never as never);
+    assert.ok((await outcomeOf(db.insert('events', [{ id: 1 }]))) instanceof ColumnarTimeoutError);
+  });
+
+  test('[columnar-t276] queryTimeoutMs 0 leaves the client without a limit', async () => {
+    const { db, create } = await open(0);
+    create.mockResolvedValue([{ getQueryResults: never }]);
+    assert.equal(await outcomeOf(db.execute('SELECT 1')), 'waiting');
   });
 });
 

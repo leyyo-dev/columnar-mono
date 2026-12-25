@@ -51,6 +51,9 @@ export class ColumnarClickhouseSetup extends ColumnarSetup<
 
 const log = logger.named('leyyo.columnar.ColumnarClickhouse');
 
+/** The engines whose table every node of a cluster shares. */
+const SHARED_ENGINE = /^(Replicated|Shared)/;
+
 /** The class name of the errors the ClickHouse server sends, in `@clickhouse/client`. */
 const CLICKHOUSE_ERROR = 'ClickHouseError';
 
@@ -284,12 +287,64 @@ export class ColumnarClickhouse extends ColumnarBase<ClickHouseClient, ColumnarC
    * parts, so two writers of one epoch never both land. (KeeperMap, ClickHouse's own key-value
    * table with conditional writes, needs `keeper_map_path_prefix` on the server, which most
    * servers lack.) Old epochs stay; they may be pruned later.
+   * @throws {DeveloperError} `leyyo.columnar.clickhouse.records-node` when each node has a table of
+   * its own.
    */
   protected override async prepareRecords(native: ClickHouseClient): Promise<void> {
     await this.run(
       native,
       'CREATE TABLE IF NOT EXISTS leyyo_columnar_records (key String, epoch UInt64, value Nullable(String), writer String) ' +
         'ENGINE = MergeTree ORDER BY (key, epoch) SETTINGS non_replicated_deduplication_window = 10000',
+    );
+    await this._checkRecordsNode(native);
+  }
+
+  /**
+   * Refuses a records table that is local to its node where a request may reach another node: a
+   * lease taken on one node is free on the next. A table that all nodes share (`Replicated...`,
+   * `Shared...` of ClickHouse Cloud) goes everywhere. Told from the clusters the server is
+   * a member of, and from a table that is missing right after it was made (a balancer); nodes that
+   * know nothing of each other are not seen when both have the table.
+   */
+  private async _checkRecordsNode(native: ClickHouseClient): Promise<void> {
+    let found: { engine?: string | null; others?: string | number } | undefined;
+    try {
+      const { rows } = await this.run<NonNullable<typeof found>>(
+        native,
+        'SELECT (SELECT any(engine) FROM system.tables ' +
+          "WHERE database = currentDatabase() AND name = 'leyyo_columnar_records') AS engine, " +
+          '(SELECT uniqExact(host_name, port) FROM system.clusters ' +
+          "WHERE NOT is_local AND NOT (host_address LIKE '127.%' OR host_address = '::1') " +
+          'AND cluster IN (SELECT cluster FROM system.clusters WHERE is_local)) AS others',
+      );
+      found = rows[0];
+    } catch (e) {
+      if (this.errorClassOf(e) !== ColumnarAuthenticationError) {
+        throw e;
+      }
+      log.warn(
+        'The user may not read system.tables or system.clusters: whether the records are safe on this server is not known',
+        e,
+        { database: this.name },
+      );
+      return;
+    }
+    const engine = found?.engine ?? '';
+    const others = Number(found?.others ?? 0);
+    if (SHARED_ENGINE.test(engine) || (engine !== '' && others === 0)) {
+      return;
+    }
+    throw new DeveloperError(
+      'leyyo.columnar.clickhouse.records-node',
+      'The records of a ClickHouse connection are kept on one node, and the connection may reach several',
+      {
+        connection: this.name,
+        driver: this.tech,
+        engine,
+        otherNodes: others,
+        hint: 'leyyo_columnar_records is a MergeTree table of the node that made it, so two pods on two nodes would both take the same lease.',
+        fix: 'Replace the table on every node with a replicated one of the same columns (ENGINE = ReplicatedMergeTree ON CLUSTER; the DDL is in the README of @leyyo/columnar-clickhouse, "Records on a cluster"), or keep the records on a connection to a server of one node.',
+      },
     );
   }
 

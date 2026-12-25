@@ -6,9 +6,11 @@ import type {
   RedshiftDataClientConfig,
   SqlParameter,
 } from '@aws-sdk/client-redshift-data';
+import { randomUUID } from 'node:crypto';
 import {
   DeveloperError,
   logger,
+  timeLimits,
   transportPolicy,
   type BaseError,
   type HookSet,
@@ -170,11 +172,25 @@ const MAX_POLL_MS = 1000;
 const DATA_TIMEOUT_MS = { statement: 300_000, connect: 30_000 } as const;
 
 /**
+ * How long one call of the Data API may take (30 s): each answers at once, whatever its statement
+ * does. The AWS client has no limit of its own.
+ */
+const DATA_CALL_MS = 30_000;
+
+/**
  * The limits of a `cluster` pool when neither the options nor `.native({ pool })` give one: getting
  * a connection (10 s, pg's own default waits forever) and one statement (5 min, `statement_timeout`).
  * They only stop waiting forever on a dead server; `0` in the options turns one off.
  */
 const POOL_TIMEOUT_MS = { connect: 10_000, statement: 300_000 } as const;
+/** When TCP keepalive first asks an idle peer (10 s); the system's own default is 2 hours. */
+const KEEP_ALIVE_DELAY_MS = 10_000;
+/** How long past `statement_timeout` the client waits for the server to end the statement itself. */
+const SILENT_SERVER_MS = 10_000;
+/** The longest time a Node.js timer takes. */
+const LONGEST_TIMER_MS = 2_147_483_647;
+/** pg's error for a statement past its `query_timeout`. */
+const SILENT_MESSAGE = 'Query read timeout';
 
 /**
  * The statements of the records, in Redshift's SQL, with `:name` placeholders (the Data API's
@@ -567,6 +583,11 @@ export class ColumnarRedshift extends ColumnarBase<RedshiftNative, ColumnarRedsh
         await client.query('COMMIT');
         return result.rowCount ?? 0;
       } catch (e) {
+        if (this._isSilent(e)) {
+          // A ROLLBACK would wait behind the statement; the server rolls back without its client.
+          isBroken = true;
+          throw e;
+        }
         await client.query('ROLLBACK').catch(() => {
           isBroken = true;
         });
@@ -625,10 +646,18 @@ export class ColumnarRedshift extends ColumnarBase<RedshiftNative, ColumnarRedsh
     if (this.isNetworkCode(code)) {
       return ColumnarUnavailableError;
     }
+    if (this._isSilent(e)) {
+      return ColumnarTimeoutError;
+    }
     if (e instanceof Error && CONNECTION_MESSAGES.some((i) => i.test(e.message))) {
       return ColumnarUnavailableError;
     }
     return undefined;
+  }
+
+  /** Whether the server did not answer a statement in time (`query_timeout`): its client is lost. */
+  private _isSilent(e: unknown): boolean {
+    return e instanceof Error && e.message === SILENT_MESSAGE;
   }
 
   /** Runs one statement on the pool. */
@@ -672,26 +701,37 @@ export class ColumnarRedshift extends ColumnarBase<RedshiftNative, ColumnarRedsh
       ...(data.secretArn === undefined ? {} : { SecretArn: data.secretArn }),
       ...(data.dbUser === undefined ? {} : { DbUser: data.dbUser }),
       ...(parameters === undefined || parameters.length === 0 ? {} : { Parameters: parameters }),
+      // The same for every try of this statement: the service runs it once.
+      ClientToken: randomUUID(),
     };
+    const until = Date.now() + timeoutMs;
     const isBatch = typeof sql !== 'string';
-    const { Id: id } =
+    const executed = await this._answerOf(until, (abort) =>
       typeof sql === 'string'
-        ? await native.send(new this._data.ExecuteStatementCommand({ Sql: sql, ...target }))
-        : await native.send(
+        ? native.send(new this._data.ExecuteStatementCommand({ Sql: sql, ...target }), abort)
+        : native.send(
             new this._data.BatchExecuteStatementCommand({ Sqls: [...sql], ...target }),
-          );
-    const started = Date.now();
+            abort,
+          ),
+    );
+    if (executed === undefined) {
+      // Whether the statement runs is not known, and there is no id to cancel it with.
+      throw this._failure({ status: 'TIMEOUT', message: 'statement not answered' }, op);
+    }
+    const { Id: id } = executed;
     let waitMs = data.pollIntervalMs ?? 100;
     for (;;) {
-      const status = await native.send(new this._data.DescribeStatementCommand({ Id: id }));
-      switch (status.Status) {
+      const status = await this._answerOf(until, (abort) =>
+        native.send(new this._data.DescribeStatementCommand({ Id: id }), abort),
+      );
+      switch (status?.Status) {
         case 'FINISHED':
           if (isBatch) {
             const rows = status.SubStatements?.at(-1)?.ResultRows;
             return rows === undefined || rows < 0 ? { rows: [] } : { rows: [], affected: rows };
           }
           if (status.HasResultSet === true) {
-            return { rows: await this._resultOf<R>(native, id ?? '') };
+            return { rows: await this._resultOf<R>(native, id ?? '', op) };
           }
           return status.ResultRows === undefined || status.ResultRows < 0
             ? { rows: [] }
@@ -706,7 +746,7 @@ export class ColumnarRedshift extends ColumnarBase<RedshiftNative, ColumnarRedsh
         case undefined:
           break;
       }
-      if (Date.now() - started > timeoutMs) {
+      if (Date.now() >= until) {
         // The statement runs on in Redshift after the polling stopped: it is cancelled there,
         // without the caller waiting for it.
         void this._cancelData(native, id);
@@ -715,6 +755,27 @@ export class ColumnarRedshift extends ColumnarBase<RedshiftNative, ColumnarRedsh
       await new Promise((resolve) => setTimeout(resolve, waitMs));
       waitMs = Math.min(waitMs * 2, MAX_POLL_MS);
     }
+  }
+
+  /**
+   * The answer of a call of the Data API, each try within `DATA_CALL_MS`; one without an answer is
+   * sent again until `until`. `undefined` when none came. The calls may be repeated: a statement
+   * carries its `ClientToken`, the others only read.
+   */
+  private async _answerOf<T>(
+    until: number,
+    call: (options: { readonly abortSignal: AbortSignal }) => Promise<T>,
+  ): Promise<T | undefined> {
+    do {
+      const controller = new AbortController();
+      const calling = call({ abortSignal: controller.signal });
+      const limitMs = Math.max(1, Math.min(DATA_CALL_MS, until - Date.now()));
+      if (!(await timeLimits.outlasts(calling, limitMs))) {
+        return calling;
+      }
+      controller.abort();
+    } while (Date.now() < until);
+    return undefined;
   }
 
   /**
@@ -741,16 +802,18 @@ export class ColumnarRedshift extends ColumnarBase<RedshiftNative, ColumnarRedsh
   }
 
   /** Reads every page of the result of a finished statement as rows keyed by column name. */
-  private async _resultOf<R>(native: RedshiftDataClient, id: string): Promise<R[]> {
+  private async _resultOf<R>(native: RedshiftDataClient, id: string, op: string): Promise<R[]> {
     const rows: R[] = [];
     let token: string | undefined;
     do {
-      const page = await native.send(
-        new this._data.GetStatementResultCommand({
-          Id: id,
-          ...(token === undefined ? {} : { NextToken: token }),
-        }),
+      const input = { Id: id, ...(token === undefined ? {} : { NextToken: token }) };
+      // The statement is done: each page has the time of two calls, not what is left of its limit.
+      const page = await this._answerOf(Date.now() + 2 * DATA_CALL_MS, (abort) =>
+        native.send(new this._data.GetStatementResultCommand(input), abort),
       );
+      if (page === undefined) {
+        throw this._failure({ status: 'TIMEOUT', message: 'result not answered' }, op);
+      }
       const names = (page.ColumnMetadata ?? []).map(
         (c, index) => c.name ?? `column${String(index)}`,
       );
@@ -958,6 +1021,14 @@ export class ColumnarRedshift extends ColumnarBase<RedshiftNative, ColumnarRedsh
     // warning above (columnar-252).
     const rest: Record<string, unknown> = { ...library };
     delete rest['connectionString'];
+    const statementMs = timeoutMs ?? library.statement_timeout ?? POOL_TIMEOUT_MS.statement;
+    // The server ends a statement at `statement_timeout`; one that fell silent (a frozen host, a
+    // network that drops packets) ends nothing, and the client would wait and stay taken.
+    const silentMs =
+      library.query_timeout ??
+      (Number(statementMs) > 0
+        ? Math.min(Number(statementMs) + SILENT_SERVER_MS, LONGEST_TIMER_MS)
+        : undefined);
     return {
       ...(rest as typeof library),
       host,
@@ -968,11 +1039,13 @@ export class ColumnarRedshift extends ColumnarBase<RedshiftNative, ColumnarRedsh
       // ssl: false turns TLS off; true keeps a TLS object of .native(...) (its CA), or verified
       // TLS; missing, verified TLS off loopback (common-1660).
       ...this._sslOf(this.resolved()),
-      statement_timeout: timeoutMs ?? library.statement_timeout ?? POOL_TIMEOUT_MS.statement,
+      statement_timeout: statementMs,
+      ...(silentMs === undefined ? {} : { query_timeout: silentMs }),
       connectionTimeoutMillis:
         connectTimeoutMs ?? library.connectionTimeoutMillis ?? POOL_TIMEOUT_MS.connect,
       // TCP keepalive finds a peer that is gone while a client waits for a long statement.
       keepAlive: library.keepAlive ?? true,
+      keepAliveInitialDelayMillis: library.keepAliveInitialDelayMillis ?? KEEP_ALIVE_DELAY_MS,
     };
   }
 

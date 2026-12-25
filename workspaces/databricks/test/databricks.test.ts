@@ -278,10 +278,10 @@ describe('Databricks without a server', () => {
 
   test('[columnar-t255] an error the client emits between calls is logged, not lost (columnar-10)', async () => {
     const native = new FakeSession();
-    const db = await openOn(native);
+    await openOn(native);
     try {
       const lines = logger.$testCapture();
-      const client = (db as unknown as { _client: DBSQLClient })._client;
+      const client = vi.spyOn(DBSQLClient.prototype, 'connect').mock.contexts[0] as DBSQLClient;
       client.emit('error', new Error('socket hang up'));
       testMatch.like(
         lines.find((l) => l.message === 'the Databricks client reported an error'),
@@ -289,6 +289,44 @@ describe('Databricks without a server', () => {
       );
     } finally {
       logger.$testReset();
+      vi.restoreAllMocks();
+    }
+  });
+
+  test('[columnar-t286] a client that opens after its caller gave up is closed itself; the live one stays', async () => {
+    const gate = Promise.withResolvers<undefined>();
+    const connect = vi.spyOn(DBSQLClient.prototype, 'connect').mockImplementation(async function (
+      this: DBSQLClient,
+    ) {
+      if (connect.mock.calls.length === 1) {
+        await gate.promise;
+      }
+      return this;
+    });
+    vi.spyOn(DBSQLClient.prototype, 'openSession').mockImplementation(() => {
+      const session = Object.assign(new FakeSession(), { close: () => Promise.resolve() });
+      session.answers.push([{ 1: 1 }]);
+      return Promise.resolve(session as never);
+    });
+    const close = vi.spyOn(DBSQLClient.prototype, 'close').mockResolvedValue(undefined);
+    try {
+      const db = ColumnarDatabricks.create('late').configure(OPTIONS).attach();
+      const controller = new AbortController();
+      const first = db.connect(controller.signal);
+      await vi.waitUntil(() => connect.mock.calls.length === 1);
+      controller.abort();
+      await assert.rejects(first, ColumnarUnavailableError);
+      await db.connect();
+      gate.resolve(undefined);
+      await testTool.settle(5);
+      const [late, live] = connect.mock.contexts;
+      assert.deepEqual(
+        close.mock.contexts.map((c) => c === late),
+        [true],
+      );
+      await db.close();
+      assert.equal(close.mock.contexts[1], live);
+    } finally {
       vi.restoreAllMocks();
     }
   });

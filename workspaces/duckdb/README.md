@@ -92,6 +92,11 @@ when it runs longer the connection's `interrupt()` stops it, never one waiting b
 with `ColumnarTimeoutError` (columnar-t144, columnar-t139). A statement interrupted inside a transaction aborts the transaction:
 run `ROLLBACK` before the next one.
 
+**Behaviour change (2026-12-24):** `close()` waits for the statements and inserts under way, up to
+2 seconds; then it interrupts the running one and refuses those behind it, both with
+`ColumnarUnavailableError`, and closes. Closing the library under a running statement ended the
+process (Windows) or left the statement and the process hanging (macOS; columnar-t277).
+
 <!-- lists:start -->
 
 ## Environment variables
