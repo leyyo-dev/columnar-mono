@@ -3,7 +3,7 @@ import { afterEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import {
   DeveloperError,
-  errorTexts,
+  errorI18n,
   GatewayTimeoutError,
   Injectable,
   logger,
@@ -157,7 +157,7 @@ describe('execute and errors', () => {
       json.message,
       'Columnar database refused the statement: a limit was reached (execute)',
     );
-    assert.equal(errorTexts.localize(error), json.message);
+    assert.equal(errorI18n.localize(error), json.message);
   });
 
   test('[columnar-t273] every error class of the package keeps the same params out of an answer', () => {

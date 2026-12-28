@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/columnar-bigquery",
-  "version": "2.0.31",
+  "version": "2.0.32",
   "description": "The BigQuery driver of the Leyyo columnar base, on @google-cloud/bigquery",
   "keywords": [
     "leyyo",
@@ -46,7 +46,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "build": "rimraf dist && tsc -p tsconfig.build.json && node -e \"const fs=require('node:fs');fs.existsSync('src/assets')&&fs.cpSync('src/assets','dist/assets',{recursive:true})\" && leyyo-build manifest",
+    "build": "leyyo build",
     "test": "vitest run",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
@@ -62,16 +62,16 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/cloud-gcp": "^0.1.0",
+    "@leyyo/cloud-gcp": "^0.1.14",
     "@leyyo/columnar": "^2.0.21",
-    "@leyyo/core": "^2.0.317"
+    "@leyyo/core": "^2.0.321"
   },
   "devDependencies": {
-    "@leyyo/cloud-gcp": "^0.1.0",
+    "@leyyo/cloud-gcp": "^0.1.14",
     "@leyyo/columnar": "*",
     "@leyyo/columnar-testing": "*",
-    "@leyyo/core": "^2.0.317",
-    "@leyyo/test": "^2.0.27"
+    "@leyyo/core": "^2.0.321",
+    "@leyyo/test": "^2.0.51"
   },
   "dependencies": {
     "@google-cloud/bigquery": "^9.6.0"
