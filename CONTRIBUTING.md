@@ -80,7 +80,7 @@ standard TC39 decorators, `@leyyo/core` imported first.
   `ColumnarBase`'s constructor after the library (`undefined` without one), as it passes `.native(...)`.
   The base gives it as `own` to `sourceHookTool.opened` and `closed`; `columnars.hook(...)` takes
   `HookAddOptions` (`override`). A new driver forwards `hooks` the same way.
-- Every package registers itself with `packageGuard` in `src/guard.ts`, the first import of its
+- Every package registers itself with `packageGuard` in `src/leyyo/guard.ts`, the first import of its
   `index.ts`.
 - Error texts live in `src/assets/i18n/en.json` (the leyyo `txt` rule); a test checks them.
 

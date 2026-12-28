@@ -2,7 +2,7 @@ import { config, developerWarnings, Injectable, OnBootstrap, OnVerify } from '@l
 import { ColumnarHost, columnars } from '@leyyo/columnar';
 import { createStartRuns, migrateHooks } from '@leyyo/migrate';
 import { columnarArea } from './area.ts';
-import { ColumnarMigrateConfig, ColumnarSeedConfig } from './config.ts';
+import { ColumnarMigrateConfig, ColumnarSeedConfig } from './config/migrate.config.ts';
 
 /** The longest timeout a Node.js timer takes: the hooks wait as long as the steps take. */
 const MAX_TIMER_MS = 2_147_483_647;

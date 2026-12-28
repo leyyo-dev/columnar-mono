@@ -7,9 +7,10 @@ import {
 } from '@leyyo/core';
 import { columnarLimits, type ColumnarOptions } from '@leyyo/columnar';
 import { gcpCredentials, type GcpCredentialsOptions } from '@leyyo/cloud-gcp';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `ColumnarBigqueryConfig`, its token in `.configure(...)`. */
-export const COLUMNAR_BIGQUERY_CONFIG = 'leyyo.columnar.bigquery.ColumnarBigqueryConfig';
+export const COLUMNAR_BIGQUERY_CONFIG = FQN.of('ColumnarBigqueryConfig');
 
 /**
  * The options of a BigQuery database: the project and the credentials of `@leyyo/cloud-gcp` (a

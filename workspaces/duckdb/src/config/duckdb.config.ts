@@ -1,8 +1,9 @@
 import { Config, Field, Sealed } from '@leyyo/core';
 import { columnarLimits, type ColumnarOptions } from '@leyyo/columnar';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `ColumnarDuckdbConfig`, its token in `.configure(...)`. */
-export const COLUMNAR_DUCKDB_CONFIG = 'leyyo.columnar.duckdb.ColumnarDuckdbConfig';
+export const COLUMNAR_DUCKDB_CONFIG = FQN.of('ColumnarDuckdbConfig');
 
 /**
  * The options of a DuckDB database. The configuration of DuckDB (`threads`, `memory_limit`, ...)

@@ -2,5 +2,6 @@
 // lists): their texts are under these FQNs, and they are `literal` stereotypes.
 import { defineLiteral } from '@leyyo/core';
 import { ColumnarConnectionScopeItems } from './columnar-connection-scope.ts';
+import { FQN } from './leyyo/namespace.ts';
 
-defineLiteral(ColumnarConnectionScopeItems, 'leyyo.columnar.ColumnarConnectionScope');
+defineLiteral(ColumnarConnectionScopeItems, FQN.of('ColumnarConnectionScope'));

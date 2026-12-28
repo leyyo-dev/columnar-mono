@@ -1,8 +1,9 @@
 import { Config, Field, Sealed, Secret } from '@leyyo/core';
 import { columnarLimits, type ColumnarOptions } from '@leyyo/columnar';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `ColumnarSnowflakeConfig`, its token in `.configure(...)`. */
-export const COLUMNAR_SNOWFLAKE_CONFIG = 'leyyo.columnar.snowflake.ColumnarSnowflakeConfig';
+export const COLUMNAR_SNOWFLAKE_CONFIG = FQN.of('ColumnarSnowflakeConfig');
 
 /**
  * The options of a Snowflake connection. Other ways to log in (a private key, an OAuth token) and

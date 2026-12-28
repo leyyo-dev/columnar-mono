@@ -1,4 +1,4 @@
-import './guard.ts';
+import './leyyo/guard.ts';
 
 export { ColumnarPinot, ColumnarPinotSetup } from './pinot.ts';
 export {

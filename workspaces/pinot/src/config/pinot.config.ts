@@ -8,9 +8,10 @@ import {
 } from '@leyyo/core';
 import type { BasicAuthProvider, BasicCredentials, TokenProvider } from '@leyyo/http';
 import { columnarLimits, type ColumnarOptions } from '@leyyo/columnar';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `ColumnarPinotConfig`, its token in `.configure(...)`. */
-export const COLUMNAR_PINOT_CONFIG = 'leyyo.columnar.pinot.ColumnarPinotConfig';
+export const COLUMNAR_PINOT_CONFIG = FQN.of('ColumnarPinotConfig');
 
 /**
  * The options of a Pinot connection as its config carries them: the broker, the user of Basic

@@ -23,6 +23,7 @@ import { columnarHooks, type ColumnarHook } from './hooks.ts';
 import { columnarMetrics, type ColumnarOperation } from './metrics.ts';
 import { columnarLimits } from './limits.ts';
 import type { ColumnarConnectionScope } from './columnar-connection-scope.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 /** One of the error classes of the package; a driver maps the errors of its library to them. */
 export type ColumnarErrorClass =
@@ -150,7 +151,7 @@ const NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 /** The scopes of a driver that opens one client for the process. */
 const PROCESS_SCOPE: readonly ColumnarConnectionScope[] = Object.freeze(['process']);
 
-const log = logger.named('leyyo.columnar.ColumnarBase');
+const log = logger.named(FQN.of('ColumnarBase'));
 
 /** The text of a JSON number that is an integer: no fraction, no exponent. */
 const INTEGER_TEXT = /^-?\d+$/;

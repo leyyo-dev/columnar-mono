@@ -1,4 +1,4 @@
-import './guard.ts';
+import './leyyo/guard.ts';
 
 export {
   COLUMNAR_MIGRATE_FILE_TECHS,
@@ -13,6 +13,6 @@ export {
   COLUMNAR_SEED_CONFIG,
   ColumnarMigrateConfig,
   ColumnarSeedConfig,
-} from './config.ts';
+} from './config/migrate.config.ts';
 export { COLUMNAR_MIGRATE_HISTORY_KEY, ColumnarMigrateTarget } from './migrate-target.ts';
 export { ColumnarMigrateHost, ColumnarSeedHost } from './host.ts';

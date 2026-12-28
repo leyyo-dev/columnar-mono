@@ -10,9 +10,10 @@ import {
 import { columnarLimits, type ColumnarOptions } from '@leyyo/columnar';
 import { awsCredentials, type AwsCredentialsOptions } from '@leyyo/cloud-aws';
 import type { ColumnarRedshiftMode } from '../columnar-redshift-mode.ts';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `ColumnarRedshiftConfig`, its token in `.configure(...)`. */
-export const COLUMNAR_REDSHIFT_CONFIG = 'leyyo.columnar.redshift.ColumnarRedshiftConfig';
+export const COLUMNAR_REDSHIFT_CONFIG = FQN.of('ColumnarRedshiftConfig');
 
 /**
  * The options of a Redshift connection. `mode` says how it talks to the database: the PostgreSQL

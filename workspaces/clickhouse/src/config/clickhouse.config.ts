@@ -7,9 +7,10 @@ import {
   type TransportInsecure,
 } from '@leyyo/core';
 import { columnarLimits, type ColumnarOptions } from '@leyyo/columnar';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `ColumnarClickhouseConfig`, its token in `.configure(...)`. */
-export const COLUMNAR_CLICKHOUSE_CONFIG = 'leyyo.columnar.clickhouse.ColumnarClickhouseConfig';
+export const COLUMNAR_CLICKHOUSE_CONFIG = FQN.of('ColumnarClickhouseConfig');
 
 /**
  * The options of a ClickHouse database. The other options of `@clickhouse/client` (TLS,

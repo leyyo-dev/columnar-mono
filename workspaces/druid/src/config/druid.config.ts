@@ -8,9 +8,10 @@ import {
 } from '@leyyo/core';
 import type { BasicAuthProvider, BasicCredentials, TokenProvider } from '@leyyo/http';
 import { columnarLimits, type ColumnarOptions } from '@leyyo/columnar';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `ColumnarDruidConfig`, its token in `.configure(...)`. */
-export const COLUMNAR_DRUID_CONFIG = 'leyyo.columnar.druid.ColumnarDruidConfig';
+export const COLUMNAR_DRUID_CONFIG = FQN.of('ColumnarDruidConfig');
 
 /**
  * The options of a Druid connection as its config carries them: the router or broker, the user

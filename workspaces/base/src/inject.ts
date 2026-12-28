@@ -1,6 +1,7 @@
 import { builtin, connections, registry } from '@leyyo/core';
 import type { ColumnarBase } from './base.ts';
 import { columnars, type ColumnarBaseClass } from './pool.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 /** What `@InjectColumnar` was given. */
 interface InjectColumnarOptions {
@@ -8,9 +9,9 @@ interface InjectColumnarOptions {
   readonly name?: string;
 }
 
-const injectColumnarDef = builtin('leyyo.columnar.InjectColumnar', () =>
+const injectColumnarDef = builtin(FQN.of('InjectColumnar'), () =>
   registry.define<InjectColumnarOptions, 'accessor'>({
-    fqn: 'leyyo.columnar.InjectColumnar',
+    fqn: FQN.of('InjectColumnar'),
     targets: ['accessor'],
     category: 'di',
     tags: ['columnar'],

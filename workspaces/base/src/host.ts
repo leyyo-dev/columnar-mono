@@ -14,8 +14,9 @@ import {
 import { ColumnarUnavailableError } from './errors/columnar-unavailable.error.ts';
 import { columnars } from './pool.ts';
 import type { ColumnarBase } from './base.ts';
+import { FQN } from './leyyo/namespace.ts';
 
-const log = logger.named('leyyo.columnar.ColumnarHost');
+const log = logger.named(FQN.of('ColumnarHost'));
 /** The watch of the pool (`@leyyo/core`): tells of a late attach and keeps the work it began. */
 const watch = columnars.$leyyo.watch;
 

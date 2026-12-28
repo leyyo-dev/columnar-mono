@@ -2,5 +2,6 @@
 // lists): their texts are under these FQNs, and they are `literal` stereotypes.
 import { defineLiteral } from '@leyyo/core';
 import { ColumnarRedshiftModeItems } from './columnar-redshift-mode.ts';
+import { FQN } from './leyyo/namespace.ts';
 
-defineLiteral(ColumnarRedshiftModeItems, 'leyyo.columnar.redshift.ColumnarRedshiftMode');
+defineLiteral(ColumnarRedshiftModeItems, FQN.of('ColumnarRedshiftMode'));

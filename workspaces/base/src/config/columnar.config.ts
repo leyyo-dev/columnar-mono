@@ -1,7 +1,8 @@
 import { Config, Field } from '@leyyo/core';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `ColumnarConfig`. */
-export const COLUMNAR_CONFIG = 'leyyo.columnar.ColumnarConfig';
+export const COLUMNAR_CONFIG = FQN.of('ColumnarConfig');
 
 /**
  * The settings of every columnar connection of the process, `COLUMNAR_*`: operations force an

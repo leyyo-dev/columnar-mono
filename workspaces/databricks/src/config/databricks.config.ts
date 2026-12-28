@@ -1,8 +1,9 @@
 import { Config, Field, Sealed, Secret } from '@leyyo/core';
 import { columnarLimits, type ColumnarOptions } from '@leyyo/columnar';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `ColumnarDatabricksConfig`, its token in `.configure(...)`. */
-export const COLUMNAR_DATABRICKS_CONFIG = 'leyyo.columnar.databricks.ColumnarDatabricksConfig';
+export const COLUMNAR_DATABRICKS_CONFIG = FQN.of('ColumnarDatabricksConfig');
 
 /**
  * The options of a Databricks connection as its config carries them: the warehouse, the token and

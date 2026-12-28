@@ -1,10 +1,11 @@
 import { Config, Field } from '@leyyo/core';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `ColumnarMigrateConfig`. */
-export const COLUMNAR_MIGRATE_CONFIG = 'leyyo.columnar.migrate.ColumnarMigrateConfig';
+export const COLUMNAR_MIGRATE_CONFIG = FQN.of('ColumnarMigrateConfig');
 
 /** The FQN of `ColumnarSeedConfig`. */
-export const COLUMNAR_SEED_CONFIG = 'leyyo.columnar.migrate.ColumnarSeedConfig';
+export const COLUMNAR_SEED_CONFIG = FQN.of('ColumnarSeedConfig');
 
 /** Whether the migrations of the columnar databases run at start, `COLUMNAR_MIGRATE_*`. */
 @Config(COLUMNAR_MIGRATE_CONFIG, { prefix: 'COLUMNAR_MIGRATE' })

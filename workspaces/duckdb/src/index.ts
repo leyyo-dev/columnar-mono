@@ -1,4 +1,4 @@
-import './guard.ts';
+import './leyyo/guard.ts';
 
 export { ColumnarDuckdb, ColumnarDuckdbSetup, type ColumnarDuckdbNative } from './duckdb.ts';
 export {
