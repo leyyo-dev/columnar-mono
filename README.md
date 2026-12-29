@@ -18,6 +18,8 @@
 <!-- banner:end -->
 <!-- prettier-ignore-end -->
 
+_Adapters for connecting to column-oriented databases._
+
 🟩 leyyo
 🟩 monorepo
 
