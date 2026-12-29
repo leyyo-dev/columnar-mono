@@ -34,19 +34,19 @@ its library only when a connection opens and re-exports it from its `/sdk` entry
 rows in bulk with `insert`; everything else goes through the library's own client (`native`).
 Errors of every library come out as the same error classes. Each workspace versions on its own.
 
-| Workspace  | Folder                  | Package                      | What it is                                                            |
-| ---------- | ----------------------- | ---------------------------- | --------------------------------------------------------------------- |
-| base       | `workspaces/base`       | `@leyyo/columnar`            | the columnar base                                                     |
-| testing    | `workspaces/testing`    | `@leyyo/columnar-testing`    | the shared driver tests, on Vitest; a dev dependency of tests only    |
-| duckdb     | `workspaces/duckdb`     | `@leyyo/columnar-duckdb`     | the DuckDB driver, in process, on @duckdb/node-api                    |
-| clickhouse | `workspaces/clickhouse` | `@leyyo/columnar-clickhouse` | the ClickHouse driver, on @clickhouse/client                          |
-| bigquery   | `workspaces/bigquery`   | `@leyyo/columnar-bigquery`   | the BigQuery driver, on @google-cloud/bigquery                        |
-| snowflake  | `workspaces/snowflake`  | `@leyyo/columnar-snowflake`  | the Snowflake driver, on snowflake-sdk                                |
-| redshift   | `workspaces/redshift`   | `@leyyo/columnar-redshift`   | the Redshift driver: pg (through @leyyo/sql-postgres) or the Data API |
-| databricks | `workspaces/databricks` | `@leyyo/columnar-databricks` | the Databricks SQL driver, on @databricks/sql                         |
-| druid      | `workspaces/druid`      | `@leyyo/columnar-druid`      | the Druid driver, over its SQL API through @leyyo/http                |
-| pinot      | `workspaces/pinot`      | `@leyyo/columnar-pinot`      | the Pinot driver, over its broker's SQL API through @leyyo/http       |
-| migrate    | `workspaces/migrate`    | `@leyyo/columnar-migrate`    | migrations and seeds on @leyyo/migrate: SQL files, @leyyo/lock        |
+| Workspace                                                                                | Package                                                                                  | What it is                                                            |
+| ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| [base](https://github.com/leyyo-dev/columnar-mono/tree/main/workspaces/base)             | [`@leyyo/columnar`](https://www.npmjs.com/package/@leyyo/columnar)                       | the columnar base                                                     |
+| [testing](https://github.com/leyyo-dev/columnar-mono/tree/main/workspaces/testing)       | [`@leyyo/columnar-testing`](https://www.npmjs.com/package/@leyyo/columnar-testing)       | the shared driver tests, on Vitest; a dev dependency of tests only    |
+| [duckdb](https://github.com/leyyo-dev/columnar-mono/tree/main/workspaces/duckdb)         | [`@leyyo/columnar-duckdb`](https://www.npmjs.com/package/@leyyo/columnar-duckdb)         | the DuckDB driver, in process, on @duckdb/node-api                    |
+| [clickhouse](https://github.com/leyyo-dev/columnar-mono/tree/main/workspaces/clickhouse) | [`@leyyo/columnar-clickhouse`](https://www.npmjs.com/package/@leyyo/columnar-clickhouse) | the ClickHouse driver, on @clickhouse/client                          |
+| [bigquery](https://github.com/leyyo-dev/columnar-mono/tree/main/workspaces/bigquery)     | [`@leyyo/columnar-bigquery`](https://www.npmjs.com/package/@leyyo/columnar-bigquery)     | the BigQuery driver, on @google-cloud/bigquery                        |
+| [snowflake](https://github.com/leyyo-dev/columnar-mono/tree/main/workspaces/snowflake)   | [`@leyyo/columnar-snowflake`](https://www.npmjs.com/package/@leyyo/columnar-snowflake)   | the Snowflake driver, on snowflake-sdk                                |
+| [redshift](https://github.com/leyyo-dev/columnar-mono/tree/main/workspaces/redshift)     | [`@leyyo/columnar-redshift`](https://www.npmjs.com/package/@leyyo/columnar-redshift)     | the Redshift driver: pg (through @leyyo/sql-postgres) or the Data API |
+| [databricks](https://github.com/leyyo-dev/columnar-mono/tree/main/workspaces/databricks) | [`@leyyo/columnar-databricks`](https://www.npmjs.com/package/@leyyo/columnar-databricks) | the Databricks SQL driver, on @databricks/sql                         |
+| [druid](https://github.com/leyyo-dev/columnar-mono/tree/main/workspaces/druid)           | [`@leyyo/columnar-druid`](https://www.npmjs.com/package/@leyyo/columnar-druid)           | the Druid driver, over its SQL API through @leyyo/http                |
+| [pinot](https://github.com/leyyo-dev/columnar-mono/tree/main/workspaces/pinot)           | [`@leyyo/columnar-pinot`](https://www.npmjs.com/package/@leyyo/columnar-pinot)           | the Pinot driver, over its broker's SQL API through @leyyo/http       |
+| [migrate](https://github.com/leyyo-dev/columnar-mono/tree/main/workspaces/migrate)       | [`@leyyo/columnar-migrate`](https://www.npmjs.com/package/@leyyo/columnar-migrate)       | migrations and seeds on @leyyo/migrate: SQL files, @leyyo/lock        |
 
 The drivers planned are in `workspaces.md`, the design in `docs/design.md`.
 
